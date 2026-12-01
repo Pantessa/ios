@@ -140,12 +140,23 @@ struct RootView: View {
         return nil
     }
 
-    @State private var tab: Tab = {
+    /// Squad ios-act: every "take me to that screen" goes through the router.
+    @State private var router: AppRouter = {
         #if DEBUG
-        if let raw = DebugLaunch.tab, let tab = Tab(rawValue: raw), tab != .wallet || Features.wallet { return tab }
+        if let raw = DebugLaunch.tab, let tab = Tab(rawValue: raw), tab != .wallet || Features.wallet { return AppRouter(tab: tab) }
         #endif
-        return .markets
+        return AppRouter()
     }()
+    /// The tab on screen lives in the router.
+    private var tab: Tab {
+        get { router.tab }
+        nonmutating set { router.tab = newValue }
+    }
+    #if DEBUG
+    /// Squad ios-act: ONE read of what the wallet holds, shared by the Wallet tab and any
+    /// screen that says what is yours. Made only while the wallet switch is on.
+    @State private var walletStore: WalletStore? = Features.wallet ? WalletDebug.store() : nil
+    #endif
 
     /// Lane extras: our own glyph (filled when picked), the system bar does the rest.
     private func tabLabel(_ title: String, _ glyph: TabGlyph) -> some View {
@@ -180,7 +191,7 @@ struct RootView: View {
     }
 
     var body: some View {
-        TabView(selection: $tab) {
+        TabView(selection: Bindable(router).tab) {
             MarketsView()
                 .tabItem { tabLabel("Markets", .markets) }
                 .tag(Tab.markets)
@@ -267,6 +278,10 @@ struct RootView: View {
         // both are nil: nothing is injected and no CDP client is ever made.
         .nativeSignIn(native ?? walletSignIn)
         .environment(walletSignIn?.wallet)
+        .environment(router)
+        #if DEBUG
+        .environment(walletStore)
+        #endif
         .task {
             // A relaunch brings the wallet session back with no screen; the account
             // stays connected whatever Coinbase says (read-only needs only the token).

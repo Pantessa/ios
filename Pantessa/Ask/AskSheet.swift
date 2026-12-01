@@ -175,6 +175,8 @@ enum AskGlyph {
 /// The way into Ask: one icon at the top right of Markets and Wallet, opposite the
 /// account button. It owns the prompt and the sheet a sentence leads to.
 struct AskButton: View {
+    /// Where the icon sits, so the prompt can suggest sentences that fit (squad ios-act).
+    var context: AskContext?
     @Environment(AppWallet.self) private var wallet: AppWallet?
     @Environment(Account.self) private var account
 

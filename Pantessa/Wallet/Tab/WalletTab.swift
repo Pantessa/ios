@@ -67,6 +67,12 @@ final class WalletStore {
         }
     }
 
+    /// Every holding of one token, across chains, richest first ("ETH" → Base and Ethereum).
+    func holdings(of symbol: String) -> [WalletHoldingRow] {
+        let wanted = symbol.uppercased()
+        return (main + small).filter { $0.symbol.uppercased() == wanted }
+    }
+
     /// After a send: read now, and once more when the site's own index has caught up.
     func loadAfterSend(_ address: String, sleep: (Duration) async throws -> Void = { try await Task.sleep(for: $0) }) async {
         await load(address, fresh: true)
@@ -82,7 +88,8 @@ struct WalletTabView: View {
     @Environment(AppWallet.self) private var wallet: AppWallet?
     @Environment(\.scenePhase) private var scenePhase
 
-    @State private var store = WalletDebug.store()
+    /// The app's one read of the wallet (made in `RootView` while the switch is on).
+    @Environment(WalletStore.self) private var store
     @State private var send: SendPresentation?
     @State private var showReceive = WalletDebug.screen == "receive"
     @State private var showActivity = WalletDebug.screen == "activity"
