@@ -4,6 +4,9 @@ struct MarketsView: View {
     @Environment(MarketsStore.self) private var store
     @Environment(Account.self) private var account
     @Environment(\.scenePhase) private var scenePhase
+    /// Squad ios-act: "open this market's chart" arrives here (`AppRouter.chart`).
+    /// Optional: a harness that shows Markets by itself has no router.
+    @Environment(AppRouter.self) private var router: AppRouter?
 
     @State private var tab: Tab = {
         #if DEBUG
@@ -149,7 +152,47 @@ struct MarketsView: View {
                 await sparks
             }
         }
+        // The router asks for a market's chart (Ask's "show me BTC", a holding's "See the
+        // chart"): Markets shows it and clears the request. On the stack, not the list, so
+        // it is heard while a chart is already open.
+        .onChange(of: router?.chart, initial: true) { _, symbol in
+            guard let symbol else { return }
+            router?.chart = nil
+            openChart(symbol)
+        }
+        #if DEBUG
+        // Not `.task(id:)`: that sleeps while another tab is picked, which is exactly
+        // when this is needed.
+        .onChange(of: router?.ask?.id, initial: true) { _, request in
+            guard request != nil else { return }
+            Task { await tidyAsk() }
+        }
+        #endif
     }
+
+    /// That market's chart on top of Markets, replacing whatever page was open (a
+    /// second chart is not stacked on the first). Already on it: nothing moves.
+    private func openChart(_ symbol: String) {
+        calledRoute = nil
+        guard path.count != 1 || path.first?.symbol != symbol else { return }
+        path = [store.market(for: symbol)]
+    }
+
+    #if DEBUG
+    /// A request to open the Ask prompt is answered by the Ask icon on screen. Links and
+    /// About have none, so a request made there is brought to Markets, whose icon answers
+    /// it. One nobody answered in five seconds is forgotten, so a prompt never opens
+    /// later, by surprise, with words from a link.
+    private func tidyAsk() async {
+        guard let router, let request = router.ask else { return }
+        try? await Task.sleep(for: .milliseconds(600))
+        guard router.ask?.id == request.id else { return }
+        if router.tab == .links || router.tab == .about { router.tab = .markets }
+        try? await Task.sleep(for: .seconds(4.4))
+        guard router.ask?.id == request.id else { return }
+        router.ask = nil
+    }
+    #endif
 
     @ViewBuilder
     private var rows: some View {

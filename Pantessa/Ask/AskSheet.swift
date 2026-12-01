@@ -4,17 +4,26 @@
 import SwiftUI
 import UIKit
 
-// Ask (2026-12-01): the prompt. One sentence in, and one of four things out:
+// Ask (2026-12-01): the prompt. One sentence in, and one of five things out:
 // the trade sheet (already on its review), the send sheet (already on its review),
+// a screen of the app (a chart, Receive, the wallet, its activity),
 // one sentence about what to change, or pantessa.com with the words typed in.
 // Ask itself signs nothing and sends nothing: it only fills in the two sheets whose
 // own guards and Face ID stand between a sentence and a transaction.
+//
+// Squad ios-act (2026-12-01): a line under the field says what Go will do before it is
+// pressed (`AskReading`); the prompt opens through `AppRouter.ask` with words typed in
+// (never run); its examples fit the screen it was opened from (`AskExamples`); and the
+// last sentences that led somewhere replace "Try" (`AskRecents`, never an address).
 
 // MARK: - From a sentence to a sheet
 
 enum AskResult {
     case trade(TradeModel)
     case send(SendModel)
+    /// A screen of the app. Nothing is filled in and nothing can be signed there
+    /// without the same taps as arriving by hand.
+    case go(AskPlace)
     case problem(String)
     case handOff
     /// The wallet on this iPhone is not ready to sign.
@@ -51,6 +60,7 @@ struct AskRunner {
         case .problem(let sentence): return .problem(sentence)
         case .trade(let trade): return await open(trade)
         case .send(let send): return await open(send)
+        case .go(let place): return .go(place)
         }
     }
 
@@ -68,7 +78,8 @@ struct AskRunner {
             model.usdText = dollars
         case .token(let units):
             // The sheet is sized in dollars. An amount in ETH becomes its dollars at the
-            // app's own price, to the cent; the review then shows the ETH that will be sold.
+            // app's own price, rounded down to the cent; the review then shows the ETH that
+            // will be sold.
             guard let price = model.price, price > 0,
                   let dollars = Self.dollars(ofEth: units, price: price) else { return .problem(Self.noPrice) }
             model.usdText = dollars
@@ -123,13 +134,14 @@ struct AskRunner {
 
     private static let posix = Locale(identifier: "en_US_POSIX")
 
-    /// "0.001" ETH at 1709.9 → "1.71". Nil when it is not a positive amount.
+    /// "0.001" ETH at 1709.9 → "1.7": dollars rounded DOWN to the cent, so a swap typed
+    /// in ETH never sells more than was typed (security L10). Nil when that is nothing.
     static func dollars(ofEth units: String, price: Double) -> String? {
         guard let eth = Decimal(string: units, locale: posix), eth > 0, price.isFinite, price > 0,
               let rate = Decimal(string: String(price), locale: posix) else { return nil }
         var value = eth * rate
         var rounded = Decimal()
-        NSDecimalRound(&rounded, &value, 2, .plain)
+        NSDecimalRound(&rounded, &value, 2, .down)
         return rounded > 0 ? "\(rounded)" : nil
     }
 
@@ -174,57 +186,89 @@ enum AskGlyph {
 
 /// The way into Ask: one icon at the top right of Markets and Wallet, opposite the
 /// account button. It owns the prompt and the sheet a sentence leads to.
+///
+/// `AppRouter.ask` is answered here: the icon that is on screen, with nothing over it,
+/// opens the prompt with the request's words typed in and clears the request.
 struct AskButton: View {
-    /// Where the icon sits, so the prompt can suggest sentences that fit (squad ios-act).
+    /// Where the icon sits, so the prompt's examples fit: a market's chart, a holding.
     var context: AskContext?
+    /// Beside other icons in one toolbar group: the glyph alone, sized like a system
+    /// icon (the bar gives it its target). Alone in its own `ToolbarItem`, leave it false.
+    var compact = false
     @Environment(AppWallet.self) private var wallet: AppWallet?
     @Environment(Account.self) private var account
+    /// Optional: a harness that shows a screen by itself has no router.
+    @Environment(AppRouter.self) private var router: AppRouter?
+    /// The app's one read of the wallet, read again after a sheet Ask opened has closed.
+    @Environment(WalletStore.self) private var store: WalletStore?
 
-    @State private var showAsk = false
+    @State private var prompt: Prompt?
     @State private var next: Destination?
     @State private var open: Destination?
     @State private var showLogIn = false
     @State private var showWalletLogIn = false
+    /// The sheet now open (or just closed) is the send sheet.
+    @State private var openedSend = false
+    @State private var probe = AskProbe()
+    /// Counts the times this icon came on screen, so a waiting request is looked at again.
+    @State private var arrivals = 0
+
+    /// One opening of the prompt: the words typed in and where it was opened from.
+    struct Prompt: Identifiable {
+        let id = UUID()
+        var text = ""
+        var context: AskContext?
+        /// Only the `-ask … -askGo YES` launch arguments set this. Never the router.
+        var runAtOnce = false
+    }
 
     /// What the prompt closes into.
     enum Destination: Identifiable {
         case trade(TradeModel)
         case send(SendModel)
+        case place(AskPlace)
         case logIn
 
         var id: String {
             switch self {
             case .trade: return "trade"
             case .send: return "send"
+            case .place: return "place"
             case .logIn: return "logIn"
             }
         }
     }
 
+    private struct Waiting: Equatable {
+        let request: UUID?
+        let arrivals: Int
+    }
+
     var body: some View {
-        Button { showAsk = true } label: {
+        Button { prompt = Prompt(context: context) } label: {
             Image(uiImage: AskGlyph.image)
-                .frame(minWidth: 44, minHeight: 44)
+                .frame(minWidth: compact ? nil : 44, minHeight: compact ? nil : 44)
                 .contentShape(Rectangle())
+                .background { AskProbeView(probe: probe) { arrivals += 1 }.allowsHitTesting(false).accessibilityHidden(true) }
         }
         .accessibilityLabel("Ask")
         .accessibilityHint("Type what you want to do")
         .accessibilityIdentifier("ask-button")
         // The prompt closes first; what it led to opens once it is gone.
-        .sheet(isPresented: $showAsk, onDismiss: present) {
-            AskSheet(runner: runner) { destination in
+        .sheet(item: $prompt, onDismiss: present) { prompt in
+            AskSheet(runner: runner, text: prompt.text, context: prompt.context, runAtOnce: prompt.runAtOnce) { destination in
                 next = destination
-                showAsk = false
+                self.prompt = nil
             }
             .tint(Palette.violet)
         }
-        .sheet(item: $open) { destination in
+        .sheet(item: $open, onDismiss: readWalletAgain) { destination in
             switch destination {
             case .trade(let model):
                 TradeSheet(model: model).task { await model.keepPriceFresh() }.tint(Palette.violet)
             case .send(let model):
                 SendSheet(model: model).tint(Palette.violet)
-            case .logIn:
+            case .place, .logIn:
                 EmptyView()
             }
         }
@@ -243,7 +287,35 @@ struct AskButton: View {
         }
         .task {
             // `-ask "<sentence>"`: open the prompt once, on the first screen that has the icon.
-            if AskDebug.takeLaunchText() != nil { showAsk = true }
+            if let text = AskDebug.takeLaunchText() {
+                prompt = Prompt(text: AskSeed.clean(text), context: context, runAtOnce: AskDebug.launchGo)
+            } else if let request = AskDebug.takeRouteRequest() {
+                // `-askRoute` / `-askContext`: the same request any screen or link makes.
+                // Its own task: it must outlive this icon leaving the screen.
+                let router = router
+                Task { @MainActor in
+                    try? await Task.sleep(for: .seconds(DebugLaunch.askRouteAfter))
+                    router?.openAsk(request.text, context: request.context)
+                }
+            }
+        }
+        .task(id: Waiting(request: router?.ask?.id, arrivals: arrivals)) { await answerRouter() }
+    }
+
+    /// `AppRouter.ask`: the words are TYPED into the prompt and nothing more. Only the
+    /// icon on screen answers, and only once nothing is over it: a request that arrives
+    /// while a sheet is closing waits for it; one that arrives over a trade or send
+    /// sheet never interrupts it (`MarketsView` forgets a request nobody answered).
+    private func answerRouter() async {
+        guard let router, let request = router.ask else { return }
+        for _ in 0..<24 {
+            guard !Task.isCancelled, router.ask?.id == request.id else { return }
+            if probe.isFront, prompt == nil, open == nil, next == nil, !showLogIn, !showWalletLogIn {
+                router.ask = nil
+                prompt = Prompt(text: AskSeed.clean(request.text), context: request.context ?? context)
+                return
+            }
+            try? await Task.sleep(for: .milliseconds(125))
         }
     }
 
@@ -261,11 +333,80 @@ struct AskButton: View {
     private func present() {
         guard let destination = next else { return }
         next = nil
-        if case .logIn = destination {
+        switch destination {
+        case .logIn:
             if account.isConnected { showWalletLogIn = true } else { showLogIn = true }
-        } else {
+        case .place(let place):
+            // Only the router moves between screens. It puts a person in front of one.
+            switch place {
+            case .chart(let symbol): router?.openChart(symbol)
+            case .receive: router?.openWallet(.receive)
+            case .wallet: router?.openWallet()
+            case .activity: router?.openWallet(.activity)
+            }
+        case .trade:
+            openedSend = false
+            open = destination
+        case .send:
+            openedSend = true
             open = destination
         }
+    }
+
+    /// A swap or a send made through Ask changes what the wallet holds: the shared read
+    /// is made again when the sheet closes, so the Wallet tab and the chart are not left
+    /// showing the balance from before. It only reads.
+    private func readWalletAgain() {
+        guard let store, let address = wallet?.address ?? account.address else { return }
+        let sent = openedSend
+        Task {
+            if sent { await store.loadAfterSend(address) } else { await store.load(address, fresh: true) }
+        }
+    }
+}
+
+// MARK: - Is this icon the one on screen?
+
+/// Holds the small UIKit view behind an Ask icon. Tabs that are not picked and pages
+/// under a pushed page keep their SwiftUI state alive, so "appeared" is not enough to
+/// know which icon a person is looking at: the view's own window is.
+@MainActor
+final class AskProbe {
+    weak var view: UIView?
+
+    /// In a window, and inside whatever is on top of it (no sheet or cover over it).
+    var isFront: Bool {
+        guard let view, let window = view.window, var top = window.rootViewController else { return false }
+        while let over = top.presentedViewController { top = over }
+        return view.isDescendant(of: top.view)
+    }
+}
+
+private struct AskProbeView: UIViewRepresentable {
+    let probe: AskProbe
+    let arrived: () -> Void
+
+    final class Marker: UIView {
+        var arrived: (() -> Void)?
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            guard window != nil, let arrived else { return }
+            // Not during the layout pass that moved it.
+            DispatchQueue.main.async(execute: arrived)
+        }
+    }
+
+    func makeUIView(context: Context) -> Marker {
+        let view = Marker()
+        view.isUserInteractionEnabled = false
+        view.arrived = arrived
+        probe.view = view
+        return view
+    }
+
+    func updateUIView(_ view: Marker, context: Context) {
+        view.arrived = arrived
+        probe.view = view
     }
 }
 
@@ -273,14 +414,31 @@ struct AskButton: View {
 
 struct AskSheet: View {
     let runner: AskRunner
+    /// Where the prompt was opened from: its examples are about that market or holding.
+    let context: AskContext?
+    /// Only the `-askGo YES` launch argument: run the launch sentence once the prompt is open.
+    let runAtOnce: Bool
     /// Called when a sentence leads somewhere else: the prompt then closes.
     let leave: (AskButton.Destination) -> Void
 
     @Environment(\.dismiss) private var dismiss
-    @State private var text = AskDebug.launchText ?? ""
+    @Environment(\.openURL) private var openURL
+    @State private var text: String
     @State private var outcome: Outcome = .none
     @State private var working = false
+    @State private var recents = AskRecentsStore.shared
     @FocusState private var focused: Bool
+
+    /// `text` is typed into the field. It is never run from here: only Go, Return, or
+    /// the debug launch argument runs a sentence.
+    init(runner: AskRunner, text: String = "", context: AskContext? = nil, runAtOnce: Bool = false,
+         leave: @escaping (AskButton.Destination) -> Void) {
+        self.runner = runner
+        self.context = context
+        self.runAtOnce = runAtOnce
+        self.leave = leave
+        _text = State(initialValue: AskSeed.clean(text))
+    }
 
     enum Outcome: Equatable {
         case none
@@ -290,10 +448,13 @@ struct AskSheet: View {
         case logIn
     }
 
-    static let examples = ["Swap $5 of ETH to USDC", "Send 5 USDC to ", "Buy $10 of AAPL"]
-    static let handOffSentence = "This one runs on pantessa.com."
+    static let handOffSentence = AskReading.siteLine
     static let handOffDetail = "It opens with your words typed in. You sign there, in your own wallet."
     static let logInSentence = "Log in to your wallet to send from this iPhone."
+
+    /// What Go would do with the words in the field right now. The reader is pure and
+    /// instant, so this is read on every keystroke.
+    private var reading: AskReading? { AskReading.of(text) }
 
     var body: some View {
         NavigationStack {
@@ -312,6 +473,9 @@ struct AskSheet: View {
                             .disabled(working)
                             .accessibilityIdentifier("ask.field")
                         Hairline()
+                        if outcome == .none, let reading {
+                            readingLine(reading)
+                        }
                     }
                     result
                 }
@@ -328,18 +492,50 @@ struct AskSheet: View {
             }
         }
         .onAppear { focused = true }
-        // Return on the keyboard runs the sentence (a tall field would add a line instead).
-        .onChange(of: text) { _, new in
-            if new.contains("\n") {
-                text = new.replacingOccurrences(of: "\n", with: " ")
+        // Return on the keyboard, at the end of the words, runs the sentence (a tall field
+        // would add a line instead). A line break from a paste never runs anything.
+        .onChange(of: text) { old, new in
+            switch AskField.change(from: old, to: new) {
+            case .run(let sentence):
+                text = sentence
                 go()
-            } else if outcome != .none, !working {
-                outcome = .none
+            case .flattened(let words):
+                text = words
+            case .typed:
+                if outcome != .none, !working { outcome = .none }
             }
         }
         .task {
-            if AskDebug.launchGo, !text.isEmpty { go() }
+            if runAtOnce, !text.isEmpty { go() }
+            // `-askPaste "<text>"`: one second in, the field gets that text in ONE change,
+            // as a paste does.
+            if let pasted = DebugLaunch.askPaste {
+                try? await Task.sleep(for: .seconds(1))
+                text = pasted
+            }
         }
+    }
+
+    /// The sentence read back, and where it happens. One quiet block under the field's
+    /// hairline; it is the only thing on the sheet that changes as the person types.
+    private func readingLine(_ reading: AskReading) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(reading.line)
+                .font(.ui(.subheadline, weight: .medium))
+                .foregroundStyle(reading.kind == .problem ? Palette.muted : Palette.text)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("ask.reading")
+            if let detail = reading.detail {
+                Text(detail)
+                    .font(.ui(.footnote))
+                    .foregroundStyle(Palette.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("ask.reading.detail")
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.top, 2)
+        .accessibilityElement(children: .contain)
     }
 
     @ViewBuilder private var result: some View {
@@ -351,7 +547,13 @@ struct AskSheet: View {
                 Text(Self.handOffDetail)
                     .font(.ui(.subheadline)).foregroundStyle(Palette.muted)
                     .fixedSize(horizontal: false, vertical: true)
-                Link(destination: Site.ask(asked)) {
+                Button {
+                    // The ONE place Ask opens pantessa.com: this button, under a tap. The
+                    // words are kept only now, and only if they pass the stricter rule
+                    // for words the app itself did not understand.
+                    recents.remember(asked, handedOff: true)
+                    openURL(Site.ask(asked))
+                } label: {
                     Label("Continue on pantessa.com", systemImage: "arrow.up.right").frame(maxWidth: .infinity)
                 }
                 .buttonStyle(CutButtonStyle(.primary))
@@ -373,22 +575,62 @@ struct AskSheet: View {
             goButton
         case .none:
             goButton
-            if text.isEmpty {
-                VStack(alignment: .leading, spacing: 0) {
-                    Text("Try").kitLabel().padding(.bottom, 4)
-                    ForEach(Self.examples, id: \.self) { example in
-                        Button {
-                            text = example
-                            focused = true
-                        } label: {
-                            Text(example.hasSuffix(" ") ? example + "0x…" : example)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                        .buttonStyle(CutButtonStyle(.quiet, flush: true))
+            if text.isEmpty { suggestions }
+        }
+    }
+
+    /// Before anything is typed: sentences about the screen the prompt was opened from,
+    /// else the last sentences that led somewhere, else three or four to try.
+    @ViewBuilder private var suggestions: some View {
+        if context == nil, !recents.list.isEmpty {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text("Recent").kitLabel()
+                    Spacer()
+                    // The kit's quiet button (violet words), at the label's size, with a
+                    // full-height target that does not push the list down.
+                    Button { recents.clear() } label: {
+                        Text("Clear")
+                            .font(.ui(.footnote, weight: .semibold))
+                            .foregroundStyle(Palette.violet)
+                            .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
+                            .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
+                    .padding(.vertical, -14)
+                    .accessibilityLabel("Clear recent sentences")
+                        .accessibilityIdentifier("ask.recents.clear")
+                }
+                .padding(.bottom, 4)
+                ForEach(recents.list, id: \.self) { sentence in
+                    suggestion(sentence)
+                }
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("ask.recents")
+        } else {
+            let list = AskExamples.list(for: context)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(list.title).kitLabel().padding(.bottom, 4)
+                ForEach(list.sentences, id: \.self) { sentence in
+                    suggestion(sentence)
                 }
             }
         }
+    }
+
+    /// A sentence that fills the field when tapped. It never runs.
+    private func suggestion(_ sentence: String) -> some View {
+        Button {
+            text = sentence
+            focused = true
+        } label: {
+            Text(sentence.hasSuffix(" ") ? sentence + "0x\u{2026}" : sentence)
+                .lineLimit(2)
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .buttonStyle(CutButtonStyle(.quiet, flush: true))
     }
 
     private var goButton: some View {
@@ -412,11 +654,20 @@ struct AskSheet: View {
             let result = await runner.run(asked)
             working = false
             switch result {
-            case .trade(let model): leave(.trade(model))
-            case .send(let model): leave(.send(model))
+            case .trade(let model):
+                recents.remember(asked)
+                leave(.trade(model))
+            case .send(let model):
+                // A send has an address in it: `remember` would refuse it, so it is not offered.
+                leave(.send(model))
+            case .go(let place):
+                recents.remember(asked)
+                leave(.place(place))
             case .problem(let sentence):
                 outcome = .problem(sentence)
                 focused = true
+            // Security M4: Go only SHOWS the way to pantessa.com. Nothing is opened and
+            // nothing is kept until the person taps that button (`result`, `.handOff`).
             case .handOff: outcome = .handOff(asked)
             case .logIn: outcome = .logIn
             case .nothing: outcome = .none
@@ -429,6 +680,7 @@ struct AskSheet: View {
 
 enum AskDebug {
     @MainActor private static var taken = false
+    @MainActor private static var routed = false
 
     /// `-ask "swap $5 of ETH to USDC"`: the sentence the prompt opens with.
     static var launchText: String? { DebugLaunch.ask }
@@ -440,6 +692,25 @@ enum AskDebug {
         guard !taken, let text = launchText else { return nil }
         taken = true
         return text
+    }
+
+    /// `-askRoute "<sentence>"` and/or `-askContext market:AAPL|holding:USDC:42161`, once:
+    /// the first Ask icon on screen asks the ROUTER to open the prompt, as another screen
+    /// or a link would. The words are typed in; nothing runs.
+    @MainActor static func takeRouteRequest() -> AskRequest? {
+        guard !routed, DebugLaunch.askRoute != nil || DebugLaunch.askContext != nil else { return nil }
+        routed = true
+        return AskRequest(text: DebugLaunch.askRoute ?? "", context: DebugLaunch.askContext.flatMap(context))
+    }
+
+    /// "market:AAPL" · "holding:USDC:42161". Nil for anything else.
+    static func context(_ raw: String) -> AskContext? {
+        let parts = raw.split(separator: ":").map(String.init)
+        switch (parts.first, parts.count) {
+        case ("market", 2): return .market(symbol: parts[1], price: nil)
+        case ("holding", 3): return Int(parts[2]).map { .holding(symbol: parts[1], chainId: $0) }
+        default: return nil
+        }
     }
 }
 #endif

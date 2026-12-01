@@ -285,5 +285,23 @@ enum DebugLaunch {
       }
     }
     """#
+
+    // BEGIN lane ask (squad ios-act)
+    /// `-askRoute "<sentence>"` (needs `-wallet YES`): half a second after the first Ask icon is
+    /// on screen, ask `AppRouter` to open the prompt with those words typed in. They are not run.
+    static var askRoute: String? { defaults.string(forKey: "askRoute") }
+    /// `-askRouteAfter 4`: wait that many seconds instead (a UI test changes tab meanwhile).
+    static var askRouteAfter: Double { let v = defaults.double(forKey: "askRouteAfter"); return v > 0 ? min(v, 20) : 0.5 }
+    /// `-askContext market:AAPL` or `-askContext holding:USDC:42161`: the same request, opened
+    /// as if from that market's chart or that holding, so the prompt's examples are about it.
+    static var askContext: String? { defaults.string(forKey: "askContext") }
+    /// `-askRecents "Show me BTC|Buy $5 of ETH"` (or `none`): the prompt's recent sentences for
+    /// this launch only. Nothing is read from or written to the phone's own list.
+    static var askRecents: String? { defaults.string(forKey: "askRecents") }
+    /// `-askPaste "<text>"`: one second after the prompt opens, put that text into its field in
+    /// one change, as a paste does. Write a line break as the two characters `\n` (a real one
+    /// does not survive the argument list). Nothing may run because of it.
+    static var askPaste: String? { defaults.string(forKey: "askPaste")?.replacingOccurrences(of: "\\n", with: "\n") }
+    // END lane ask
 }
 #endif

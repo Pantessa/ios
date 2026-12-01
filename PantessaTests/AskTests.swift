@@ -79,7 +79,7 @@ private func buy(_ dollars: String) -> AskCommand { .trade(AskTrade(spend: "USDC
             "swap $5. of ETH to USDC", "swap ５ USDC to ETH",
             // names, questions, everything else
             "send 5 USDC to vitalik.eth", "send 5 USDC to my friend", "send 5 USDC to \(friend) \(friend)",
-            "What is the price of ETH?", "stake $3 of ETH on Lido", "supply 10 USDC to Aave", "hello", "swap", "buy", "$5",
+            "What is ETH?", "stake $3 of ETH on Lido", "supply 10 USDC to Aave", "hello", "swap", "buy", "$5",
         ] {
             #expect(AskReader.read(text) == .handOff, "\(text)")
         }
@@ -167,7 +167,11 @@ private struct AskNonces: NonceSource {
         _ = await runner(trade: model).run("sell 0.001 ETH")
         #expect(model.side == .sell)
         #expect(model.usdText == "1.64")   // 0.001 × 1643.9, to the cent
-        #expect(AskRunner.dollars(ofEth: "0.001", price: 1709.9) == "1.71")
+        // Rounded DOWN to the cent: never more ETH sold than was typed (security L10).
+        #expect(AskRunner.dollars(ofEth: "0.001", price: 1709.9) == "1.7")
+        #expect(AskRunner.dollars(ofEth: "0.123456", price: 1709.9) == "211.09")   // 211.0974…
+        #expect(AskRunner.dollars(ofEth: "0.999999", price: 1709.9) == "1709.89")  // 1709.898…
+        #expect(AskRunner.dollars(ofEth: "1", price: 1709.9) == "1709.9")
         #expect(AskRunner.dollars(ofEth: "0", price: 1709.9) == nil)
         #expect(AskRunner.dollars(ofEth: "0.000001", price: 1709.9) == nil)
         #expect(AskRunner.eth(forDollars: "5", price: 1709.9) == "0.002924")
