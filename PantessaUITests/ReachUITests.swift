@@ -10,10 +10,14 @@ import XCTest
 final class ReachUITests: XCTestCase {
     private let app = XCUIApplication()
     private let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-    /// The switch on, a stand-in wallet, and the demo trade sheet: if a link ever RAN a
-    /// sentence, the sheet with the "Demo, nothing is sent" band would open.
-    private let on = ["-wallet", "YES", "-walletPreview", "ready", "-demoLinks", "YES", "-walletBalances", "sample",
-                      "-tradeDemo", "entry", "-reachProbe", "YES"]
+    private let shortcuts = XCUIApplication(bundleIdentifier: "com.apple.shortcuts")
+    /// The switch on and a stand-in wallet.
+    private let plain = ["-wallet", "YES", "-walletPreview", "ready", "-demoLinks", "YES", "-walletBalances", "sample",
+                         "-reachProbe", "YES"]
+    /// The same, with the demo trade sheet standing by as a tripwire: if a link ever RAN a
+    /// sentence, the sheet with the "Demo, nothing is sent" band would open. (On a chart
+    /// `-tradeDemo` opens that sheet by itself, so the chart tests use `plain`.)
+    private var on: [String] { plain + ["-tradeDemo", "entry"] }
     private let off = ["-wallet", "NO", "-features.wallet", "NO", "-reachProbe", "YES"]
 
     override func setUpWithError() throws { continueAfterFailure = false }
@@ -107,10 +111,10 @@ final class ReachUITests: XCTestCase {
 
     /// A chart link still opens its chart (the routing around the new branch is unchanged).
     func testAChartLinkStillOpensTheChart() {
-        app.launchForTest(on)
+        app.launchForTest(plain)
         XCTAssertTrue(app.buttons["ask-button"].waitForExistence(timeout: 15))
         app.open(URL(string: "pantessa://t/ETH")!)
-        XCTAssertTrue(app.staticTexts["ETH"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["Close chart"].waitForExistence(timeout: 15))
         XCTAssertEqual(probe.exists ? probe.label : "ask=nil", "ask=nil")
     }
 
@@ -152,5 +156,77 @@ final class ReachUITests: XCTestCase {
         XCTAssertFalse(springboard.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Ask")).firstMatch.exists)
         shot("home-screen-switch-off-dark")
         XCUIDevice.shared.press(.home)
+    }
+
+    // MARK: Shortcuts (the intents)
+
+    /// The Shortcuts app, on the page of Pantessa's own shortcuts: "Ask" and "Open a chart".
+    private func openPantessaInShortcuts() {
+        shortcuts.launch()
+        let ours = shortcuts.staticTexts["Open a chart"]
+        if ours.waitForExistence(timeout: 4) { return }
+        let row = shortcuts.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Pantessa")).firstMatch
+        // A first launch opens on "All Shortcuts"; the apps are one step back, in the Library.
+        if !row.exists, shortcuts.buttons["BackButton"].exists { shortcuts.buttons["BackButton"].tap() }
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "Pantessa in the Shortcuts library")
+        row.tap()
+        XCTAssertTrue(ours.waitForExistence(timeout: 10), "Pantessa's shortcuts")
+    }
+
+    /// "Ask" from the Shortcuts app opens Pantessa at the blank prompt, and runs nothing.
+    func testTheAskShortcutOpensTheBlankPrompt() {
+        app.launchForTest(on)
+        XCTAssertTrue(app.buttons["ask-button"].waitForExistence(timeout: 15))
+        openPantessaInShortcuts()
+        XCTAssertTrue(shortcuts.staticTexts["Ask"].exists)
+        shot("shortcuts-dark")
+        shortcuts.buttons["text.cursor"].tap()            // the tile's own button, named by its symbol
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 15))
+        XCTAssertTrue(asked(""), "the router was asked: \(probe.exists ? probe.label : "no probe")")
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        XCTAssertFalse(app.staticTexts["Demo, nothing is sent"].exists)
+    }
+
+    /// "Open a chart" asks which market, then opens that chart. Nothing is asked of the prompt.
+    func testTheChartShortcutOpensTheChart() {
+        app.launchForTest(plain)
+        XCTAssertTrue(app.buttons["ask-button"].waitForExistence(timeout: 15))
+        openPantessaInShortcuts()
+        shortcuts.buttons["chart.xyaxis.line"].tap()      // the tile's own button, named by its symbol
+        XCTAssertTrue(springboard.staticTexts["Which market?"].waitForExistence(timeout: 15))
+        shot("shortcut-which-market-dark")
+        // A fresh simulator shows a typing tip over the keyboard once.
+        if springboard.buttons["Continue"].exists { springboard.buttons["Continue"].tap() }
+        let market = springboard.textFields.firstMatch
+        XCTAssertTrue(market.waitForExistence(timeout: 5))
+        market.typeText("eth")
+        // The question's own Done ("Done"), not the keyboard's key ("done").
+        springboard.buttons.matching(NSPredicate(format: "label == %@", "Done")).firstMatch.tap()
+        XCTAssertTrue(app.buttons["Close chart"].waitForExistence(timeout: 20), "the ETH chart")
+        XCTAssertTrue(app.navigationBars.staticTexts["ETH"].exists || app.staticTexts["ETH"].exists)
+        // An intent opens a screen and stops there: no trade sheet, and nothing asked of the prompt.
+        RunLoop.current.run(until: Date().addingTimeInterval(2))
+        XCTAssertFalse(app.buttons["trade.continue"].exists)
+        XCTAssertFalse(app.buttons["trade.confirm"].exists)
+        shot("shortcut-chart-dark")
+    }
+
+    /// The same from a closed app: the intent starts Pantessa (no launch arguments, so the
+    /// wallet switch is off, as in any simulator) and the link it left is routed at launch.
+    func testTheChartShortcutOpensTheChartFromAClosedApp() {
+        app.launchForTest(plain)
+        XCTAssertTrue(app.buttons["ask-button"].waitForExistence(timeout: 15))
+        app.terminate()
+        openPantessaInShortcuts()
+        shortcuts.buttons["chart.xyaxis.line"].tap()
+        XCTAssertTrue(springboard.staticTexts["Which market?"].waitForExistence(timeout: 20))
+        if springboard.buttons["Continue"].exists { springboard.buttons["Continue"].tap() }
+        let market = springboard.textFields.firstMatch
+        XCTAssertTrue(market.waitForExistence(timeout: 5))
+        market.typeText("Bitcoin")
+        springboard.buttons.matching(NSPredicate(format: "label == %@", "Done")).firstMatch.tap()
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 20))
+        XCTAssertTrue(app.buttons["Close chart"].waitForExistence(timeout: 30), "the BTC chart")
+        XCTAssertFalse(app.buttons["ask-button"].exists)
     }
 }
