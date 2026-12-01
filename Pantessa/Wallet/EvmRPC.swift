@@ -48,6 +48,14 @@ struct EvmRPC: Sendable {
         return n
     }
 
+    /// `eth_getTransactionCount(address, "latest")`: how many of this address's
+    /// transactions are mined. The next one to be mined has this number.
+    func minedNonce(_ address: String) async throws -> Int {
+        let hex: String = try await call("eth_getTransactionCount", [address, "latest"])
+        guard let n = Self.int(hex) else { throw EvmRPCError.badResponse }
+        return n
+    }
+
     /// Wei, as the node's hex quantity (`0x…`). `EvmRPC.decimal(_:)` turns it into digits.
     func ethBalance(_ address: String) async throws -> String {
         try await call("eth_getBalance", [address, "latest"])

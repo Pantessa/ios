@@ -396,3 +396,14 @@ extension APIClient {
     }
 }
 // END lane wallet-core
+
+// BEGIN wallet tab (2026-12-01): the wallet's balances and recent transfers, as the
+// site's Wallet panel reads them. Public by address; no token goes with it.
+extension APIClient: WalletViewReading {
+    func walletView(address: String, fresh: Bool) async throws -> WalletView {
+        var query = ["address": address]
+        if fresh { query["fresh"] = "1" }
+        return try await get("api/wallet", query: query)
+    }
+}
+// END wallet tab

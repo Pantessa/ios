@@ -7,7 +7,7 @@ import UIKit
 // The picked tab takes the app tint (violet); no glow, no custom background.
 
 enum TabGlyph {
-    case markets, links, about
+    case markets, wallet, links, about
 
     /// 25 pt template image: the tab bar tints it (muted, or violet when picked).
     /// Picked tabs get the filled version, like SF Symbols' `.fill` variants.
@@ -34,6 +34,19 @@ enum TabGlyph {
                             path.stroke()
                         }
                     }
+                }
+            case .wallet:
+                // One wide cut tile with a small square clasp on its right edge: a wallet.
+                let body = Self.cut(CGRect(x: 2.0, y: 4.5, width: 21, height: 16), cut: 4.2)
+                let clasp = UIBezierPath(rect: CGRect(x: 15.5, y: 10.5, width: 4, height: 4))
+                if filled {
+                    body.fill()
+                    UIGraphicsGetCurrentContext()?.setBlendMode(.clear)
+                    clasp.fill()
+                } else {
+                    body.lineWidth = 1.75
+                    body.stroke()
+                    clasp.fill()
                 }
             case .links:
                 // Two cut tiles overlapping on the diagonal: one thing joined to another.
