@@ -111,6 +111,7 @@ struct ChartScreen: View {
                     .padding(.horizontal, 12)
                     .id("dock")
                 controls(restGap: geo.safeAreaInsets.bottom)
+                    .id("controls")
                 below
                     .padding(.horizontal, 16)
             }
@@ -134,9 +135,11 @@ struct ChartScreen: View {
         #if DEBUG
         // `-chartScroll bottom` shows the hand-off, for screenshots.
         .task(id: store?.candles.count) {
-            guard UserDefaults.standard.string(forKey: "chartScroll") == "bottom", store?.candles.isEmpty == false else { return }
+            // `-chartScroll controls` (lane chart, squad ios-act) stops one short scroll down: the study chips.
+            guard let to = UserDefaults.standard.string(forKey: "chartScroll"), to == "bottom" || to == "controls",
+                  store?.candles.isEmpty == false else { return }
             try? await Task.sleep(for: .milliseconds(600))
-            proxy.scrollTo("chart-bottom", anchor: .bottom)
+            proxy.scrollTo(to == "bottom" ? "chart-bottom" : "controls", anchor: .bottom)
         }
         #endif
         }
@@ -164,17 +167,12 @@ struct ChartScreen: View {
         .toolbar {
             // One identity line: the symbol and its name are the bar's title.
             ToolbarItem(placement: .principal) {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(market.symbol)
-                        .font(.mono(.subheadline, weight: .semibold))
-                        .foregroundStyle(Palette.text)
-                    if name != market.symbol {
-                        Text(name)
-                            .font(.ui(.subheadline))
-                            .foregroundStyle(Palette.muted)
-                    }
+                // Lane chart (squad ios-act): on a bar too narrow for both, the name goes whole
+                // and the symbol stays, rather than "Ethere…".
+                ViewThatFits(in: .horizontal) {
+                    titleLine(named: true)
+                    titleLine(named: false)
                 }
-                .lineLimit(1)
                 .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(.isHeader)
             }
@@ -184,8 +182,13 @@ struct ChartScreen: View {
                 }
                 .disabled(candles.isEmpty)
                 .accessibilityIdentifier("chart.expand")
-                ShareLink(item: Site.chart(market.symbol)) {
-                    Label("Share", systemImage: "square.and.arrow.up")
+                // Lane chart (squad ios-act): the bar holds three things. With the switch on the
+                // third is Ask, and Share waits at the foot of the page (four icons pushed the
+                // market's name off the bar on every phone but the largest).
+                if !askInBar {
+                    ShareLink(item: Site.chart(market.symbol)) {
+                        Label("Share", systemImage: "square.and.arrow.up")
+                    }
                 }
                 Button {
                     markets.toggleWatch(market.symbol)
@@ -193,16 +196,14 @@ struct ChartScreen: View {
                     let watched = markets.isWatched(market.symbol)
                     Label(watched ? "Stop watching" : "Watch", systemImage: watched ? "star.fill" : "star")
                 }
-            }
-            // Lane chart (squad ios-act): Ask, where Markets and Wallet have it (the bar's far
-            // end), opened knowing the market on screen. Switch on only; it types, never runs.
-            #if DEBUG
-            if Features.wallet {
-                ToolbarItem(placement: .topBarTrailing) {
+                // Ask, where Markets and Wallet have it (the bar's far end), opened knowing the
+                // market on screen. Switch on only; it types words, it never runs them.
+                #if DEBUG
+                if askInBar {
                     AskButton(context: .market(symbol: market.symbol, price: quote?.last))
                 }
+                #endif
             }
-            #endif
         }
         .refreshable { await store?.reload(timeframe: timeframe) }
         .task(id: RunKey(timeframe: timeframe, active: scenePhase == .active)) {
@@ -246,6 +247,20 @@ struct ChartScreen: View {
     }
 
     // MARK: Pieces
+
+    private func titleLine(named: Bool) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Text(market.symbol)
+                .font(.mono(.subheadline, weight: .semibold))
+                .foregroundStyle(Palette.text)
+            if named, name != market.symbol {
+                Text(name)
+                    .font(.ui(.subheadline))
+                    .foregroundStyle(Palette.muted)
+            }
+        }
+        .lineLimit(1)
+    }
 
     /// The studies' values for the held candle (or the latest), one quiet line over the chart.
     private var legend: some View {
@@ -335,6 +350,19 @@ struct ChartScreen: View {
             }
             if let quote { stats(quote) }
             actions
+            // Lane chart (squad ios-act): Share, when Ask has its place in the bar. Debug only.
+            #if DEBUG
+            if askInBar {
+                ShareLink(item: Site.chart(market.symbol)) {
+                    Label("Share this chart", systemImage: "square.and.arrow.up")
+                        .font(.ui(.subheadline, weight: .medium))
+                        .foregroundStyle(Palette.violet)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityIdentifier("chart.share")
+            }
+            #endif
             Text("Prices can lag the market. Nothing here is investment advice.")
                 .font(.ui(.footnote))
                 .foregroundStyle(Palette.muted)
@@ -372,6 +400,15 @@ struct ChartScreen: View {
                 }
             }
         }
+    }
+
+    /// True while the wallet switch is on: Ask takes Share's place in the bar. Always false in Release.
+    private var askInBar: Bool {
+        #if DEBUG
+        return Features.wallet
+        #else
+        return false
+        #endif
     }
 
     // MARK: What is yours (lane chart, squad ios-act). Debug only, switch on only.
