@@ -95,7 +95,29 @@ private final class FakeWallet: NativeSignIn {
     }
 
     @Test func theWalletSwitchIsOffByDefault() {
+        // Tests run in a simulator, where the default is off.
+        #expect(Features.walletDefault == false)
         #expect(Features.wallet == false)
+    }
+
+    @Test func theWalletSwitchOrder() throws {
+        let name = "features-test-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        // Nothing set: the default for the place the build runs.
+        #expect(Features.wallet(in: defaults, fallback: true) == true)
+        #expect(Features.wallet(in: defaults, fallback: false) == false)
+        // The About toggle beats the default, both ways.
+        defaults.set(false, forKey: Features.walletKey)
+        #expect(Features.wallet(in: defaults, fallback: true) == false)
+        defaults.set(true, forKey: Features.walletKey)
+        #expect(Features.wallet(in: defaults, fallback: false) == true)
+        // `-wallet NO` beats the toggle for that launch.
+        defaults.set("NO", forKey: "wallet")
+        #expect(Features.wallet(in: defaults, fallback: true) == false)
+        defaults.set("YES", forKey: "wallet")
+        defaults.set(false, forKey: Features.walletKey)
+        #expect(Features.wallet(in: defaults, fallback: false) == true)
     }
 }
 

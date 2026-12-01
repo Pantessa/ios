@@ -3,10 +3,10 @@
 A small native app (SwiftUI) with two jobs: **check charts** and **watch link progress**.
 It reads the JSON routes of https://www.pantessa.com.
 
-- **Switch off** (every Release build, and Debug by default): the app cannot sign, trade or
+- **Switch off** (every Release build, and Debug in a simulator by default): the app cannot sign, trade or
   move money. Connecting an account gives it a read-only token. A chart's "Trade X on
   pantessa.com" hands the trade to the site, where the visitor's own wallet signs.
-- **Switch on** (Debug builds only, `-wallet YES`): a wallet inside the app (Coinbase's
+- **Switch on** (Debug builds only: the default on a real iPhone, `-wallet YES` in a simulator): a wallet inside the app (Coinbase's
   embedded wallet, `CDPCore`) can sign, and ETH's chart opens a spot-swap sheet (ETH and USDC
   on Base, through Uniswap). Every send is checked by the app and confirmed with Face ID. See
   "The account flow and the wallet switch" and "The trade sheet".
@@ -136,7 +136,7 @@ Every launch argument (Debug only, `Support/DebugLaunch.swift` and the files it 
 | `-accountFlow manual\|links\|reconnect\|trade\|firstrun`, `-accountFlowState waiting\|finishing\|closed\|failed\|connected` | the flow for a reason, in a state |
 | `-connectScreen pair\|key`, `-typedCode ABCD2`, `-connectSheet YES` | the pair and key screens; the old name of `-accountFlow manual` |
 | `-apiBase http://localhost:PORT`, `-pairCode XXXX-XXXX` | a local server; pair on launch |
-| `-wallet YES` | THE switch, for this launch (About → Debug keeps it, UserDefaults `features.wallet`) |
+| `-wallet YES\|NO` | THE switch, for this launch (About → Debug keeps it, UserDefaults `features.wallet`). Default: on on a real iPhone, off in a simulator |
 | `-accountFlowNative email\|code\|working\|notallowed\|attestation\|mfa\|offline\|closed\|ready\|differentwallet`, `-openDetails YES` | the in-app sign-in's states (a stand-in, talks to nothing) |
 | `-walletPreview ready\|mfa\|signedout`, `-walletBalances sample\|error`, `-walletScreen card\|receive\|methods` | the wallet screens (stand-ins) |
 | `-tradeDemo entry\|review\|signing\|done\|blocked\|failed\|reconfirm\|unconfirmed\|unknown\|noprice\|shape\|mismatch` | the trade sheet in a state, with `MockSigner` and the "Demo, nothing is sent" band |
@@ -265,8 +265,10 @@ There is ONE sign-out, `Account.signOut()`: it revokes the device token on the s
 the wallet out (when there is one), clears the account's watchlists and links.
 
 **The switch, `Features.wallet`** (`Account/Features.swift`). Everything that can sign sits
-behind it. Release: the constant `false`. Debug: on with the launch argument `-wallet YES`,
-or About → Debug → "Wallet (in development)" (UserDefaults `features.wallet`; takes effect
+behind it. Release: the constant `false`. Debug on a real iPhone: on by default (it is the
+founder's test build). Debug in a simulator: off by default, so agents, screenshots and tests
+start nothing from Coinbase. Either way the launch argument `-wallet YES|NO` wins for that
+launch, then About → Debug → "Wallet (in development)" (UserDefaults `features.wallet`; takes effect
 at the next launch).
 
 - **Off** (every build that ships): no wallet object is made and nothing is injected, so no
@@ -349,7 +351,7 @@ Nothing here has been signed for real. The first trade is the founder's, by hand
 
 The checklist from lane fix-ios (2026-11-30). Do it in this order; stop at any surprise.
 
-1. Debug build on your iPhone (passcode set), `-wallet YES`. Sign in with the in-app wallet.
+1. Debug build on your iPhone (passcode set). The wallet is on by default there. Sign in with the in-app wallet.
 2. **Before funding:** compare the app's wallet address (Account → address, copy) with
    pantessa.com's for the same sign-in. Different: stop.
 3. Fund small, on Base: **under $2 of ETH** first (and about $6 USDC only after step 6
