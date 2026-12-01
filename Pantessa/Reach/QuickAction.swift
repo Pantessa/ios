@@ -22,10 +22,10 @@ enum QuickAction {
         )]
     }
 
-    /// The link an action stands for: the blank prompt, and only with the switch on.
-    static func link(forType type: String, walletOn: Bool) -> URL? {
+    /// What an action stands for: the blank prompt, and only with the switch on.
+    static func request(forType type: String, walletOn: Bool) -> ReachRequest? {
         guard walletOn, type == askType else { return nil }
-        return AskLink.url()
+        return .ask(.blank)
     }
 
     /// iOS keeps the list between launches, so it is written every time, both ways.
@@ -33,11 +33,11 @@ enum QuickAction {
         (application ?? UIApplication.shared).shortcutItems = items(walletOn: Features.wallet)
     }
 
-    /// Leaves the action's link in the inbox. True when the action was ours and the switch is on.
+    /// Leaves the action's request in the inbox. True when the action was ours and the switch is on.
     @MainActor @discardableResult
     static func handle(_ item: UIApplicationShortcutItem) -> Bool {
-        guard let url = link(forType: item.type, walletOn: Features.wallet) else { return false }
-        ReachInbox.shared.deliver(url)
+        guard let request = request(forType: item.type, walletOn: Features.wallet) else { return false }
+        ReachInbox.shared.deliver(request)
         return true
     }
 }

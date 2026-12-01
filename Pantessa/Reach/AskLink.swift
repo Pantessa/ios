@@ -55,6 +55,16 @@ struct AskLink: Equatable {
         text = cleaned
     }
 
+    /// From words that did not come as a link (an intent's sentence): the same cleaning and
+    /// the same cap. Nil when the sentence is too long.
+    init?(text raw: String) {
+        guard let cleaned = Self.clean(raw) else { return nil }
+        text = cleaned
+    }
+
+    /// The blank prompt.
+    static let blank = AskLink(text: "")!
+
     /// Plain text only, or nil when what is left is longer than the prompt reads.
     ///
     /// Kept: letters, marks, numbers, punctuation, symbols and the space, in any language.
@@ -91,9 +101,8 @@ struct AskLink: Equatable {
         return text
     }
 
-    /// The link for a sentence: what the Home Screen action and the intents hand to the
-    /// app, so they pass through the same reading as a link from anywhere else. Nil when
-    /// the sentence is too long.
+    /// The link for a sentence, for anyone who wants to make one (a share button, a test).
+    /// Reading it back gives the same words. Nil when the sentence is too long.
     static func url(text: String = "") -> URL? {
         guard let cleaned = clean(text) else { return nil }
         var components = URLComponents()

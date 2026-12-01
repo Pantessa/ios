@@ -231,8 +231,8 @@ struct RootView: View {
         .onOpenURL { url in route(url) }
         #if DEBUG
         // BEGIN lane reach (squad ios-act): the Home Screen action and the intents leave a
-        // link in the inbox; it is routed by the same function as every other link.
-        .reachInbox { url in route(url) }
+        // request in the inbox (the prompt, or a chart); the router shows it.
+        .reachInbox()
         // END lane reach
         #endif
         #if DEBUG

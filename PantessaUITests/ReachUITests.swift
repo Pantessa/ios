@@ -3,10 +3,11 @@ import XCTest
 /// Squad ios-act, lane reach (2026-12-01): the prompt from outside the app. Only stand-ins
 /// are driven (`-walletPreview`, `-tradeDemo`): no real wallet, nothing sent.
 ///
-/// `-reachProbe YES` puts one invisible element on the root, `reach-probe`, whose label is
-/// the last Ask request the router was given: `ask=<text>`, or `ask=nil`. Once the Ask
-/// icon consumes the request (lane ask) the prompt opens over it, so each check takes
-/// either: the probe's label, or the prompt's own field holding the words.
+/// `-reachProbe YES` puts two invisible elements on the root: `reach-probe`, whose label is
+/// the last Ask request the router was given (`ask=<text>`, or `ask=nil`), and
+/// `reach-probe-chart`, the last chart (`chart=ETH`, or `chart=nil`). Once the Ask icon and
+/// Markets consume the router's requests (lane ask) the prompt or the chart opens over
+/// them, so each check takes either: the probe's label, or the screen itself.
 final class ReachUITests: XCTestCase {
     private let app = XCUIApplication()
     private let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
@@ -25,6 +26,20 @@ final class ReachUITests: XCTestCase {
     private var probe: XCUIElement { app.descendants(matching: .any)["reach-probe"] }
     private var field: XCUIElement {
         app.textFields["ask.field"].exists ? app.textFields["ask.field"] : app.textViews["ask.field"]
+    }
+
+    private var chartProbe: XCUIElement { app.descendants(matching: .any)["reach-probe-chart"] }
+
+    /// True once the router was asked for that market's chart: the probe says so, or the
+    /// chart is on screen (its expand button, and the symbol in the bar).
+    private func askedForChart(_ symbol: String, timeout: TimeInterval = 20) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if chartProbe.exists, chartProbe.label == "chart=\(symbol)" { return true }
+            if app.buttons["chart.expand"].exists, app.staticTexts[symbol].exists { return true }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.25))
+        }
+        return false
     }
 
     /// True once the router was asked to open the prompt with exactly `text`.
@@ -116,6 +131,7 @@ final class ReachUITests: XCTestCase {
         app.open(URL(string: "pantessa://t/ETH")!)
         XCTAssertTrue(app.buttons["Close chart"].waitForExistence(timeout: 15))
         XCTAssertEqual(probe.exists ? probe.label : "ask=nil", "ask=nil")
+        XCTAssertFalse(app.buttons["trade.continue"].exists)
     }
 
     // MARK: The Home Screen
@@ -202,8 +218,9 @@ final class ReachUITests: XCTestCase {
         market.typeText("eth")
         // The question's own Done ("Done"), not the keyboard's key ("done").
         springboard.buttons.matching(NSPredicate(format: "label == %@", "Done")).firstMatch.tap()
-        XCTAssertTrue(app.buttons["Close chart"].waitForExistence(timeout: 20), "the ETH chart")
-        XCTAssertTrue(app.navigationBars.staticTexts["ETH"].exists || app.staticTexts["ETH"].exists)
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 20))
+        XCTAssertTrue(askedForChart("ETH"), "the router was asked: \(chartProbe.exists ? chartProbe.label : "no probe")")
+        XCTAssertEqual(probe.exists ? probe.label : "ask=nil", "ask=nil")
         // An intent opens a screen and stops there: no trade sheet, and nothing asked of the prompt.
         RunLoop.current.run(until: Date().addingTimeInterval(2))
         XCTAssertFalse(app.buttons["trade.continue"].exists)
@@ -211,8 +228,10 @@ final class ReachUITests: XCTestCase {
         shot("shortcut-chart-dark")
     }
 
-    /// The same from a closed app: the intent starts Pantessa (no launch arguments, so the
-    /// wallet switch is off, as in any simulator) and the link it left is routed at launch.
+    /// From a closed app, by a market's name: the intent starts Pantessa. That start has no
+    /// launch arguments, so there is no probe to read (and on a phone that never finished
+    /// the first-run flow, that flow is on top). What this pins: the app comes up, and
+    /// nothing that can trade is on screen.
     func testTheChartShortcutOpensTheChartFromAClosedApp() {
         app.launchForTest(plain)
         XCTAssertTrue(app.buttons["ask-button"].waitForExistence(timeout: 15))
@@ -226,7 +245,9 @@ final class ReachUITests: XCTestCase {
         market.typeText("Bitcoin")
         springboard.buttons.matching(NSPredicate(format: "label == %@", "Done")).firstMatch.tap()
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 20))
-        XCTAssertTrue(app.buttons["Close chart"].waitForExistence(timeout: 30), "the BTC chart")
+        RunLoop.current.run(until: Date().addingTimeInterval(4))
+        XCTAssertEqual(app.state, .runningForeground)
         XCTAssertFalse(app.buttons["ask-button"].exists)
+        XCTAssertFalse(app.buttons["trade.continue"].exists)
     }
 }

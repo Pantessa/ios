@@ -185,13 +185,12 @@ struct QuickActionTests {
         #expect(items.first?.userInfo == nil)
     }
 
-    @Test func theActionIsTheBlankPromptAndNothingElse() throws {
-        let url = try #require(QuickAction.link(forType: QuickAction.askType, walletOn: true))
-        #expect(url.absoluteString == "pantessa://ask")
-        #expect(AskLink(url: url)?.text == "")
-        #expect(QuickAction.link(forType: QuickAction.askType, walletOn: false) == nil)
-        #expect(QuickAction.link(forType: "com.pantessa.app.send", walletOn: true) == nil)
-        #expect(QuickAction.link(forType: "", walletOn: true) == nil)
+    @Test func theActionIsTheBlankPromptAndNothingElse() {
+        #expect(QuickAction.request(forType: QuickAction.askType, walletOn: true) == .ask(.blank))
+        #expect(AskLink.blank.text == "")
+        #expect(QuickAction.request(forType: QuickAction.askType, walletOn: false) == nil)
+        #expect(QuickAction.request(forType: "com.pantessa.app.send", walletOn: true) == nil)
+        #expect(QuickAction.request(forType: "", walletOn: true) == nil)
     }
 
     /// The real switch is off in a unit test run: a press is refused and leaves nothing behind.
@@ -199,44 +198,61 @@ struct QuickActionTests {
         #expect(Features.wallet == false)
         let item = UIApplicationShortcutItem(type: QuickAction.askType, localizedTitle: "Ask")
         #expect(QuickAction.handle(item) == false)
+        #expect(ReachInbox.shared.pending == nil)
     }
 }
 
 @MainActor
 struct ReachInboxTests {
-    @Test func aLinkIsTakenOnceAndTheNewestWins() throws {
+    @Test func aRequestIsTakenOnceAndTheNewestWins() {
         let inbox = ReachInbox()
         #expect(inbox.take() == nil)
-        let first = try #require(URL(string: "pantessa://ask"))
-        let second = try #require(URL(string: "pantessa://t/ETH"))
-        inbox.deliver(first)
-        inbox.deliver(second)
-        #expect(inbox.pending == second)
-        #expect(inbox.take() == second)
+        inbox.deliver(.ask(.blank))
+        inbox.deliver(.chart(symbol: "ETH"))
+        #expect(inbox.pending == .chart(symbol: "ETH"))
+        #expect(inbox.take() == .chart(symbol: "ETH"))
         #expect(inbox.take() == nil)
         #expect(inbox.pending == nil)
     }
 
-    /// The inbox carries an ask link or a market link and nothing else: never a sign-in
-    /// return, a pair link, the wallet's callback or a web page.
-    @Test func onlyAskAndMarketLinksAreLetIn() throws {
-        let inbox = ReachInbox()
-        for raw in ["pantessa://pair?code=ABCD2345", "pantessa://connect?code=abcdefghijklmnop&state=x",
-                    "com.pantessa.app://cdp-oauth-callback?code=x", "com.pantessa.app.dev://cdp-oauth-callback",
-                    "https://www.pantessa.com/chat?prompt=buy", "https://evil.example/t/ETH",
-                    "pantessa://ask/go?q=buy", "pantessa://about", "file:///etc/hosts"] {
-            inbox.deliver(try #require(URL(string: raw)))
-            #expect(inbox.pending == nil, "\(raw)")
+    /// A request is one of two things, and neither can carry a link: nothing left in the
+    /// inbox can reach the account, a pair code or the wallet's sign-in return.
+    @Test func aRequestIsThePromptOrAChartAndNothingElse() throws {
+        let ask = ReachRequest.ask(try #require(AskLink(text: "pantessa://pair?code=ABCD2345")))
+        guard case .ask(let link) = ask else { Issue.record("not an ask"); return }
+        #expect(link.text == "pantessa://pair?code=ABCD2345")     // only ever words in a field
+        #expect(Mirror(reflecting: ReachRequest.chart(symbol: "ETH")).children.count == 1)
+    }
+
+    /// A chart request: Markets, on that chart. It needs no switch (charts are public) and
+    /// asks nothing of the prompt or the wallet.
+    @Test func aChartRequestAsksTheRouterForThatChart() {
+        for tab in [RootView.Tab.markets, .links, .about] {
+            let router = AppRouter(tab: tab)
+            router.open(.chart(symbol: "ETH"))
+            #expect(router.chart == "ETH")
+            #expect(router.tab == .markets)
+            #expect(router.ask == nil)
+            #expect(router.wallet == nil)
         }
-        for raw in ["pantessa://ask", "pantessa://ask?q=buy%20%245%20of%20ETH", "pantessa://t/ETH", "pantessa://x/dcinvestor/ETH"] {
-            inbox.deliver(try #require(URL(string: raw)))
-            #expect(inbox.take()?.absoluteString == raw, "\(raw)")
-        }
+    }
+
+    /// An ask request with the switch off (as it is in a unit test run): nothing at all.
+    @Test func anAskRequestWithTheSwitchOffDoesNothing() throws {
+        #expect(Features.wallet == false)
+        let router = AppRouter(tab: .about)
+        router.open(.ask(try #require(AskLink(text: "buy $5 of ETH"))))
+        #expect(router.ask == nil)
+        #expect(router.tab == .about)
+        #expect(router.chart == nil)
+        router.open(.ask(.blank), walletOn: true)
+        #expect(router.tab == .markets)     // the tab rule; `openAsk` itself still refuses
+        #expect(router.ask == nil)
     }
 }
 
-/// The intents' pure half: each makes a link the app's own parsers read back.
-struct ReachIntentLinkTests {
+/// The intents' pure half: each makes one typed request.
+struct ReachIntentRequestTests {
     private let catalog = MarketCatalog(sections: [
         MarketSection(id: .crypto, title: "Crypto", rows: [
             Market(symbol: "ETH", name: "Ethereum"), Market(symbol: "BTC", name: "Bitcoin"),
@@ -249,43 +265,55 @@ struct ReachIntentLinkTests {
         MarketSection(id: .perps, title: "Perps", rows: [Market(symbol: "ETH", name: "Ethereum")]),
     ])
 
-    @Test func askMakesAnAskLink() throws {
-        #expect(try ReachIntentLink.ask(nil).absoluteString == "pantessa://ask")
-        #expect(try ReachIntentLink.ask("   ").absoluteString == "pantessa://ask")
-        let url = try ReachIntentLink.ask("Buy $5 of ETH\n")
-        #expect(AskLink(url: url)?.text == "Buy $5 of ETH")
+    private func askText(_ sentence: String?) throws -> String? {
+        guard case .ask(let link) = try ReachIntentRequest.ask(sentence) else { return nil }
+        return link.text
+    }
+
+    private func symbol(_ typed: String, in catalog: MarketCatalog) throws -> String? {
+        guard case .chart(let symbol) = try ReachIntentRequest.chart(typed, in: catalog) else { return nil }
+        return symbol
+    }
+
+    /// An intent's sentence gets the same cleaning and the same cap as a link's.
+    @Test func askMakesAPromptRequest() throws {
+        #expect(try ReachIntentRequest.ask(nil) == .ask(.blank))
+        #expect(try ReachIntentRequest.ask("   ") == .ask(.blank))
+        #expect(try askText("Buy $5 of ETH\n") == "Buy $5 of ETH")
+        #expect(try askText("send\u{202E} 5\u{200B} USDC\t\tto\u{0000} 0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed") == "send 5 USDC to 0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed")
+        let sentence = "swap $1.32 worth of ETH to USDC on base"
+        #expect(try askText(sentence) == AskLink(url: try #require(AskLink.url(text: sentence)))?.text)
         #expect(throws: ReachIntentError.tooLong) {
-            try ReachIntentLink.ask(String(repeating: "a", count: AskReader.maxLength + 1))
+            try ReachIntentRequest.ask(String(repeating: "a", count: AskReader.maxLength + 1))
         }
     }
 
     @Test func aChartIsASymbolTheAppChartsOrItsOneName() throws {
-        for typed in ["ETH", "eth", " Eth ", "$ETH", "$eth", "Ethereum", "ethereum"] {
-            #expect(try ReachIntentLink.chart(typed, in: catalog).absoluteString == "pantessa://t/ETH", "\(typed)")
+        for typed in ["ETH", "eth", " Eth ", "$ETH", "$eth", "Ethereum", "ethereum", "ETH\n"] {
+            #expect(try symbol(typed, in: catalog) == "ETH", "\(typed)")
         }
-        #expect(try ReachIntentLink.chart("brk.b", in: catalog).absoluteString == "pantessa://t/BRK.B")
-        #expect(try ReachIntentLink.chart("apple", in: catalog).absoluteString == "pantessa://t/AAPL")
-        let url = try ReachIntentLink.chart("btc", in: catalog)
-        #expect(MarketLink(url: url)?.destination == .chart(symbol: "BTC"))
+        #expect(try symbol("brk.b", in: catalog) == "BRK.B")
+        #expect(try symbol("apple", in: catalog) == "AAPL")
+        #expect(try ReachIntentRequest.chart("btc", in: catalog) == .chart(symbol: "BTC"))
     }
 
     @Test func anythingElseOpensNothing() {
         for typed in ["", " ", "$", "NOPE", "ETHUSD", "eth usd", "buy ETH", "ETH/../pair", "ETH?x=1", "x/dcinvestor/ETH",
                       "Alphabet",          // two markets have that name: never guess
-                      "Ether", "pair", "connect", "ask", "../t/ETH"] {
+                      "Ether", "pair", "connect", "ask", "../t/ETH", "pantessa://t/ETH"] {
             #expect(throws: ReachIntentError.noSuchMarket, "\(typed)") {
-                try ReachIntentLink.chart(typed, in: catalog)
+                try ReachIntentRequest.chart(typed, in: catalog)
             }
         }
     }
 
-    /// Against the list the app ships: every market opens by its symbol, and the link is a chart link.
+    /// Against the list the app ships: every market opens by its symbol, and only by a
+    /// symbol the list itself holds (never the typed words).
     @Test func everyBundledMarketOpensBySymbol() throws {
         let bundled = MarketCatalog.bundled
         #expect(bundled.all.count > 100)
         for market in bundled.all {
-            let url = try ReachIntentLink.chart(market.symbol.lowercased(), in: bundled)
-            #expect(MarketLink(url: url)?.destination == .chart(symbol: market.symbol), "\(market.symbol)")
+            #expect(try ReachIntentRequest.chart(market.symbol.lowercased(), in: bundled) == .chart(symbol: market.symbol), "\(market.symbol)")
         }
     }
 }
