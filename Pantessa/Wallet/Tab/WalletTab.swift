@@ -195,6 +195,10 @@ struct WalletTabView: View {
     /// The app's one read of the wallet (made in `RootView` while the switch is on).
     @Environment(WalletStore.self) private var store
     @State private var send: SendPresentation?
+    /// The send sheet last opened, kept past its closing so a confirmed send is never missed.
+    @State private var lastSend: SendPresentation?
+    /// The presentation whose confirmed send was already noted.
+    @State private var notedSend: UUID?
     @State private var trade: TradePresentation?
     @State private var showReceive = WalletDebug.screen == "receive"
     @State private var showActivity = WalletDebug.screen == "activity"
@@ -278,16 +282,21 @@ struct WalletTabView: View {
                     chart: { router.openChart($0) })
             }
         }
-        .sheet(item: $send) { presentation in
+        .sheet(item: $send, onDismiss: {
+            // The certain moment: the sheet has closed. Whatever it confirmed is noted now.
+            if let lastSend { sent(lastSend) }
+            lastSend = nil
+        }) { presentation in
             SendSheet(model: presentation.model)
                 .tint(Palette.violet)
         }
-        // A send confirmed. Watched here, on the model the tab made, rather than through the
-        // sheet's `onSent`: in the simulator (the demo send, 2026-12-01) that callback never
-        // reached the tab, so the balances were not read again either. Cause not found; the
-        // sheet is lane `fix`'s. Watching the model does not depend on it.
+        // The early moment: the send confirmed while the sheet is still up, so the tab is
+        // already right when it closes. Watched on the model the tab made, not through the
+        // sheet's `onSent`: in the simulator (demo send, 2026-12-01) that callback did not
+        // reach the tab, and this watch itself missed one run in three, which is why the
+        // sheet's closing above is what the tab relies on. Cause not found; see the lane file.
         .onChange(of: send?.model.executor?.phase) { _, phase in
-            if case .done = phase, let model = send?.model { sent(model) }
+            if case .done = phase, let send { sent(send) }
         }
         .sheet(item: $trade, onDismiss: {
             // A swap may have moved both balances.
@@ -313,11 +322,17 @@ struct WalletTabView: View {
         }
         // `-sendDemo <state>`: the send sheet from fixtures, nothing sent.
         .task {
-            if let state = DebugLaunch.sendDemo { send = SendPresentation(model: await SendDemo.model(state)) }
+            if let state = DebugLaunch.sendDemo { present(await SendDemo.model(state)) }
         }
         // `-walletPlace <place>`: the router is asked exactly as another screen would ask it.
         .task {
-            if let place = DebugLaunch.walletPlace { router.openWallet(place) }
+            guard let place = DebugLaunch.walletPlace else { return }
+            // Not in the app's first instant: the stand-in wallet says who it is first, as
+            // a wallet has long done by the time a person can ask for anything.
+            for _ in 0..<30 where wallet?.address == nil && DebugLaunch.walletPreview != "signedout" {
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+            router.openWallet(place)
         }
         // On the stack, not the list: the read also runs while Receive or Activity is on top.
         .task(id: LoadKey(address: address, active: scenePhase == .active)) {
@@ -329,7 +344,7 @@ struct WalletTabView: View {
         .onChange(of: router.wallet, initial: true) { _, place in
             if let place { go(place) }
         }
-        .onChange(of: address) {
+        .onChange(of: standing) {
             if let place = router.wallet { go(place) }
         }
         .onChange(of: store.updated) { arrive() }
@@ -344,12 +359,12 @@ struct WalletTabView: View {
     /// Shows a place and clears the request. Nothing here signs or sends: `.send` opens the
     /// same form the Send button opens, behind the same log-in.
     private func go(_ place: WalletPlace) {
-        guard address != nil else {
-            // Signed out: the door is all there is. Still opening: the request waits for the address.
-            if standing != .opening { router.wallet = nil }
-            return
-        }
+        // The wallet is still opening: the request waits until it has said who it is
+        // (Receive must know whether there is an address this iPhone can sign for).
+        if standing == .opening { return }
         router.wallet = nil
+        // Signed out: the door is all there is.
+        guard address != nil else { return }
         switch place {
         case .receive:
             leave()
@@ -679,7 +694,7 @@ struct WalletTabView: View {
             guard let wallet else { return }
             switch act {
             case .send(let symbol):
-                Task { send = SendPresentation(model: await sendModel(symbol, wallet: wallet)) }
+                Task { present(await sendModel(symbol, wallet: wallet)) }
             case .swap(let symbol):
                 Task { trade = TradePresentation(model: await tradeModel(selling: symbol, wallet: wallet)) }
             }
@@ -712,10 +727,20 @@ struct WalletTabView: View {
         return model
     }
 
-    /// The send sheet reported a confirmed send: show it now, then read the balances again.
-    private func sent(_ model: SendModel) {
-        guard let address else { return }
-        store.noteSent(by: model, shown: address)
+    private func present(_ model: SendModel) {
+        // A sheet being replaced is a sheet closing: note what it confirmed first.
+        if let lastSend { sent(lastSend) }
+        let presentation = SendPresentation(model: model)
+        lastSend = presentation
+        send = presentation
+    }
+
+    /// A send sheet's send confirmed: show it now, then read the balances again. Once per sheet.
+    private func sent(_ presentation: SendPresentation) {
+        guard let address, notedSend != presentation.id,
+              case .done = presentation.model.executor?.phase else { return }
+        notedSend = presentation.id
+        store.noteSent(by: presentation.model, shown: address)
         Task { await store.loadAfterSend(address) }
     }
 }
