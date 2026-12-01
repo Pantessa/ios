@@ -384,3 +384,21 @@ private func chart(_ symbol: String) -> AskCommand { .go(.chart(symbol)) }
         #expect(AskDebug.context("nonsense") == nil)
     }
 }
+
+// MARK: - Coordinator (squad ios-act): words from outside the app, and security N2
+
+@MainActor @Suite struct AskOutsideTests {
+    /// A request the router was given from a link is marked as such; one from a tap is not.
+    @Test func theRouterSaysWhereTheWordsCameFrom() {
+        let router = AppRouter()
+        router.openAsk("buy $5 of ETH")
+        if Features.wallet { #expect(router.ask?.fromOutside == false) }
+        let request = AskRequest(text: "send 5 USDC to 0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed", context: nil, fromOutside: true)
+        #expect(request.fromOutside)
+        #expect(AskRequest(text: "x", context: nil).fromOutside == false)
+    }
+
+    @Test func theSentenceIsPlain() {
+        #expect(AskSheet.outsideSentence == "These words came from a link. Read them before you press Go.")
+    }
+}

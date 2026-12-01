@@ -123,6 +123,14 @@ struct AboutView: View {
             .debugScrollBottom()
             .background(Palette.background)
             .screenTitle("About")
+            // Squad ios-act: Ask is on every tab. Switch on only.
+            #if DEBUG
+            .toolbar {
+                if Features.wallet {
+                    ToolbarItem(placement: .topBarTrailing) { AskButton() }
+                }
+            }
+            #endif
             .accountFlow(isPresented: $showAccount, reason: .manual)
         }
     }

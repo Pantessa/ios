@@ -158,6 +158,9 @@ struct MarketsView: View {
         .onChange(of: router?.chart, initial: true) { _, symbol in
             guard let symbol else { return }
             router?.chart = nil
+            // Security N2: never pull a chart out from under a sheet (a swap may be in
+            // flight on it). The request is dropped, not kept for later.
+            guard !Presented.anything else { return }
             openChart(symbol)
         }
         #if DEBUG
