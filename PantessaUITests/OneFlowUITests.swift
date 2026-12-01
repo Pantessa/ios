@@ -40,7 +40,8 @@ final class OneFlowUITests: XCTestCase {
 
     /// Switch on, no wallet: the trade sheet's "Log in to trade" opens the same flow.
     func testTheTradeSheetWithNoWalletOpensTheFlow() {
-        app.launchForTest(["-resetAccount", "YES", "-chart", "ETH", "-wallet", "YES", "-chartScroll", "bottom"])
+        // `-walletPreview signedout`: the stand-in wallet, so this test starts nothing from Coinbase.
+        app.launchForTest(["-resetAccount", "YES", "-chart", "ETH", "-wallet", "YES", "-walletPreview", "signedout", "-chartScroll", "bottom"])
         let trade = app.buttons["chart.trade"]
         XCTAssertTrue(trade.waitForExistence(timeout: 15))
         trade.tap()

@@ -63,9 +63,13 @@ struct AskReading: Equatable, Sendable {
         case (_, .usd(let dollars)):
             return "Sell $\(dollars) of ETH for USDC on Base."
         case (_, .token(let units)):
-            // The trade sheet is sized in dollars to the cent, so an ETH amount is
-            // priced first: the review shows the exact ETH that leaves.
-            return "Sell about \(units) ETH for USDC on Base."
+            // The trade sheet opens on exactly that much ETH (`TradeModel.sellExactly`) when
+            // the amount has no more places than the sheet takes. A longer one is priced in
+            // dollars to the cent first, so the review may show a hair less: "about".
+            let places = units.split(separator: ".", omittingEmptySubsequences: false).dropFirst().first?.count ?? 0
+            return places <= TradeModel.ethPlaces
+                ? "Sell \(units) ETH for USDC on Base."
+                : "Sell about \(units) ETH for USDC on Base."
         }
     }
 

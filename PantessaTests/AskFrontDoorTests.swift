@@ -138,7 +138,9 @@ private func chart(_ symbol: String) -> AskCommand { .go(.chart(symbol)) }
         #expect(reading("buy $5 of ETH")?.line == "Buy ETH with 5 USDC on Base.")
         #expect(reading("swap 5.25 usdc to eth")?.line == "Buy ETH with 5.25 USDC on Base.")
         // An ETH amount is priced before the sheet opens, so the line does not call it exact.
-        #expect(reading("sell 0.001 ETH")?.line == "Sell about 0.001 ETH for USDC on Base.")
+        #expect(reading("sell 0.001 ETH")?.line == "Sell 0.001 ETH for USDC on Base.")
+        // More places than the trade sheet takes: priced in dollars first, so "about".
+        #expect(reading("sell 0.0000001 ETH")?.line == "Sell about 0.0000001 ETH for USDC on Base.")
         // The digits are the person's own: nothing is rounded in the line.
         #expect(reading("sell $1.3200 of eth")?.line == "Sell $1.3200 of ETH for USDC on Base.")
     }

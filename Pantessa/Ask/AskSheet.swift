@@ -443,6 +443,9 @@ struct AskSheet: View {
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
+    /// At the largest text sizes the second line under the field pushed Go under the
+    /// keyboard (lane qa): there, the one line that reads the sentence back is enough.
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var text: String
     @State private var outcome: Outcome = .none
     @State private var working = false
@@ -554,7 +557,7 @@ struct AskSheet: View {
                 .foregroundStyle(reading.kind == .problem ? Palette.muted : Palette.text)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("ask.reading")
-            if let detail = reading.detail {
+            if let detail = reading.detail, !typeSize.isAccessibilitySize {
                 Text(detail)
                     .font(.ui(.footnote))
                     .foregroundStyle(Palette.muted)
