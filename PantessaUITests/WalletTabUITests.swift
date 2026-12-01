@@ -220,17 +220,17 @@ final class WalletTabUITests: XCTestCase {
         XCTAssertFalse(app.buttons["send.confirm"].exists)
     }
 
-    /// "See the chart" leaves for Markets (lane ask opens the chart there from `router.chart`).
-    func testSeeTheChartGoesToMarkets() {
+    /// "See the chart" opens that market's chart on Markets. (On lane wallet's own branch
+    /// this could only check the tab; with lane ask merged the chart itself opens, and a
+    /// chart hides the tab bar, so the chart is what is checked.)
+    func testSeeTheChartOpensTheChart() {
         app.launchForTest(wallet + ["-tab", "wallet"])
         XCTAssertTrue(row("wallet-row-ETH-8453").waitForExistence(timeout: 15))
         row("wallet-row-ETH-8453").tap()
         XCTAssertTrue(app.buttons["holding-chart"].waitForExistence(timeout: 5))
         app.buttons["holding-chart"].tap()
-        let markets = app.tabBars.buttons["Markets"]
-        let picked = NSPredicate(format: "isSelected == true")
-        expectation(for: picked, evaluatedWith: markets)
-        waitForExpectations(timeout: 5)
+        XCTAssertTrue(app.buttons["chart.expand"].waitForExistence(timeout: 20))
+        XCTAssertFalse(app.buttons["holding-chart"].exists)
     }
 
     /// An empty wallet: one thing to do (Receive), and what the app can do once it holds something.

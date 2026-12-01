@@ -80,9 +80,14 @@ struct AskRunner {
             // The sheet is sized in dollars. An amount in ETH becomes its dollars at the
             // app's own price, rounded down to the cent; the review then shows the ETH that
             // will be sold.
-            guard let price = model.price, price > 0,
-                  let dollars = Self.dollars(ofEth: units, price: price) else { return .problem(Self.noPrice) }
-            model.usdText = dollars
+            // Integration (lanes ask + fix): the trade sheet can open on EXACTLY that much
+            // ETH (`TradeModel.sellExactly`), so the review shows the amount as typed. When it
+            // cannot (more places than the sheet takes), the dollars path below still applies.
+            if !model.sellExactly(units) {
+                guard let price = model.price, price > 0,
+                      let dollars = Self.dollars(ofEth: units, price: price) else { return .problem(Self.noPrice) }
+                model.usdText = dollars
+            }
         }
         if model.walletReady {
             await model.loadBalance()
@@ -220,6 +225,8 @@ struct AskButton: View {
         let id = UUID()
         var text = ""
         var context: AskContext?
+        /// The words came from a link, the Home Screen action or an intent.
+        var fromOutside = false
         /// Only the `-ask … -askGo YES` launch arguments set this. Never the router.
         var runAtOnce = false
     }
@@ -258,7 +265,8 @@ struct AskButton: View {
         .accessibilityIdentifier("ask-button")
         // The prompt closes first; what it led to opens once it is gone.
         .sheet(item: $prompt, onDismiss: present) { prompt in
-            AskSheet(runner: runner, text: prompt.text, context: prompt.context, runAtOnce: prompt.runAtOnce) { destination in
+            AskSheet(runner: runner, text: prompt.text, context: prompt.context, runAtOnce: prompt.runAtOnce,
+                     fromOutside: prompt.fromOutside) { destination in
                 next = destination
                 self.prompt = nil
             }
@@ -314,7 +322,8 @@ struct AskButton: View {
             guard !Task.isCancelled, router.ask?.id == request.id else { return }
             if probe.isFront, prompt == nil, open == nil, next == nil, !showLogIn, !showWalletLogIn {
                 router.ask = nil
-                prompt = Prompt(text: AskSeed.clean(request.text), context: request.context ?? context)
+                prompt = Prompt(text: AskSeed.clean(request.text), context: request.context ?? context,
+                                fromOutside: request.fromOutside)
                 return
             }
             try? await Task.sleep(for: .milliseconds(125))
@@ -426,6 +435,11 @@ struct AskSheet: View {
     let runAtOnce: Bool
     /// Called when a sentence leads somewhere else: the prompt then closes.
     let leave: (AskButton.Destination) -> Void
+    /// The words the prompt opened with when they came from outside the app (a link, the
+    /// Home Screen action, an intent); nil otherwise. While the field still holds them
+    /// unchanged, the prompt says where they came from.
+    private let outsideWords: String?
+    static let outsideSentence = "These words came from a link. Read them before you press Go."
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
@@ -438,7 +452,9 @@ struct AskSheet: View {
     /// `text` is typed into the field. It is never run from here: only Go, Return, or
     /// the debug launch argument runs a sentence.
     init(runner: AskRunner, text: String = "", context: AskContext? = nil, runAtOnce: Bool = false,
-         leave: @escaping (AskButton.Destination) -> Void) {
+         fromOutside: Bool = false, leave: @escaping (AskButton.Destination) -> Void) {
+        let cleaned = AskSeed.clean(text)
+        self.outsideWords = fromOutside && !cleaned.isEmpty ? cleaned : nil
         self.runner = runner
         self.context = context
         self.runAtOnce = runAtOnce
@@ -479,6 +495,13 @@ struct AskSheet: View {
                             .disabled(working)
                             .accessibilityIdentifier("ask.field")
                         Hairline()
+                        if let outsideWords, text == outsideWords {
+                            Text(Self.outsideSentence)
+                                .font(.ui(.footnote, weight: .medium))
+                                .foregroundStyle(Palette.magenta)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .accessibilityIdentifier("ask.outside")
+                        }
                         if outcome == .none, let reading {
                             readingLine(reading)
                         }

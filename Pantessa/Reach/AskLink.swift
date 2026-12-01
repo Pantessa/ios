@@ -127,7 +127,7 @@ extension AppRouter {
     func open(_ link: AskLink, walletOn: Bool = Features.wallet) {
         guard walletOn else { return }
         if tab != .markets, tab != .wallet { tab = .markets }
-        openAsk(link.text)
+        openAsk(link.text, fromOutside: !link.text.isEmpty)
     }
 }
 #endif

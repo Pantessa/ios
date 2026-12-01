@@ -29,9 +29,17 @@ final class TradeModel {
     }
 
     let symbol: String
-    var side: Side = .buy
+    var side: Side = .buy { didSet { if side != oldValue, !settingExact { exactSell = nil } } }
     /// Dollars, as typed (USDC terms).
-    var usdText = ""
+    var usdText = "" { didSet { if usdText != oldValue, !settingExact { exactSell = nil } } }
+    /// An exact amount of ETH to sell, set by `sellExactly` (a sentence such as "sell
+    /// 0.001 ETH"). While it is set the build is asked for exactly this much, and the
+    /// dollar field only shows what it is worth. Any edit of the field or the side puts
+    /// the sheet back on dollars. Canonical text: ASCII digits, one point at most.
+    private(set) var exactSell: String?
+    @ObservationIgnored private var settingExact = false
+    /// The most decimal places an ETH amount may have: what the dollar path sends too.
+    static let ethPlaces = 6
     private(set) var stage: Stage = .entry
     /// The wallet's balance of the token being spent, as human text.
     private(set) var balance: String?
@@ -41,7 +49,7 @@ final class TradeModel {
     private(set) var executor: SwapExecutor?
     /// The market's last price in dollars, for turning dollars into ETH on a sell, and
     /// (fix-ios #4) the app's own reference the guard checks the build's price against.
-    var price: Double? { didSet { priceAt = price == nil ? nil : now() } }
+    var price: Double? { didSet { priceAt = price == nil ? nil : now(); showExactWorth() } }
     private(set) var priceAt: Date?
 
     let isDemo: Bool
@@ -54,6 +62,8 @@ final class TradeModel {
     private let now: @Sendable () -> Date
     private let signerSource: @MainActor () -> WalletSigner?
     private let balanceReader: (@Sendable (String, PinnedBase.Token) async -> Decimal?)?
+    /// The decimal mark this iPhone's keyboard types ("," in much of Europe).
+    private let decimalMark: String
     /// fix2 (verify 4c): the sheet's own read of the reference price, the same
     /// `/api/quotes` route the chart polls. nil in the demo.
     var priceSource: (@Sendable (String) async -> Double?)? = { symbol in
@@ -65,7 +75,9 @@ final class TradeModel {
          nonces: NonceSource = TwoNodeNonces(), hold: SendHoldStore = DefaultsSendHoldStore(),
          now: @escaping @Sendable () -> Date = { Date() },
          signer: @escaping @MainActor () -> WalletSigner? = { AppWallet.shared.signer },
-         balanceReader: (@Sendable (String, PinnedBase.Token) async -> Decimal?)? = TradeModel.liveBalance) {
+         balanceReader: (@Sendable (String, PinnedBase.Token) async -> Decimal?)? = TradeModel.liveBalance,
+         decimalMark: String = Locale.current.decimalSeparator ?? ".") {
+        self.decimalMark = decimalMark
         self.symbol = symbol.uppercased()
         self.price = price
         self.priceAt = price == nil ? nil : now()
@@ -91,14 +103,25 @@ final class TradeModel {
     var spend: PinnedBase.Token { PinnedBase.token(side == .buy ? "USDC" : symbol)! }
     var receive: PinnedBase.Token { PinnedBase.token(side == .buy ? symbol : "USDC")! }
 
+    /// The dollars typed, read strictly (security.md L9): ASCII digits and at most one
+    /// point, nothing else. `Decimal(string:)` alone read "1e3" as 1000, "5abc" as 5 and
+    /// "2,50" as 2. Only where this iPhone's own decimal mark is a comma is one comma read
+    /// as the point (the send form's rule); anywhere else "1,234" is refused, not guessed.
     var usd: Decimal? {
-        let t = usdText.trimmingCharacters(in: .whitespaces)
-        guard !t.isEmpty, let d = Decimal(string: t, locale: Locale(identifier: "en_US_POSIX")), d > 0 else { return nil }
+        var t = usdText.trimmingCharacters(in: .whitespaces)
+        if decimalMark == ",", t.filter({ $0 == "," }).count == 1, !t.contains(".") {
+            t = t.replacingOccurrences(of: ",", with: ".")
+        }
+        let scalars = t.unicodeScalars
+        guard scalars.allSatisfy({ StrictASCII.isDigit($0) || $0 == "." }),
+              scalars.filter({ $0 == "." }).count <= 1, scalars.contains(where: StrictASCII.isDigit),
+              let d = Decimal(string: t, locale: Locale(identifier: "en_US_POSIX")), d > 0 else { return nil }
         return d
     }
 
     /// What is sent to the build: USDC as typed (2 places), or ETH worth that many dollars (6 places, rounded down).
     var amountHuman: String? {
+        if let exactSell, side == .sell, spend.isNative { return exactSell }
         guard let usd else { return nil }
         if !spend.isNative { return Atoms.human(usd * 1_000_000, decimals: 6, places: 2) }
         guard let price, price > 0 else { return nil }
@@ -107,12 +130,43 @@ final class TradeModel {
         return out == "0" ? nil : out
     }
 
+    /// Opens the form on an exact amount of ETH to sell. False, and nothing changes, when
+    /// the text is not a plain positive number of at most `ethPlaces` places, when this
+    /// market's token is not ETH, or when the sheet has no price to show its worth with.
+    /// What the guard checks does not change: the amount goes where the dollar-derived
+    /// amount goes, into the intent the guard binds to the transaction's bytes.
+    @discardableResult
+    func sellExactly(_ eth: String) -> Bool {
+        guard let token = PinnedBase.token(symbol), token.isNative, let price, price > 0, price.isFinite,
+              let digits = try? TransferGuard.atomDigits(eth.trimmingCharacters(in: .whitespaces), token: token),
+              let atoms = Atoms.parse(digits), atoms > 0 else { return false }
+        let human = TransferGuard.human(fromAtomDigits: digits, decimals: token.decimals)
+        if let point = human.firstIndex(of: "."), human.distance(from: point, to: human.endIndex) - 1 > Self.ethPlaces { return false }
+        settingExact = true
+        side = .sell
+        exactSell = human
+        settingExact = false
+        showExactWorth()
+        return true
+    }
+
+    /// The dollar field shows what the exact amount is worth at the app's price, rounded down.
+    private func showExactWorth() {
+        guard let exactSell, let price, price > 0, price.isFinite,
+              let atoms = Atoms.fromHuman(exactSell, decimals: 18) else { return }
+        let dollars = atoms / pow(Decimal(10), 18) * Decimal(price)
+        settingExact = true
+        usdText = Atoms.human(dollars, decimals: 0, places: 2)
+        settingExact = false
+    }
+
     var balanceDecimal: Decimal?
 
     /// One plain line, or nil when the amount is fine.
     var validation: String? {
         guard !usdText.isEmpty else { return nil }
-        guard let usd else { return "Enter an amount in dollars." }
+        // An exact amount worth under a cent shows "0" in the field: the same floor applies.
+        guard let usd else { return exactSell != nil ? "The smallest trade is $1." : "Enter an amount in dollars." }
         if usd < 1 { return "The smallest trade is $1." }
         guard let human = amountHuman, let atoms = Atoms.fromHuman(human, decimals: spend.decimals) else {
             return "There is no price for \(symbol) right now."
@@ -254,6 +308,7 @@ final class TradeModel {
     func backToEntry() {
         executor?.cancel()
         executor = nil
+        exactSell = nil
         build = nil
         readings = []
         stage = .entry

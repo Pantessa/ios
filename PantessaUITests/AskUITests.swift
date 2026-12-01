@@ -199,15 +199,15 @@ final class AskUITests: XCTestCase {
         XCTAssertFalse(app.buttons["Chart ETH"].exists)
     }
 
-    /// Links has no Ask icon. A request made while it is on screen is brought to Markets,
-    /// whose icon answers it: the words are typed in, nothing runs.
-    func testARequestOnATabWithNoIconIsAnsweredOnMarkets() {
+    /// Every tab has the Ask icon (the coordinator added it to Links and About after lane
+    /// ask merged), so a request made while Links is on screen is answered THERE: the
+    /// person is not moved, the words are typed in, nothing runs.
+    func testARequestOnLinksIsAnsweredOnLinks() {
         app.launchForTest(wallet + ["-askRoute", "show me SOL", "-askRouteAfter", "5"])
         XCTAssertTrue(app.buttons["ask-button"].waitForExistence(timeout: 15))
         app.tabBars.buttons["Links"].tap()
         XCTAssertTrue(app.tabBars.buttons["Links"].isSelected)
         waitForPrompt(15)
-        XCTAssertTrue(app.tabBars.buttons["Markets"].isSelected || !app.tabBars.buttons["Links"].isSelected)
         XCTAssertEqual(field.value as? String, "show me SOL")
         XCTAssertEqual(app.staticTexts["ask.reading"].label, "Opens the SOL chart.")
     }
