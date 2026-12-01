@@ -93,17 +93,27 @@ struct LevelsLayer: ChartLayer, ChartAxisDrawing {
             guard y >= plot.minY, y <= plot.maxY else { continue }
             let filled = level.id == editing || locked.contains(level.id)
             let h = fs + 8
-            // The last-price tag owns its spot on the axis, and two levels a hair apart share one
-            // tag's room: the hairline and the distance still show each of them.
-            if let last, abs(viewport.y(price: last) - y) < h, !filled { continue }
-            if drawn.contains(where: { abs($0 - y) < h }) { continue }
-            drawn.append(y)
+            // Clear of an off-range tag pinned to that end of the axis.
+            let top = plot.minY + (above.isEmpty ? 0 : edgeHeight(fs)), bottom = plot.maxY - (below.isEmpty ? 0 : edgeHeight(fs))
+            // Lane chart (squad ios-act): the last-price tag owns its spot on the axis. A level
+            // within a tag's height of the live price used to lose its tag behind it; now its
+            // tag steps just clear, on the level's own side of the price, so both read. The
+            // hairline stays on the level's true price. The level in hand keeps its place.
+            let lastTagY: CGFloat? = last.flatMap { last in
+                let ly = viewport.y(price: last)
+                guard ly >= plot.minY - fs, ly <= plot.maxY + fs else { return nil }   // the engine's own rule
+                return min(max(ly, plot.minY + fs * 0.7), plot.maxY - fs * 0.7)
+            }
+            let center = level.id == editing ? min(max(y, top + h / 2), bottom - h / 2)
+                : LevelMath.tagCenter(levelY: y, lastTagY: lastTagY, height: h, levelIsAbove: last.map { level.price >= $0 } ?? true,
+                                      top: top, bottom: bottom)
+            // Two levels a hair apart share one tag's room: the hairline and the distance still show each.
+            if drawn.contains(where: { abs($0 - center) < h }) { continue }
+            drawn.append(center)
             let label = ctx.resolve(Text(Format.axisPrice(level.price).replacingOccurrences(of: "$", with: ""))
                 .font(ChartRender.font(fs)).foregroundColor(filled ? Palette.onFill : Palette.violet))
             let w = max(axisWidth, label.measure(in: CGSize(width: 200, height: 40)).width + 10)
-            // Clear of an off-range tag pinned to that end of the axis.
-            let top = plot.minY + (above.isEmpty ? 0 : edgeHeight(fs)), bottom = plot.maxY - (below.isEmpty ? 0 : edgeHeight(fs))
-            let rect = CGRect(x: plot.maxX, y: min(max(y, top + h / 2), bottom - h / 2) - h / 2, width: w, height: h)
+            let rect = CGRect(x: plot.maxX, y: center - h / 2, width: w, height: h)
             ctx.fill(CutCorner(cut: 4).path(in: rect), with: .color(filled ? Palette.violet : Palette.background))
             if !filled {
                 ctx.stroke(CutCorner(cut: 4).path(in: rect.insetBy(dx: 0.5, dy: 0.5)), with: .color(Palette.violet), lineWidth: 1)
