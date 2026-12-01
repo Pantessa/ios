@@ -11,7 +11,7 @@ struct WalletSpikeView: View {
     var onClose: (() -> Void)?
 
     @State private var wallet = AppWallet.shared
-    @AppStorage("features.wallet") private var storedSwitch = false
+    @AppStorage("features.wallet") private var storedSwitch = Features.walletDefault
     @State private var email = ""
     @State private var code = ""
     @State private var copied = false
