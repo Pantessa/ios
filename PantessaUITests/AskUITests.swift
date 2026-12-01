@@ -198,4 +198,31 @@ final class AskUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Swap $5 of ETH to USDC"].waitForExistence(timeout: 3))
         XCTAssertFalse(app.buttons["Chart ETH"].exists)
     }
+
+    /// Links has no Ask icon. A request made while it is on screen is brought to Markets,
+    /// whose icon answers it: the words are typed in, nothing runs.
+    func testARequestOnATabWithNoIconIsAnsweredOnMarkets() {
+        app.launchForTest(wallet + ["-askRoute", "show me SOL", "-askRouteAfter", "5"])
+        XCTAssertTrue(app.buttons["ask-button"].waitForExistence(timeout: 15))
+        app.tabBars.buttons["Links"].tap()
+        XCTAssertTrue(app.tabBars.buttons["Links"].isSelected)
+        waitForPrompt(15)
+        XCTAssertTrue(app.tabBars.buttons["Markets"].isSelected || !app.tabBars.buttons["Links"].isSelected)
+        XCTAssertEqual(field.value as? String, "show me SOL")
+        XCTAssertEqual(app.staticTexts["ask.reading"].label, "Opens the SOL chart.")
+    }
+
+    /// From the Wallet tab, with Markets already loaded underneath, a chart sentence still
+    /// lands on that chart.
+    func testFromTheWalletTabToAChart() {
+        app.launchForTest(wallet + ["-ask", "wallet", "-askGo", "YES"])
+        XCTAssertTrue(app.descendants(matching: .any)["wallet-tab-total"].waitForExistence(timeout: 20))
+        app.buttons["ask-button"].tap()
+        waitForPrompt(5)
+        field.typeText("price of SOL")
+        XCTAssertEqual(app.staticTexts["ask.reading"].label, "Opens the SOL chart.")
+        app.buttons["ask.go"].tap()
+        XCTAssertTrue(app.buttons["chart.expand"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.staticTexts["SOL"].exists || app.navigationBars["SOL"].exists)
+    }
 }

@@ -260,6 +260,7 @@ private func chart(_ symbol: String) -> AskCommand { .go(.chart(symbol)) }
             "balance of 0x", "send 5 USDC to vitalik.eth", "send 1 eth to nate.base.eth", "pay bob@example.com 5 usdc",
             "send 5 usdc to @nate", "send 1 SOL to 7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
             "send btc to bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq", "open pantessa.com", "",
+            "show me BTC\nsell $5 of ETH", "show me\u{2028}BTC", "show me\u{0007}BTC",
             "   ", String(repeating: "a", count: 300),
         ] {
             #expect(!AskRecents.keepable(sentence), "\(sentence)")

@@ -20,6 +20,8 @@ enum AskRecents {
     static func keepable(_ sentence: String) -> Bool {
         let trimmed = sentence.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, trimmed.count <= AskReader.maxLength else { return false }
+        // One line of plain text. (A line break in the field is what runs a sentence.)
+        guard !trimmed.unicodeScalars.contains(where: { CharacterSet.newlines.contains($0) || CharacterSet.controlCharacters.contains($0) }) else { return false }
         let lower = trimmed.lowercased()
         // "0x…" of any length: a whole address, a mistyped one, a hash.
         guard !lower.contains("0x"), !lower.contains("@") else { return false }

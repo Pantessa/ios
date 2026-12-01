@@ -290,6 +290,8 @@ enum DebugLaunch {
     /// `-askRoute "<sentence>"` (needs `-wallet YES`): half a second after the first Ask icon is
     /// on screen, ask `AppRouter` to open the prompt with those words typed in. They are not run.
     static var askRoute: String? { defaults.string(forKey: "askRoute") }
+    /// `-askRouteAfter 4`: wait that many seconds instead (a UI test changes tab meanwhile).
+    static var askRouteAfter: Double { let v = defaults.double(forKey: "askRouteAfter"); return v > 0 ? min(v, 20) : 0.5 }
     /// `-askContext market:AAPL` or `-askContext holding:USDC:42161`: the same request, opened
     /// as if from that market's chart or that holding, so the prompt's examples are about it.
     static var askContext: String? { defaults.string(forKey: "askContext") }

@@ -161,7 +161,12 @@ struct MarketsView: View {
             openChart(symbol)
         }
         #if DEBUG
-        .task(id: router?.ask?.id) { await tidyAsk() }
+        // Not `.task(id:)`: that sleeps while another tab is picked, which is exactly
+        // when this is needed.
+        .onChange(of: router?.ask?.id, initial: true) { _, request in
+            guard request != nil else { return }
+            Task { await tidyAsk() }
+        }
         #endif
     }
 
@@ -181,10 +186,10 @@ struct MarketsView: View {
     private func tidyAsk() async {
         guard let router, let request = router.ask else { return }
         try? await Task.sleep(for: .milliseconds(600))
-        guard !Task.isCancelled, router.ask?.id == request.id else { return }
+        guard router.ask?.id == request.id else { return }
         if router.tab == .links || router.tab == .about { router.tab = .markets }
         try? await Task.sleep(for: .seconds(4.4))
-        guard !Task.isCancelled, router.ask?.id == request.id else { return }
+        guard router.ask?.id == request.id else { return }
         router.ask = nil
     }
     #endif

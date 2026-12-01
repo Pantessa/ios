@@ -282,8 +282,12 @@ struct AskButton: View {
                 prompt = Prompt(text: AskSeed.clean(text), context: context, runAtOnce: AskDebug.launchGo)
             } else if let request = AskDebug.takeRouteRequest() {
                 // `-askRoute` / `-askContext`: the same request any screen or link makes.
-                try? await Task.sleep(for: .milliseconds(500))
-                router?.openAsk(request.text, context: request.context)
+                // Its own task: it must outlive this icon leaving the screen.
+                let router = router
+                Task { @MainActor in
+                    try? await Task.sleep(for: .seconds(DebugLaunch.askRouteAfter))
+                    router?.openAsk(request.text, context: request.context)
+                }
             }
         }
         .task(id: Waiting(request: router?.ask?.id, arrivals: arrivals)) { await answerRouter() }
