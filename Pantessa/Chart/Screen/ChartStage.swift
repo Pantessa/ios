@@ -212,8 +212,6 @@ struct ChartFullScreen: View {
     let pinsHidden: Bool
     let isStock: Bool
     @Environment(\.dismiss) private var dismiss
-    /// The candles the read is written from: it follows the chart once the chart has rested.
-    @State private var readRange: ClosedRange<Int>?
 
     private static func bare(_ price: Double) -> String { Format.price(price).replacingOccurrences(of: "$", with: "") }
 
@@ -262,12 +260,6 @@ struct ChartFullScreen: View {
             .padding(.horizontal, 16)
             .frame(height: 44)
 
-            ReadStrip(symbol: composer.symbol, timeframe: timeframe, candles: candles,
-                      visible: readRange ?? composer.viewport?.visibleIndices, quote: quote,
-                      highlight: $composer.readHighlight, compact: true)
-                .padding(.horizontal, 16)
-                .padding(.bottom, 6)
-
             // The card lies over the chart's foot and the timeframes, whole (a call always shows
             // its tally); the chart keeps its size under it.
             VStack(spacing: 0) {
@@ -298,16 +290,6 @@ struct ChartFullScreen: View {
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
-        }
-        .task(id: composer.viewport?.visibleIndices) {
-            let now = composer.viewport?.visibleIndices
-            guard now != readRange else { return }
-            if readRange != nil {
-                try? await Task.sleep(for: .milliseconds(450))
-                while composer.crosshair != nil, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(200)) }
-            }
-            guard !Task.isCancelled else { return }
-            readRange = now
         }
         .background(Palette.background.ignoresSafeArea())
         .animation(Motion.lock, value: composer.dock)

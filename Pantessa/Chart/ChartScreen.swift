@@ -17,12 +17,9 @@ struct ChartScreen: View {
     @State private var composer: ChartComposer
     @State private var expanded = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// Lane polish: what stands above the chart at rest (one price line and two lines of the
-    /// read) and the timeframe row under it, at the person's text size. The chart takes the rest.
-    @ScaledMetric(relativeTo: .body) private var chromeReserve: CGFloat = 172
-    /// The candles the read is written from. It follows the chart only once the chart has been
-    /// still for a moment, so the sentence (and its height) never changes under a moving finger.
-    @State private var readRange: ClosedRange<Int>?
+    /// What stands above the chart at rest (one price line) and the timeframe row under it,
+    /// at the person's text size. The chart takes the rest.
+    @ScaledMetric(relativeTo: .body) private var chromeReserve: CGFloat = 128
     // BEGIN lane trade
     @State private var tradeOpen = false
     #if DEBUG
@@ -94,11 +91,6 @@ struct ChartScreen: View {
                             timeframe: timeframe)
                     .frame(height: headerHeight)
                     .padding(.horizontal, 16)
-                // The sentence takes only the lines it needs. It is rewritten when the chart has
-                // come to rest (see `readRange`), so the chart never hops under a finger.
-                read
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 2)
                 chart
                     .frame(height: chartHeight(geo.size.height))
                     .id("chart")
@@ -156,18 +148,6 @@ struct ChartScreen: View {
         .navigationTitle(market.symbol)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .tabBar)
-        // The read follows the chart once it has rested for a moment and no candle is held.
-        .task(id: composer.viewport?.visibleIndices) {
-            let now = composer.viewport?.visibleIndices
-            guard now != readRange else { return }
-            if readRange != nil {
-                try? await Task.sleep(for: .milliseconds(450))
-                // Lane finish: and no finger resting on the chart mid-pan.
-                while composer.crosshair != nil || composer.isTouching, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(200)) }
-            }
-            guard !Task.isCancelled else { return }
-            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.22)) { readRange = now }
-        }
         .toolbar {
             // One identity line: the symbol and its name are the bar's title.
             ToolbarItem(placement: .principal) {
@@ -237,18 +217,6 @@ struct ChartScreen: View {
     }
 
     // MARK: Pieces
-
-    /// The read: one sentence about the candles on screen.
-    private var read: some View {
-        #if DEBUG
-        ReadStrip(symbol: market.symbol, timeframe: timeframe, candles: candles,
-                  visible: readRange ?? composer.viewport?.visibleIndices, quote: quote, highlight: $composer.readHighlight,
-                  expanded: UserDefaults.standard.bool(forKey: "readMore"))
-        #else
-        ReadStrip(symbol: market.symbol, timeframe: timeframe, candles: candles,
-                  visible: readRange ?? composer.viewport?.visibleIndices, quote: quote, highlight: $composer.readHighlight)
-        #endif
-    }
 
     /// The studies' values for the held candle (or the latest), one quiet line over the chart.
     private var legend: some View {

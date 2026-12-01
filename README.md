@@ -175,11 +175,9 @@ VoiceOver's scrub (two-finger Z) closes the card under the chart and dismisses t
 
 ### What the chart shows
 
-- **The read**: one sentence above the chart, computed from the candles on screen and the quote
-  (change, where the price sits in the window, volume against usual, the biggest candle). No
-  model, no opinion, no advice. The chevron at the end of the sentence (or a tap on the sentence)
-  lists the other facts. It is rewritten once the chart has rested 450 ms with no candle held and
-  no finger on the chart (`ChartCanvas.onChartTouching`).
+- **No sentence above the chart.** "The read" (one sentence computed from the candles, such
+  as "ETH is up 2%…") was taken off every chart on 2026-12-01: it crowded the screen. Its code
+  (`Chart/Read/`) and tests remain, and `-readDemo YES` still opens it alone.
 - **Public calls ("Called it")**: an account's posts about this market, pinned on the candle
   where each was posted, judged by what the price did next: called it (green), missed (red),
   no real move or too early (neutral). The rules: a miss is drawn as large as a hit; the card
@@ -225,7 +223,7 @@ Start with `-onboarding off -skipLaunch YES -chart ETH` (any symbol), then add:
 | `-levels 1600,1650`, `-pricePress p`, `-levelsMove YES`, `-levelsListOpen YES` | levels; the price card; its move state; the list |
 | `-levelsKeepAt p` | 1.5 s after the chart settles, keep a level at p (to watch it draw in) |
 | `-measure i0,p0,i1,p1`, `-crossPrice p` | a measure; a fake crossing |
-| `-readMore YES`, `-chartExpand YES` | the read's "More"; full screen |
+| `-chartExpand YES` | full screen |
 | `-chartFPS YES` | frame meter on the chart; half-second lines in `tmp/chart-fps.log`, compose time in `tmp/chart-compose.log` |
 | `-chartSyntheticPan YES` | ten display-link-driven pans (frame study without touch) |
 | `-chartProbes YES` | an invisible accessibility element on a call flag (UI tests) |
