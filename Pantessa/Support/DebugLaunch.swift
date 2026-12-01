@@ -181,6 +181,11 @@ enum DebugLaunch {
     /// `-walletScreen card|receive|methods`: push that wallet page when the account screen shows.
     /// On the Wallet tab (`-tab wallet`): `receive` or `activity`.
     static var walletScreen: String? { defaults.string(forKey: "walletScreen")?.lowercased() }
+    /// `-ask "swap $5 of ETH to USDC"` (needs `-wallet YES`): open the Ask prompt with that
+    /// sentence typed in. `-askGo YES` runs it. With `-tradeDemo entry` or `-sendDemo entry` the
+    /// sheet it leads to is the demo one (fixtures, `MockSigner`, nothing sent).
+    static var ask: String? { defaults.string(forKey: "ask") }
+    static var askGo: Bool { defaults.bool(forKey: "askGo") }
     /// `-sendDemo entry|review|done|checksum|nogas|toomuch|unconfirmed|unknown|rejected`: with
     /// `-tab wallet` (and `-wallet YES`), open the send sheet in that state with `MockSigner`
     /// and made-up balances. Nothing is sent. See `Wallet/Send/SendDemo.swift`.

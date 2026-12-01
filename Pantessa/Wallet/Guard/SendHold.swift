@@ -1,20 +1,24 @@
-#if DEBUG
-// Wallet tab: compiled into Debug builds only, like the send sheet.
 import Foundation
 
-// Wallet tab (2026-12-01): what stops a second send after one whose outcome the app
-// could not see. One executor never sends twice, but a person can close the sheet and
+// Wallet tab (2026-12-01): what stops a second transaction after one whose outcome the
+// app could not see. One executor never sends twice, but a person can close the sheet and
 // open a new one. So an unknown outcome leaves a marker with the transaction number
-// (nonce) the send would have used, and the next Review asks Base what became of it.
+// (nonce) it would have used, and the next Review asks Base what became of it.
+//
+// 2026-12-01, later: the trade sheet leaves and reads the same marker. One marker per
+// phone, whoever wrote it: a held swap also holds Send, and a held send also holds a swap.
+// That is why this file is no longer Debug-only: `SwapExecutor` is compiled into every
+// build and names these types. Nothing here runs in a Release build, because nothing in
+// one makes a `SwapExecutor` or a send sheet (`Features.wallet` is the constant false).
 
 struct SendHoldMarker: Codable, Equatable, Sendable {
     let address: String
-    /// The nonce the send would have used (the pending count read before it). Nil: not read.
+    /// The nonce the transaction would have used (the pending count read before it). Nil: not read.
     let nonce: Int?
     let at: Date
 }
 
-/// Where the marker is kept. UserDefaults in the app; memory in tests and the demo.
+/// Where the marker is kept. UserDefaults in the app; memory in tests and the demos.
 protocol SendHoldStore: AnyObject {
     var marker: SendHoldMarker? { get set }
 }
@@ -77,22 +81,24 @@ struct TwoNodeNonces: NonceSource {
 
 enum SendHold {
     enum Verdict: Equatable {
-        /// Nothing is in the way of a new send.
+        /// Nothing is in the way of a new transaction.
         case clear
-        /// The earlier send is mined: say so once before another.
+        /// The earlier one is mined: say so once before another.
         case wentOut
         /// It may still be on its way, or the app cannot tell yet.
         case wait
     }
 
     /// With the nonce still unused and nothing pending, this long must pass before the
-    /// earlier send counts as never having gone out.
+    /// earlier transaction counts as never having gone out.
     static let settle: TimeInterval = 120
     /// With no nonce to check (or no node to ask), the hold lasts this long.
     static let blind: TimeInterval = 600
 
-    static let waitSentence = "Your last send from this wallet may still be on its way. Wait a minute, then try again."
-    static let wentOutSentence = "Your last send from this wallet did go out. Look at Activity before sending again."
+    // One wording for both sheets: the earlier transaction may have been a send, a swap
+    // or a swap's approval, and the next one may be any of them.
+    static let waitSentence = "Your last transaction from this wallet may still be on its way. Wait a minute, then try again."
+    static let wentOutSentence = "Your last transaction from this wallet did go out. Look at Activity on the Wallet tab before you send or trade again."
 
     static func verdict(_ marker: SendHoldMarker, counts: NonceCounts?, now: Date) -> Verdict {
         let age = now.timeIntervalSince(marker.at)
@@ -102,5 +108,34 @@ enum SendHold {
         if counts.mined < nonce { return age >= blind ? .clear : .wait }
         return age >= settle ? .clear : .wait
     }
+
+    /// True when the marker was left by this wallet. Another wallet's marker holds nothing here.
+    static func isFor(_ marker: SendHoldMarker, wallet address: String) -> Bool {
+        marker.address.lowercased() == address.lowercased()
+    }
+
+    /// What both sheets ask at Review: is an earlier transaction from this wallet still
+    /// unaccounted for? Returns the sentence to show instead of a review, or nil when the
+    /// way is clear. A marker that is settled is removed; "did go out" is said once.
+    @MainActor
+    static func sentence(for address: String, store: SendHoldStore, nonces: NonceSource, now: () -> Date) async -> String? {
+        guard let marker = store.marker, isFor(marker, wallet: address) else { return nil }
+        let counts = try? await nonces.counts(address)
+        // The marker changed while Base was being asked: this answer is about the old one.
+        // Gone: it was settled meanwhile. Replaced: a newer transaction is unaccounted for.
+        guard store.marker == marker else {
+            if let newer = store.marker, isFor(newer, wallet: address) { return waitSentence }
+            return nil
+        }
+        switch verdict(marker, counts: counts, now: now()) {
+        case .clear:
+            store.marker = nil
+            return nil
+        case .wentOut:
+            store.marker = nil
+            return wentOutSentence
+        case .wait:
+            return waitSentence
+        }
+    }
 }
-#endif

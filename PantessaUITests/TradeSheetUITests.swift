@@ -30,6 +30,17 @@ final class TradeSheetUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["trade.demoBand"].exists)
     }
 
+    /// An earlier transaction may still be on its way: Review shows the hold, not a review.
+    func testHeldShowsTheWaitAndNoReview() {
+        app.launchForTest(["-chart", "ETH", "-wallet", "YES", "-tradeDemo", "held"])
+        XCTAssertTrue(app.staticTexts["trade.demoBand"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["Your last transaction from this wallet may still be on its way. Wait a minute, then try again."]
+            .waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["trade.continue"].exists)
+        XCTAssertFalse(app.buttons["trade.confirm"].exists)
+        XCTAssertTrue(app.buttons["Back"].exists)
+    }
+
     func testBlockedForFundsShowsTheAddress() {
         app.launchForTest(["-chart", "ETH", "-wallet", "YES", "-tradeDemo", "blocked"])
         XCTAssertTrue(app.staticTexts["Not enough in your wallet yet"].waitForExistence(timeout: 15))

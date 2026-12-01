@@ -146,20 +146,10 @@ final class SendModel {
         let askedToken = token
         let intent = TransferIntent(token: asked, amountHuman: amountHuman, to: recipientText, from: address)
 
-        // An earlier send whose outcome the app never saw: ask Base before another.
-        if let marker = hold.marker, marker.address.lowercased() == address.lowercased() {
-            let counts = try? await nonces.counts(address)
-            switch SendHold.verdict(marker, counts: counts, now: now()) {
-            case .clear:
-                hold.marker = nil
-            case .wentOut:
-                hold.marker = nil
-                problem = SendHold.wentOutSentence
-                return
-            case .wait:
-                problem = SendHold.waitSentence
-                return
-            }
+        // An earlier send or swap whose outcome the app never saw: ask Base before another.
+        if let held = await SendHold.sentence(for: address, store: hold, nonces: nonces, now: now) {
+            problem = held
+            return
         }
 
         let fresh: TransferBalances

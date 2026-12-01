@@ -21,6 +21,7 @@ Started 2026-11-19. Version 1.0 (build 1). iPhone only, portrait, iOS 17 and lat
 | **Markets** | Watchlist, Stocks, Crypto, Perps. Search. Live price and day change, refreshed every 20 seconds. | `GET /api/quotes`, `GET /api/markets/viz/sparks` |
 | **Chart** (tap a market) | Candles at 1m, 15m, 1H, 4H, 1D. Scroll sideways. Press and hold to read one candle. Star to watch. Share. "Trade X on pantessa.com" (the hand-off; with the switch on, ETH shows "Trade ETH" instead, the in-app sheet). | `GET /api/charts/candles` |
 | **Wallet** (switch on only) | The total in dollars, Send and Receive, and every holding on every chain the site covers, richest first. Small balances and the activity list are one tap away. Send: ETH or USDC on Base to an address, checked by the app and confirmed with Face ID. | `GET /api/wallet`, Base RPC |
+| **Ask** (switch on only; an icon at the top right of Markets and Wallet) | One typed sentence. "Swap $1.32 worth of ETH to USDC on base" opens the trade sheet on its review; "send 5 USDC to 0x…" opens the send sheet on its review; anything else opens pantessa.com with the words typed in. | `GET /api/quotes` |
 | **Links** | Signed out: the public board, and the door to connect (sign in, or pair with a computer). Connected: earnings, the funnel across all links (opened, connected, built, signed, settled), signed volume by week, and each link's own progress. | `GET /api/links/board`, `GET /api/intent-links`, `GET /api/intent-links/handle`, `/api/app/token`, `/api/app/me` |
 | **About** | The account row (the same flow) and Sign out, contact, privacy, terms, version. Debug: the wallet switch and the wallet diagnostics. | |
 | **"Called it"** (from a chart, or a link) | One X account's calls on one market, judged by what the price did next: called it, missed, no real move, too early to say. | `GET /api/x/record`, `GET /api/x/handles` |
@@ -141,8 +142,9 @@ Every launch argument (Debug only, `Support/DebugLaunch.swift` and the files it 
 | `-wallet YES\|NO` | THE switch, for this launch (About → Debug keeps it, UserDefaults `features.wallet`). Default: on on a real iPhone, off in a simulator |
 | `-accountFlowNative email\|code\|working\|notallowed\|attestation\|mfa\|offline\|closed\|ready\|differentwallet`, `-openDetails YES` | the in-app sign-in's states (a stand-in, talks to nothing) |
 | `-walletPreview ready\|mfa\|signedout`, `-walletBalances sample\|error\|empty`, `-walletScreen card\|receive\|methods` (on the Wallet tab: `receive\|activity`) | the wallet screens and the Wallet tab (stand-ins) |
+| `-ask "<sentence>"`, `-askGo YES` | open the Ask prompt with a sentence typed in; run it. With `-tradeDemo entry` or `-sendDemo entry` the sheet it opens is the demo one |
 | `-sendDemo entry\|review\|done\|checksum\|nogas\|toomuch\|unconfirmed\|unknown\|rejected` | with `-tab wallet`: the send sheet in a state, with `MockSigner`, made-up balances and the "Demo, nothing is sent" band |
-| `-tradeDemo entry\|review\|signing\|done\|blocked\|failed\|reconfirm\|unconfirmed\|unknown\|noprice\|shape\|mismatch` | the trade sheet in a state, with `MockSigner` and the "Demo, nothing is sent" band |
+| `-tradeDemo entry\|review\|signing\|done\|blocked\|failed\|reconfirm\|unconfirmed\|unknown\|noprice\|shape\|mismatch\|held` | the trade sheet in a state, with `MockSigner` and the "Demo, nothing is sent" band |
 | `-walletSpike YES` | wallet diagnostics (real Coinbase calls on tap) |
 
 `shot.sh` adds `-skipLaunch YES` (no launch mosaic over the shot) unless `LAUNCH=1`.
@@ -346,6 +348,31 @@ is compiled out of Release builds.
 4. **Done** only after two Base nodes agree on the receipt. Otherwise "We could not confirm
    what happened. Check this transaction before trying again." and a basescan link.
 
+**After an unseen outcome** (`Wallet/Guard/SendHold.swift`, the hold Send has). Three endings
+leave the app not knowing whether a transaction landed: the wallet's answer was lost after it
+was asked to sign ("We could not confirm whether your swap was sent."), the two nodes did not
+agree on the receipt, or no receipt came in time. That sheet sends nothing more, but a person
+can close it and open a new one, and the wallet would give the new swap the next transaction
+number, so both could land. So before each approval and each swap the executor reads the
+wallet's transaction number from two Base nodes (the sheet says "Checking your wallet on Base",
+before Face ID), and on any of those three endings it leaves a marker on the phone with that
+number. A clean swap, one Base rejected, and anything refused before the wallet was asked leave
+none. The next Review, in a new sheet or after a relaunch, asks the two nodes what became of
+that number before it asks for a price:
+
+- still pending: "Your last transaction from this wallet may still be on its way. Wait a
+  minute, then try again." No review, nothing to confirm.
+- mined: "Your last transaction from this wallet did go out. Look at Activity on the Wallet tab
+  before you send or trade again." Said once; the next Review goes through.
+- unused, with nothing pending, for two minutes: the hold is dropped.
+- no number was read, or no node answers: the hold lasts ten minutes.
+
+Continue checks once more that no marker was left since the review was shown. The marker is one
+per phone and Send reads and writes the same one: a swap that is held also holds Send, and a
+send that is held also holds the trade sheet. A marker left by another wallet holds nothing.
+`SendHold.swift` is compiled into every build, as the executor is; nothing in a Release build
+makes an executor or a sheet, so nothing there reads a node or writes a marker.
+
 Nothing here has been signed for real. The first trade is the founder's, by hand: see
 "Before the first real trade".
 
@@ -415,13 +442,15 @@ Base nodes agree on the receipt. If the wallet's answer is lost after it was ask
 sheet says "We could not confirm whether your send went out." with a basescan link, and offers
 no retry.
 
-**After an unseen outcome** (`Send/SendHold.swift`). That send leaves a marker on the phone with
+**After an unseen outcome** (`Guard/SendHold.swift`). That send leaves a marker on the phone with
 the transaction number it would have used. The next Review, even after a relaunch, first asks
-two Base nodes what became of that number: still pending, "Your last send from this wallet may
-still be on its way."; mined, "Your last send from this wallet did go out. Look at Activity
-before sending again." (once, then sending is open again); unused and nothing pending for two
-minutes, the hold is dropped. With no number or no node to ask, the hold lasts ten minutes.
-The trade sheet does not have this hold yet.
+two Base nodes what became of that number: still pending, "Your last transaction from this
+wallet may still be on its way. Wait a minute, then try again."; mined, "Your last transaction
+from this wallet did go out. Look at Activity on the Wallet tab before you send or trade
+again." (once, then sending is open again); unused and nothing pending for two minutes, the
+hold is dropped. With no number or no node to ask, the hold lasts ten minutes. The trade sheet
+leaves and reads the same marker (see "The trade sheet"), which is why the sentences say
+"transaction": the one that is held may have been a send, a swap or a swap's approval.
 
 Not built: scanning a QR for the recipient (the camera permission sentence says "pairing code";
 it lives in the project file), ENS names, any token or chain beyond ETH and USDC on Base (those
@@ -436,6 +465,49 @@ Scripts/shot.sh out.png -wallet YES -walletPreview signedout -demoLinks YES -wal
 
 Nothing here has been sent for real. The first send is the founder's, by hand: see "Before the
 first real send".
+
+## Ask (switch on only)
+
+The site's apps page pairs each app's numbers with a chat that turns a sentence into a trade.
+The app has the second half, cut to what the phone can check by itself. Code: `Pantessa/Ask/`.
+
+**Where it is.** One icon (the cut tile with a prompt in it) at the top right of Markets, the
+home screen, and of Wallet: opposite the account button. It opens a sheet with one text field,
+"Go", and three examples that only fill the field. Nothing else is added to either screen.
+
+**What a sentence does** (`AskReader`, pure, in `Ask/AskCommand.swift`):
+
+| Sentence | Result |
+|---|---|
+| swap / sell / convert / trade / exchange, or buy, between ETH and USDC ("swap $1.32 worth of ETH to USDC on base", "buy $5 of ETH", "sell 0.001 ETH") | the trade sheet, filled in and already on its review when the wallet is ready |
+| send / transfer / pay ETH or USDC to an `0x` address | the send sheet, filled in and on its review |
+| understood but wrong ("buy 0.001 ETH", a mistyped address, the same token twice) | one sentence in the prompt |
+| anything else | "This one runs on pantessa.com." and a button to `pantessa.com/chat?prompt=…`, which types the words in and waits for the person to press send there |
+
+The reader claims a sentence only when it understands every word. One word left over (another
+token, another chain, a venue other than Uniswap, "when it hits", "every week", "all my", a
+second amount, a name instead of an address) and the sentence is handed off, never run as
+something nearby. `AskTests.anythingElseIsHandedOff` pins the list.
+
+Ask signs nothing. It fills in the trade sheet or the send sheet, and those keep every check
+they had: the guard, the review, Face ID, the permit. An amount typed in ETH for a swap becomes
+dollars at the app's own price, to the cent (the trade sheet is sized in dollars), so the
+review may show a hair more or less ETH than was typed; the review is what is signed. Dollars
+of ETH in a send become ETH rounded down to six places.
+
+**Chain marks.** Each holding on the Wallet tab, and the Network row of a send's review, shows
+the chain's mark beside its name (`Wallet/Tab/ChainLogo.swift`, art in `Assets.xcassets/Chains`,
+the site's own set). A chain with no mark shows a quiet dot.
+
+Not built: the apps page's own sections (each app's numbers), the chat's answers to questions,
+any token, chain or app beyond ETH and USDC on Base in the app itself, a history of sentences.
+
+```sh
+Scripts/shot.sh out.png -wallet YES -walletPreview ready -demoLinks YES -walletBalances sample -ask "swap \$1.32 worth of ETH to USDC on base"
+Scripts/shot.sh out.png ... -ask "buy \$5 of ETH" -askGo YES -tradeDemo entry
+Scripts/shot.sh out.png ... -ask "send 5 USDC to 0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed" -askGo YES -sendDemo entry
+Scripts/shot.sh out.png ... -ask "Buy \$10 of AAPL" -askGo YES
+```
 
 ## Before the first real send
 
@@ -472,7 +544,9 @@ The checklist from lane fix-ios (2026-11-30). Do it in this order; stop at any s
 7. **If "Confirm" ever reappears after a swap was sent, close the sheet.** (It should be
    impossible now.)
 8. "We could not confirm what happened": read the hash on basescan before anything else;
-   do not trade again until you have.
+   do not trade again until you have. The app also holds the next Review and the next Send
+   until Base says what became of that transaction ("The trade sheet", "After an unseen
+   outcome"); the hold is a backstop, not a reason to skip basescan.
 9. **Do not tap any link that opens Pantessa while a trade or sign-in is open.**
 10. Then buy ETH for $5 with USDC (two steps: approval `approve(0x2626…e481, 5000000)`, then
     the swap). On basescan the router's USDC allowance should be 0 after.
@@ -634,8 +708,9 @@ Pantessa/
   Markets/    catalog, live quotes, list
   Chart/      candle store, candle chart, chart screen
   Account/    THE account flow, the account screen, the wallet switch (Features)
-  Wallet/     the in-app wallet (AppWallet, CDP adapter, SIWE, Base RPC), Guard/ (trade and send checks),
-              Tab/ (the Wallet tab), Send/ (the send sheet), screens
+  Ask/        the prompt: the sentence reader, the sheet, the icon
+  Wallet/     the in-app wallet (AppWallet, CDP adapter, SIWE, Base RPC), Guard/ (trade and send checks,
+              and the hold after an unseen outcome), Tab/ (the Wallet tab), Send/ (the send sheet), screens
   Trade/      the trade sheet, its model, the executor, the wire, the Debug demo
   Links/      account and Keychain, connecting (sign in, pair, key), links store and screens
   About/      about screen

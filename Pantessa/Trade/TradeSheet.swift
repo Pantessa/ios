@@ -347,6 +347,7 @@ private struct SigningView: View {
     private func workText(_ work: SwapExecutor.Work, kind: SwapStep.Kind) -> String {
         let what = kind == .approve ? "approval" : "swap"
         switch work {
+        case .checking: return "Checking your wallet on Base"
         case .authorizing: return "Waiting for Face ID"
         case .sending: return "Sending the \(what) from your wallet"
         case .waiting: return "Waiting for Base to confirm the \(what)"

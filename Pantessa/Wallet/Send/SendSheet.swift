@@ -218,7 +218,14 @@ private struct SendReview: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.vertical, 10)
             Hairline()
-            row("Network", "Base")
+            HStack(alignment: .center, spacing: 6) {
+                Text("Network").font(.ui(.subheadline)).foregroundStyle(Palette.muted)
+                Spacer(minLength: 12)
+                ChainLogo(chainId: PinnedBase.chainId, size: 16)
+                Text("Base").font(.mono(.body)).foregroundStyle(Palette.text)
+            }
+            .padding(.vertical, 10)
+            .accessibilityElement(children: .combine)
             Hairline()
             row("Network fee", "Paid in ETH")
         }
