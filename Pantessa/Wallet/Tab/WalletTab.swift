@@ -19,6 +19,8 @@ final class WalletStore {
     private(set) var loading = false
     private(set) var failed = false
     private(set) var updated: Date?
+    /// Sends this iPhone made that the site's activity read does not list yet, newest first.
+    private(set) var sent: [WalletActivity] = []
 
     /// A read newer than this is not repeated when the tab comes back on screen.
     static let restFor: TimeInterval = 30
@@ -26,6 +28,10 @@ final class WalletStore {
     @ObservationIgnored private let reader: WalletViewReading
     @ObservationIgnored private let now: () -> Date
     @ObservationIgnored private var address: String?
+    /// The read in flight, so the tab and the keeper never ask the site twice at once.
+    @ObservationIgnored private var reading: (address: String, id: UUID)?
+    @ObservationIgnored private var source: (@MainActor () -> String?)?
+    @ObservationIgnored private var observers: [NSObjectProtocol] = []
 
     init(reader: WalletViewReading = APIClient.shared, now: @escaping () -> Date = Date.init) {
         self.reader = reader
@@ -36,17 +42,22 @@ final class WalletStore {
     func load(_ address: String, fresh: Bool = false) async {
         if self.address?.lowercased() != address.lowercased() {
             // Another wallet: never show one wallet's money under another's address.
+            clear()
             self.address = address
-            view = nil
-            main = []
-            small = []
-            updated = nil
-            failed = false
-        } else if !fresh, let updated, now().timeIntervalSince(updated) < Self.restFor {
-            return
+        } else if !fresh {
+            if let updated, now().timeIntervalSince(updated) < Self.restFor { return }
+            // The same read is already on its way.
+            if reading?.address.lowercased() == address.lowercased() { return }
         }
+        let id = UUID()
+        reading = (address, id)
         loading = true
-        defer { loading = false }
+        defer {
+            if reading?.id == id {
+                reading = nil
+                loading = false
+            }
+        }
         do {
             let read = try await reader.walletView(address: address, fresh: fresh)
             // An answer for a different address (or for a wallet the tab has left) is dropped.
@@ -60,11 +71,25 @@ final class WalletStore {
             small = rows.small
             updated = now()
             failed = false
+            sent = WalletSent.waiting(sent, read: read.activity, now: now())
         } catch is CancellationError {
             return
         } catch {
-            failed = true
+            if self.address?.lowercased() == address.lowercased() { failed = true }
         }
+    }
+
+    /// No wallet any more (signed out everywhere): nothing of the last one stays in memory.
+    func clear() {
+        address = nil
+        reading = nil
+        loading = false
+        view = nil
+        main = []
+        small = []
+        updated = nil
+        failed = false
+        sent = []
     }
 
     /// Every holding of one token, across chains, richest first ("ETH" → Base and Ethereum).
@@ -73,11 +98,89 @@ final class WalletStore {
         return (main + small).filter { $0.symbol.uppercased() == wanted }
     }
 
+    /// One holding by its row id, or nil when the wallet no longer has it.
+    func holding(_ id: String) -> WalletHoldingRow? {
+        (main + small).first { $0.id == id }
+    }
+
     /// After a send: read now, and once more when the site's own index has caught up.
     func loadAfterSend(_ address: String, sleep: (Duration) async throws -> Void = { try await Task.sleep(for: $0) }) async {
         await load(address, fresh: true)
         guard (try? await sleep(.seconds(9))) != nil else { return }
         await load(address, fresh: true)
+    }
+
+    // MARK: A send this iPhone just made
+
+    /// The activity list: this iPhone's own sends the site has not listed yet, then the site's.
+    var activity: [WalletActivity] { sent + (view?.activity ?? []) }
+
+    /// A send from `wallet` confirmed on Base. The tab shows it at once; the row leaves when
+    /// the site's activity read lists the same transaction. Kept in memory only.
+    func noteSent(from wallet: String, hash: String, symbol: String, amount: String, to recipient: String) {
+        guard address?.lowercased() == wallet.lowercased(),
+              let item = WalletSent.item(hash: hash, symbol: symbol, amount: amount, to: recipient, at: now()) else { return }
+        sent = WalletSent.waiting([item] + sent, read: view?.activity ?? [], now: now())
+    }
+
+    // MARK: Kept for the whole app
+
+    /// The store follows `source` (the wallet's address, or nil) from now on: it reads when
+    /// an address appears or changes and when the app comes back to the front, and forgets
+    /// everything when the address goes. The Wallet tab need not be open: the chart reads
+    /// `holdings(of:)` too. Reads keep to `restFor`, so this never polls.
+    func keep(address source: @escaping @MainActor () -> String?, center: NotificationCenter = .default) {
+        self.source = source
+        observers.forEach(center.removeObserver)
+        // `account.address` lives in UserDefaults, which Observation does not see.
+        observers = [UIApplication.didBecomeActiveNotification, UserDefaults.didChangeNotification].map { name in
+            center.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
+                let active = note.name == UIApplication.didBecomeActiveNotification
+                MainActor.assumeIsolated { self?.follow(reread: active) }
+            }
+        }
+        follow(reread: true)
+    }
+
+    private func follow(reread: Bool) {
+        guard let source else { return }
+        let found = withObservationTracking { source() } onChange: { [weak self] in
+            Task { @MainActor in self?.follow(reread: false) }
+        }
+        guard let found else {
+            if address != nil { clear() }
+            return
+        }
+        // A settings write is not a reason to read again; a new address or the app coming back is.
+        guard reread || found.lowercased() != address?.lowercased() else { return }
+        Task { await load(found) }
+    }
+}
+
+/// This iPhone's own sends, shown until the site lists them (pure).
+enum WalletSent {
+    /// A send the site never lists is dropped after this long.
+    static let keepFor: TimeInterval = 3600
+    static let most = 5
+
+    /// The row for a send that confirmed, in the shape of the site's own activity. Nil unless
+    /// the hash is a transaction hash, the token one the app sends and the recipient an address.
+    static func item(hash: String, symbol: String, amount: String, to recipient: String, at: Date) -> WalletActivity? {
+        guard let body = StrictASCII.hexBody(hash), body.utf8.count == 64, let token = PinnedBase.token(symbol),
+              let whole = StrictASCII.address(recipient),
+              !amount.isEmpty, amount.unicodeScalars.allSatisfy({ StrictASCII.isDigit($0) || $0 == "." }) else { return nil }
+        return WalletActivity(hash: "0x" + body, chain: "Base", direction: "out", asset: token.symbol, amount: amount,
+                              counterparty: whole, timestamp: Int(at.timeIntervalSince1970), explorerUrl: nil)
+    }
+
+    /// What is still waiting: not yet in the site's list (by hash, any case), not too old.
+    static func waiting(_ sent: [WalletActivity], read: [WalletActivity], now: Date) -> [WalletActivity] {
+        let listed = Set(read.map { $0.hash.lowercased() })
+        var seen = Set<String>()
+        return Array(sent.filter { item in
+            let hash = item.hash.lowercased()
+            return !listed.contains(hash) && now.timeIntervalSince1970 - TimeInterval(item.timestamp) < keepFor && seen.insert(hash).inserted
+        }.prefix(most))
     }
 }
 
@@ -86,13 +189,19 @@ final class WalletStore {
 struct WalletTabView: View {
     @Environment(Account.self) private var account
     @Environment(AppWallet.self) private var wallet: AppWallet?
+    @Environment(AppRouter.self) private var router
     @Environment(\.scenePhase) private var scenePhase
 
     /// The app's one read of the wallet (made in `RootView` while the switch is on).
     @Environment(WalletStore.self) private var store
     @State private var send: SendPresentation?
+    @State private var trade: TradePresentation?
     @State private var showReceive = WalletDebug.screen == "receive"
     @State private var showActivity = WalletDebug.screen == "activity"
+    /// The holding whose page is open.
+    @State private var holding: WalletHoldingRow?
+    /// A holding the router asked for before the first read landed.
+    @State private var wanted: String?
     @State private var showSmall = false
     @State private var showLogIn = false
     @State private var showWalletLogIn = false
@@ -101,6 +210,11 @@ struct WalletTabView: View {
     private struct SendPresentation: Identifiable {
         let id = UUID()
         let model: SendModel
+    }
+
+    private struct TradePresentation: Identifiable {
+        let id = UUID()
+        let model: TradeModel
     }
 
     private struct LoadKey: Equatable {
@@ -147,36 +261,105 @@ struct WalletTabView: View {
             .navigationDestination(isPresented: $showActivity) {
                 WalletActivityScreen(store: store)
             }
-            .sheet(item: $send) { presentation in
-                SendSheet(model: presentation.model) {
-                    if let address { Task { await store.loadAfterSend(address) } }
-                }
+            .navigationDestination(item: $holding) { row in
+                WalletHoldingScreen(
+                    row: store.holding(row.id) ?? row, sendTitle: sendTitle, canAct: sendEnabled, note: note,
+                    send: { start(.send(row.symbol)) },
+                    swap: { start(.swap(row.symbol)) },
+                    chart: { router.openChart($0) })
+            }
+        }
+        .sheet(item: $send) { presentation in
+            SendSheet(model: presentation.model) { sent(presentation.model) }
                 .tint(Palette.violet)
-            }
-            .accountFlow(isPresented: $showLogIn, reason: .manual)
-            .sheet(isPresented: $showWalletLogIn) {
-                NavigationStack {
-                    AccountFlow(reason: .wallet)
-                        .toolbar {
-                            ToolbarItem(placement: .cancellationAction) { Button("Cancel") { showWalletLogIn = false } }
-                        }
-                }
+        }
+        .sheet(item: $trade, onDismiss: {
+            // A swap may have moved both balances.
+            if let address { Task { await store.load(address, fresh: true) } }
+        }) { presentation in
+            TradeSheet(model: presentation.model)
+                .task { await presentation.model.keepPriceFresh() }
                 .tint(Palette.violet)
+        }
+        .accountFlow(isPresented: $showLogIn, reason: .manual)
+        .sheet(isPresented: $showWalletLogIn) {
+            NavigationStack {
+                AccountFlow(reason: .wallet)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) { Button("Cancel") { showWalletLogIn = false } }
+                    }
             }
-            // The wallet came back: the log-in sheet has done its job.
-            .onChange(of: wallet?.address) { _, ready in
-                if ready != nil { showWalletLogIn = false }
-            }
-            // `-sendDemo <state>`: the send sheet from fixtures, nothing sent.
-            .task {
-                if let state = DebugLaunch.sendDemo { send = SendPresentation(model: await SendDemo.model(state)) }
-            }
+            .tint(Palette.violet)
+        }
+        // The wallet came back: the log-in sheet has done its job.
+        .onChange(of: wallet?.address) { _, ready in
+            if ready != nil { showWalletLogIn = false }
+        }
+        // `-sendDemo <state>`: the send sheet from fixtures, nothing sent.
+        .task {
+            if let state = DebugLaunch.sendDemo { send = SendPresentation(model: await SendDemo.model(state)) }
+        }
+        // `-walletPlace <place>`: the router is asked exactly as another screen would ask it.
+        .task {
+            if let place = DebugLaunch.walletPlace { router.openWallet(place) }
         }
         // On the stack, not the list: the read also runs while Receive or Activity is on top.
         .task(id: LoadKey(address: address, active: scenePhase == .active)) {
             guard scenePhase == .active, let address else { return }
             await store.load(address)
+            if DebugLaunch.walletSent { WalletDebug.noteSampleSend(store, from: address) }
         }
+        // Another screen asked for a place here (`AppRouter.openWallet`).
+        .onChange(of: router.wallet, initial: true) { _, place in
+            if let place { go(place) }
+        }
+        .onChange(of: store.updated) { arrive() }
+        // The wallet no longer has the holding on screen (all of it was sent): back to the list.
+        .onChange(of: store.main + store.small) { _, rows in
+            if let open = holding, store.view != nil, !rows.contains(where: { $0.id == open.id }) { holding = nil }
+        }
+    }
+
+    // MARK: Places (the router)
+
+    /// Shows a place and clears the request. Nothing here signs or sends: `.send` opens the
+    /// same form the Send button opens, behind the same log-in.
+    private func go(_ place: WalletPlace) {
+        router.wallet = nil
+        guard address != nil else { return }
+        switch place {
+        case .receive:
+            leave()
+            showReceive = true
+        case .activity:
+            leave()
+            showActivity = true
+        case .send(let symbol):
+            leave()
+            start(.send(symbol))
+        case .holding(let id):
+            leave()
+            wanted = id
+            arrive()
+        }
+    }
+
+    /// Back to the tab's own list, so one page is open at a time.
+    private func leave() {
+        showReceive = false
+        showActivity = false
+        holding = nil
+        wanted = nil
+    }
+
+    /// Opens the holding the router asked for once the read has it. A holding the wallet
+    /// does not have opens nothing.
+    private func arrive() {
+        guard let id = wanted, store.view != nil else { return }
+        wanted = nil
+        guard let row = store.holding(id) else { return }
+        if store.small.contains(row) { showSmall = true }
+        holding = row
     }
 
     // MARK: Signed out
@@ -202,6 +385,9 @@ struct WalletTabView: View {
     }
 
     // MARK: A wallet
+
+    /// Read, and nothing in it.
+    private var isEmpty: Bool { store.view != nil && store.main.isEmpty && store.small.isEmpty }
 
     @ViewBuilder
     private func content(_ address: String) -> some View {
@@ -239,18 +425,23 @@ struct WalletTabView: View {
             }
         }
 
-        HStack(spacing: 10) {
-            Button { tapSend() } label: {
-                Text(sendTitle).frame(maxWidth: .infinity)
+        if isEmpty {
+            // Nothing to send yet: the one thing to do is Receive.
+            empty
+        } else {
+            HStack(spacing: 10) {
+                Button { start(.send(nil)) } label: {
+                    Text(sendTitle).frame(maxWidth: .infinity)
+                }
+                .buttonStyle(CutButtonStyle(.primary))
+                .disabled(!sendEnabled)
+                .accessibilityIdentifier("wallet-tab-send")
+                Button { showReceive = true } label: {
+                    Text("Receive").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(CutButtonStyle(.secondary))
+                .accessibilityIdentifier("wallet-tab-receive")
             }
-            .buttonStyle(CutButtonStyle(.primary))
-            .disabled(!sendEnabled)
-            .accessibilityIdentifier("wallet-tab-send")
-            Button { showReceive = true } label: {
-                Text("Receive").frame(maxWidth: .infinity)
-            }
-            .buttonStyle(CutButtonStyle(.secondary))
-            .accessibilityIdentifier("wallet-tab-receive")
         }
 
         if let note {
@@ -267,9 +458,16 @@ struct WalletTabView: View {
             VStack(spacing: 0) {
                 Hairline()
                 Button { showActivity = true } label: {
-                    HStack {
+                    HStack(spacing: 8) {
                         Text("Activity").font(.ui(.body)).foregroundStyle(Palette.text)
                         Spacer()
+                        // A send this iPhone just made, until the site's list has it.
+                        if let latest = store.sent.first {
+                            Text(WalletActivityText.title(latest))
+                                .font(.mono(.footnote)).foregroundStyle(Palette.muted)
+                                .lineLimit(1)
+                                .accessibilityIdentifier("wallet-tab-sent")
+                        }
                         Image(systemName: "chevron.right").font(.footnote).foregroundStyle(Palette.muted)
                             .accessibilityHidden(true)
                     }
@@ -288,6 +486,28 @@ struct WalletTabView: View {
         return WalletBalanceText.usd(view.totalUsd)
     }
 
+    /// An empty wallet: how to fill it, and what the app can do with it once it is.
+    private var empty: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(WalletEmptyText.title)
+                .font(.display(26))
+                .foregroundStyle(Palette.text)
+                .accessibilityAddTraits(.isHeader)
+            Text(WalletEmptyText.body)
+                .font(.ui(.body))
+                .foregroundStyle(Palette.muted)
+                .fixedSize(horizontal: false, vertical: true)
+            Button { showReceive = true } label: {
+                Text("Receive").frame(maxWidth: .infinity)
+            }
+            .buttonStyle(CutButtonStyle(.primary))
+            .accessibilityIdentifier("wallet-tab-receive")
+        }
+        .padding(.top, 4)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("wallet-tab-empty")
+    }
+
     @ViewBuilder
     private var holdings: some View {
         if let view = store.view {
@@ -295,20 +515,15 @@ struct WalletTabView: View {
                 Text("Could not refresh. Pull down to try again.")
                     .font(.ui(.footnote)).foregroundStyle(Palette.muted)
             }
-            if store.main.isEmpty && store.small.isEmpty {
-                Text("Nothing here yet. Use Receive to add ETH or USDC on Base.")
-                    .font(.ui(.body)).foregroundStyle(Palette.muted)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("wallet-tab-empty")
-            } else {
+            if !isEmpty {
                 VStack(spacing: 0) {
                     ForEach(store.main) { row in
-                        HoldingRowView(row: row)
+                        holdingButton(row)
                         Hairline()
                     }
                     if showSmall {
                         ForEach(store.small) { row in
-                            HoldingRowView(row: row)
+                            holdingButton(row)
                             Hairline()
                         }
                     }
@@ -342,7 +557,15 @@ struct WalletTabView: View {
         }
     }
 
-    // MARK: Send
+    /// A holding is a way in: its own page, with what can be done with it.
+    private func holdingButton(_ row: WalletHoldingRow) -> some View {
+        Button { holding = row } label: { HoldingRowView(row: row) }
+            .buttonStyle(WalletRowButtonStyle())
+            .accessibilityIdentifier("wallet-row-\(row.symbol)-\(row.chainId)")
+            .accessibilityHint("Opens this holding")
+    }
+
+    // MARK: Send and swap
 
     private var sendTitle: String {
         if case .logInToSign = standing { return "Log in to send" }
@@ -367,18 +590,80 @@ struct WalletTabView: View {
         }
     }
 
-    private func tapSend() {
+    private enum Act {
+        /// The send form, on a token if one is named.
+        case send(String?)
+        /// The trade sheet, selling this token for the other one (ETH and USDC on Base).
+        case swap(String)
+    }
+
+    /// Opens a sheet that can lead to a signature. Every way in passes here: the wallet must
+    /// match the account and be ready, or the person is asked to log in first. The sheets
+    /// themselves are unchanged: review, then Face ID.
+    private func start(_ act: Act) {
         guard mismatch == nil else { return }
         switch standing {
         case .readyToSign:
             guard let wallet else { return }
-            let prices = store.view.map(WalletHoldingRows.sendPrices) ?? [:]
-            send = SendPresentation(model: SendModel(usd: prices, signer: { wallet.signer }))
+            switch act {
+            case .send(let symbol):
+                Task { send = SendPresentation(model: await sendModel(symbol, wallet: wallet)) }
+            case .swap(let symbol):
+                Task { trade = TradePresentation(model: await tradeModel(selling: symbol, wallet: wallet)) }
+            }
         case .logInToSign:
             if account.isConnected { showWalletLogIn = true } else { showLogIn = true }
         case .opening, .needsSecondStep:
             break
         }
+    }
+
+    private func sendModel(_ symbol: String?, wallet: AppWallet) async -> SendModel {
+        // `-sendDemo`: the form from fixtures, nothing sent (as Ask does).
+        let model: SendModel
+        if DebugLaunch.sendDemo != nil {
+            model = await SendDemo.model("entry")
+        } else {
+            let prices = store.view.map(WalletHoldingRows.sendPrices) ?? [:]
+            model = SendModel(usd: prices, signer: { wallet.signer })
+        }
+        if let symbol = symbol?.uppercased(), SendModel.symbols.contains(symbol) { model.symbol = symbol }
+        return model
+    }
+
+    private func tradeModel(selling symbol: String, wallet: AppWallet) async -> TradeModel {
+        // `-tradeDemo`: the sheet from fixtures, nothing sent. Otherwise exactly the model Ask makes.
+        let model = DebugLaunch.tradeDemo != nil
+            ? await TradeDemo.model("entry")
+            : TradeModel(symbol: "ETH", price: nil, signer: { wallet.signer })
+        model.side = symbol.uppercased() == "ETH" ? .sell : .buy
+        return model
+    }
+
+    /// The send sheet reported a confirmed send: show it now, then read the balances again.
+    private func sent(_ model: SendModel) {
+        guard let address else { return }
+        if let executor = model.executor, case .done(let hash) = executor.phase {
+            // Only a send from the wallet this tab shows (the demo's signer is made up).
+            let from = model.isDemo ? address : (model.signer?.address ?? "")
+            store.noteSent(from: from, hash: hash, symbol: executor.reading.token.symbol,
+                           amount: executor.reading.amountHuman, to: executor.reading.recipient)
+        }
+        Task { await store.loadAfterSend(address) }
+    }
+}
+
+enum WalletEmptyText {
+    static let title = "Nothing here yet."
+    static let body = "Send ETH or USDC on Base to your address. The app can send and swap those two. Everything else moves on pantessa.com."
+}
+
+/// A list row that is a button: the whole row dims while pressed, nothing else is added.
+struct WalletRowButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .contentShape(Rectangle())
+            .opacity(configuration.isPressed ? 0.55 : 1)
     }
 }
 
@@ -404,7 +689,6 @@ private struct HoldingRowView: View {
         }
         .frame(minHeight: 56)
         .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("wallet-row-\(row.symbol)-\(row.chainId)")
     }
 }
 
@@ -414,7 +698,8 @@ struct WalletActivityScreen: View {
     /// The tab's own store, so the list follows the newest read.
     let store: WalletStore
 
-    private var activity: [WalletActivity] { store.view?.activity ?? [] }
+    /// The site's list, with this iPhone's own sends it has not caught up with on top.
+    private var activity: [WalletActivity] { store.activity }
 
     var body: some View {
         ScrollView {
@@ -507,15 +792,44 @@ private struct ActivityRowView: View {
 // MARK: - Debug stand-ins (they talk to nothing)
 
 extension WalletDebug {
-    /// `-walletBalances sample|empty|error`: the tab's read without the network.
+    /// The app's one wallet read, made by `RootView`. `-walletBalances sample|empty|error`:
+    /// the read without the network. The store keeps itself read for the whole app.
     @MainActor
     static func store() -> WalletStore {
+        let store: WalletStore
         switch DebugLaunch.walletBalances {
-        case "sample": return WalletStore(reader: SampleWalletView(mode: .sample))
-        case "empty": return WalletStore(reader: SampleWalletView(mode: .empty))
-        case "error": return WalletStore(reader: SampleWalletView(mode: .error))
-        default: return WalletStore()
+        case "sample": store = WalletStore(reader: SampleWalletView(mode: .sample))
+        case "empty": store = WalletStore(reader: SampleWalletView(mode: .empty))
+        case "error": store = WalletStore(reader: SampleWalletView(mode: .error))
+        default: store = WalletStore()
         }
+        if let source = addressSource() { store.keep(address: source) }
+        return store
+    }
+
+    /// Where the kept store finds the wallet's address, the same answer as the tab's own
+    /// `wallet?.address ?? account.address`: the app's wallet, else the address this iPhone's
+    /// connection was made for (`account.address` in UserDefaults, as `AppWallet` reads it).
+    @MainActor
+    static func addressSource() -> (@MainActor () -> String?)? {
+        if let mode = DebugLaunch.walletPreview {
+            // The stand-in wallet is `RootView`'s own object and cannot be asked from here, so
+            // the stand-ins' one made-up address is used, and only with a stand-in read: a
+            // preview run never reads the live site for it before the tab is opened.
+            guard DebugLaunch.walletBalances != nil else { return nil }
+            let connected = DebugLaunch.demoLinks || DebugLaunch.onboardingConnected
+            let address = mode != "signedout" || connected ? Account(demoHandle: "sample").address : nil
+            return { address }
+        }
+        return { AppWallet.shared.address ?? UserDefaults.standard.string(forKey: "account.address") }
+    }
+
+    /// `-walletSent YES`: as if 5 USDC had just been sent from this wallet (nothing is).
+    @MainActor
+    static func noteSampleSend(_ store: WalletStore, from address: String) {
+        guard store.sent.isEmpty else { return }
+        store.noteSent(from: address, hash: "0x" + String(repeating: "4d", count: 32), symbol: "USDC", amount: "5",
+                       to: "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed")
     }
 }
 
