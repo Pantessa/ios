@@ -161,7 +161,7 @@ private func chart(_ symbol: String) -> AskCommand { .go(.chart(symbol)) }
     }
 
     @Test func theSiteAndTheProblems() {
-        #expect(reading("Buy $10 of AAPL") == AskReading(kind: .site, line: "Opens on pantessa.com.", detail: AskReading.siteDetail))
+        #expect(reading("Buy $10 of AAPL") == AskReading(kind: .site, line: "This one runs on pantessa.com.", detail: AskReading.siteDetail))
         #expect(reading("swap") == AskReading(kind: .site, line: AskReading.siteLine, detail: AskReading.siteDetail))
         #expect(reading("send 5 usdc") == AskReading(kind: .problem, line: AskCommand.needsRecipient, detail: nil))
         #expect(reading("buy 0.001 ETH")?.line == AskCommand.sayHowMuchToSpend)
@@ -288,6 +288,26 @@ private func chart(_ symbol: String) -> AskCommand { .go(.chart(symbol)) }
                 == ["show me BTC", "a", "b", "c"])
     }
 
+    /// Security M4: words the app did not understand are kept only after the person
+    /// tapped through to pantessa.com, and only if they are short like a command.
+    @Test func handedOffWordsMeetAStricterRule() {
+        let phrase = "abandon ability able about above absent absorb abstract absurd abuse access accident"
+        #expect(phrase.split(separator: " ").count == 12)
+        for sentence in [phrase, phrase + " " + phrase, "hunter2", "Tr0ub4dor&3", "correcthorsebatterystaple", "DOGE",
+                         "send 5 USDC to \(friend)", "send 5 usdc to vitalik.eth", String(repeating: "word ", count: 80),
+                         "Buy $10 of AAPL\nand more", ""] {
+            #expect(!AskRecents.keepableHandOff(sentence), "\(sentence)")
+            #expect(AskRecents.adding(sentence, to: ["Show me BTC"], handedOff: true) == ["Show me BTC"], "\(sentence)")
+        }
+        for sentence in ["Buy $10 of AAPL", "swap $5 of ETH to USDC on arbitrum", "long ETH 2x with $20",
+                         "sell $5 of ETH when it hits $4000 and tell me"] {
+            #expect(AskRecents.keepableHandOff(sentence), "\(sentence)")
+        }
+        // Over the prompt's own length: never kept, by either rule.
+        let long = "buy " + String(repeating: "9", count: AskReader.maxLength)
+        #expect(!AskRecents.keepable(long) && !AskRecents.keepableHandOff(long))
+    }
+
     @MainActor @Test func theStoreKeepsThemOnThePhoneOnly() throws {
         let name = "ask.recents.test.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: name))
@@ -301,6 +321,12 @@ private func chart(_ symbol: String) -> AskCommand { .go(.chart(symbol)) }
         #expect(defaults.stringArray(forKey: AskRecents.key) == ["Buy $10 of AAPL", "show me BTC"])
         // A new launch reads the same list back.
         #expect(AskRecentsStore(defaults: defaults).list == ["Buy $10 of AAPL", "show me BTC"])
+        // Handed off: the stricter rule. A recovery phrase and a lone word are not kept.
+        store.remember("abandon ability able about above absent absorb abstract absurd abuse access accident", handedOff: true)
+        store.remember("hunter2", handedOff: true)
+        #expect(store.list == ["Buy $10 of AAPL", "show me BTC"])
+        store.remember("long ETH 2x with $20", handedOff: true)
+        #expect(store.list.first == "long ETH 2x with $20")
         store.clear()
         #expect(store.list.isEmpty)
         #expect(defaults.object(forKey: AskRecents.key) == nil)
@@ -319,8 +345,36 @@ private func chart(_ symbol: String) -> AskCommand { .go(.chart(symbol)) }
         #expect(AskSeed.clean("a\u{2028}b\u{2029}c\u{0085}d\u{000B}e\u{000C}f\u{0000}g") == "a b c d e f g")
         #expect(!AskSeed.clean("x\n\n\n").contains("\n"))
         #expect(AskSeed.clean("  show me BTC  ") == "show me BTC")
-        #expect(AskSeed.clean(String(repeating: "a", count: 1000)).count == AskReader.maxLength)
         #expect(AskSeed.clean("") == "")
+        // Too long is refused whole, never cut: half a sentence can mean something else.
+        #expect(AskSeed.clean(String(repeating: "a", count: AskReader.maxLength)).count == AskReader.maxLength)
+        #expect(AskSeed.clean(String(repeating: "a", count: AskReader.maxLength + 1)) == "")
+        #expect(AskSeed.clean("send 5 USDC to \(friend) " + String(repeating: "x", count: 300)) == "")
+    }
+
+    /// Security M4: Return typed at the end of the words runs them. A line break that
+    /// arrives any other way (a paste) becomes a space and the words wait for Go.
+    @Test func onlyReturnAtTheEndRuns() {
+        #expect(AskField.change(from: "show me bt", to: "show me btc") == .typed)
+        #expect(AskField.change(from: "show me btc", to: "show me btc\n") == .run("show me btc"))
+        // A paste of several lines, into an empty field or after typed words.
+        #expect(AskField.change(from: "", to: "show me btc\nand more") == .flattened("show me btc and more"))
+        #expect(AskField.change(from: "", to: "abandon ability able\nabout above absent\n") == .flattened("abandon ability able about above absent "))
+        #expect(AskField.change(from: "send ", to: "send 50 usdc to \(friend)\n") == .flattened("send 50 usdc to \(friend) "))
+        // A paste of ONE line that ends in a line break: the whole sentence arrived at once.
+        #expect(AskField.change(from: "", to: "send 50 usdc to \(friend)\n") == .flattened("send 50 usdc to \(friend) "))
+        #expect(AskField.change(from: "", to: "Buy $10 of AAPL\n") == .flattened("Buy $10 of AAPL "))
+        // Return in the middle, a Windows line break, the Unicode ones: never a run.
+        #expect(AskField.change(from: "show me btc", to: "show\n me btc") == .flattened("show  me btc"))
+        #expect(AskField.change(from: "show me btc", to: "show me btc\r\n") == .flattened("show me btc  "))
+        #expect(AskField.change(from: "", to: "a\u{2028}b") == .flattened("a b"))
+        #expect(AskField.change(from: "a", to: "a\n\n") == .flattened("a  "))
+        // Return with nothing typed runs nothing.
+        #expect(AskField.change(from: "", to: "\n") == .flattened(" "))
+        #expect(AskField.change(from: "  ", to: "  \n") == .flattened("   "))
+        for change in [AskField.change(from: "", to: "x\ny"), AskField.change(from: "x", to: "x\ny\n")] {
+            if case .run = change { Issue.record("a paste ran") }
+        }
     }
 
     @Test func theDebugContextArgument() {

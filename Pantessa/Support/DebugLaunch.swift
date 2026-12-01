@@ -298,6 +298,10 @@ enum DebugLaunch {
     /// `-askRecents "Show me BTC|Buy $5 of ETH"` (or `none`): the prompt's recent sentences for
     /// this launch only. Nothing is read from or written to the phone's own list.
     static var askRecents: String? { defaults.string(forKey: "askRecents") }
+    /// `-askPaste "<text>"`: one second after the prompt opens, put that text into its field in
+    /// one change, as a paste does. Write a line break as the two characters `\n` (a real one
+    /// does not survive the argument list). Nothing may run because of it.
+    static var askPaste: String? { defaults.string(forKey: "askPaste")?.replacingOccurrences(of: "\\n", with: "\n") }
     // END lane ask
 }
 #endif

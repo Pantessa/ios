@@ -84,7 +84,7 @@ final class AskUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["trade.demoBand"].waitForExistence(timeout: 2))
         XCTAssertTrue(app.buttons["ask.go"].isEnabled)
         field.typeText(" on arbitrum")
-        XCTAssertEqual(app.staticTexts["ask.reading"].label, "Opens on pantessa.com.")
+        XCTAssertEqual(app.staticTexts["ask.reading"].label, "This one runs on pantessa.com.")
     }
 
     /// With nothing typed there is no line, and an example only fills the field.
@@ -171,7 +171,7 @@ final class AskUITests: XCTestCase {
         XCTAssertFalse(app.buttons["Swap $5 of ETH to USDC"].exists)
         app.buttons["Sell $10 of AAPL"].tap()
         XCTAssertTrue(app.staticTexts["ask.reading"].waitForExistence(timeout: 3))
-        XCTAssertEqual(app.staticTexts["ask.reading"].label, "Opens on pantessa.com.")
+        XCTAssertEqual(app.staticTexts["ask.reading"].label, "This one runs on pantessa.com.")
     }
 
     func testTheExamplesFitTheHolding() {
@@ -224,5 +224,52 @@ final class AskUITests: XCTestCase {
         app.buttons["ask.go"].tap()
         XCTAssertTrue(app.buttons["chart.expand"].waitForExistence(timeout: 20))
         XCTAssertTrue(app.staticTexts["SOL"].exists || app.navigationBars["SOL"].exists)
+    }
+
+    // MARK: Security M4 (2026-12-01)
+
+    /// A paste of several lines must not act by itself: the words sit in the field on one
+    /// line, the prompt stays open, nothing is handed off and the app stays in front.
+    func testAPastedLineBreakRunsNothing() {
+        app.launchForTest(wallet + ["-askRoute", "", "-askPaste", "Buy $10 of AAPL\\nabandon ability able about"])
+        waitForPrompt()
+        XCTAssertTrue(app.staticTexts["ask.reading"].waitForExistence(timeout: 6))
+        XCTAssertEqual(field.value as? String, "Buy $10 of AAPL abandon ability able about")
+        sleep(2)
+        XCTAssertTrue(app.buttons["ask.go"].exists, "the prompt still waits for Go")
+        XCTAssertFalse(app.descendants(matching: .any)["ask.handoff"].exists)
+        XCTAssertEqual(app.staticTexts["ask.reading"].label, "This one runs on pantessa.com.")
+        XCTAssertEqual(app.state, .runningForeground)
+    }
+
+    /// The message that says "paste this into Ask": a whole send sentence ending in a line
+    /// break. It must not close the prompt into the send sheet.
+    func testAPastedSendDoesNotOpenTheSendSheet() {
+        app.launchForTest(wallet + ["-askRoute", "", "-sendDemo", "entry",
+                                    "-askPaste", "send 5 USDC to 0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed\\n"])
+        waitForPrompt()
+        XCTAssertTrue(app.staticTexts["ask.reading"].waitForExistence(timeout: 6))
+        XCTAssertFalse(app.staticTexts["send.demoBand"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.buttons["ask.go"].exists)
+        XCTAssertEqual(app.staticTexts["ask.reading"].label, "Send 5 USDC to 0x5aAe\u{2026}eAed on Base.")
+    }
+
+    /// Go on a sentence the app does not run only SHOWS the way to pantessa.com. Nothing
+    /// leaves the app until the person taps that button.
+    func testGoNeverLeavesTheAppByItself() {
+        app.launchForTest(wallet + ["-ask", "Buy $10 of AAPL"])
+        waitForPrompt()
+        app.buttons["ask.go"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["ask.handoff"].waitForExistence(timeout: 5))
+        sleep(3)
+        XCTAssertEqual(app.state, .runningForeground)
+        XCTAssertTrue(app.descendants(matching: .any)["ask.handoff"].exists)
+        // Not kept either: it was never handed off.
+        app.buttons["Close"].tap()
+        app.buttons["ask-button"].tap()
+        waitForPrompt(5)
+        XCTAssertTrue(app.buttons["Swap $5 of ETH to USDC"].exists)
+        XCTAssertFalse(app.buttons["Buy $10 of NVDA"].exists)
+        XCTAssertFalse(app.staticTexts["ask.recents"].exists)
     }
 }

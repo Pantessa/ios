@@ -78,7 +78,8 @@ struct AskRunner {
             model.usdText = dollars
         case .token(let units):
             // The sheet is sized in dollars. An amount in ETH becomes its dollars at the
-            // app's own price, to the cent; the review then shows the ETH that will be sold.
+            // app's own price, rounded down to the cent; the review then shows the ETH that
+            // will be sold.
             guard let price = model.price, price > 0,
                   let dollars = Self.dollars(ofEth: units, price: price) else { return .problem(Self.noPrice) }
             model.usdText = dollars
@@ -133,13 +134,14 @@ struct AskRunner {
 
     private static let posix = Locale(identifier: "en_US_POSIX")
 
-    /// "0.001" ETH at 1709.9 → "1.71". Nil when it is not a positive amount.
+    /// "0.001" ETH at 1709.9 → "1.7": dollars rounded DOWN to the cent, so a swap typed
+    /// in ETH never sells more than was typed (security L10). Nil when that is nothing.
     static func dollars(ofEth units: String, price: Double) -> String? {
         guard let eth = Decimal(string: units, locale: posix), eth > 0, price.isFinite, price > 0,
               let rate = Decimal(string: String(price), locale: posix) else { return nil }
         var value = eth * rate
         var rounded = Decimal()
-        NSDecimalRound(&rounded, &value, 2, .plain)
+        NSDecimalRound(&rounded, &value, 2, .down)
         return rounded > 0 ? "\(rounded)" : nil
     }
 
@@ -190,16 +192,23 @@ enum AskGlyph {
 struct AskButton: View {
     /// Where the icon sits, so the prompt's examples fit: a market's chart, a holding.
     var context: AskContext?
+    /// Beside other icons in one toolbar group: the glyph alone, sized like a system
+    /// icon (the bar gives it its target). Alone in its own `ToolbarItem`, leave it false.
+    var compact = false
     @Environment(AppWallet.self) private var wallet: AppWallet?
     @Environment(Account.self) private var account
     /// Optional: a harness that shows a screen by itself has no router.
     @Environment(AppRouter.self) private var router: AppRouter?
+    /// The app's one read of the wallet, read again after a sheet Ask opened has closed.
+    @Environment(WalletStore.self) private var store: WalletStore?
 
     @State private var prompt: Prompt?
     @State private var next: Destination?
     @State private var open: Destination?
     @State private var showLogIn = false
     @State private var showWalletLogIn = false
+    /// The sheet now open (or just closed) is the send sheet.
+    @State private var openedSend = false
     @State private var probe = AskProbe()
     /// Counts the times this icon came on screen, so a waiting request is looked at again.
     @State private var arrivals = 0
@@ -238,7 +247,7 @@ struct AskButton: View {
     var body: some View {
         Button { prompt = Prompt(context: context) } label: {
             Image(uiImage: AskGlyph.image)
-                .frame(minWidth: 44, minHeight: 44)
+                .frame(minWidth: compact ? nil : 44, minHeight: compact ? nil : 44)
                 .contentShape(Rectangle())
                 .background { AskProbeView(probe: probe) { arrivals += 1 }.allowsHitTesting(false).accessibilityHidden(true) }
         }
@@ -253,7 +262,7 @@ struct AskButton: View {
             }
             .tint(Palette.violet)
         }
-        .sheet(item: $open) { destination in
+        .sheet(item: $open, onDismiss: readWalletAgain) { destination in
             switch destination {
             case .trade(let model):
                 TradeSheet(model: model).task { await model.keepPriceFresh() }.tint(Palette.violet)
@@ -335,8 +344,23 @@ struct AskButton: View {
             case .wallet: router?.openWallet()
             case .activity: router?.openWallet(.activity)
             }
-        case .trade, .send:
+        case .trade:
+            openedSend = false
             open = destination
+        case .send:
+            openedSend = true
+            open = destination
+        }
+    }
+
+    /// A swap or a send made through Ask changes what the wallet holds: the shared read
+    /// is made again when the sheet closes, so the Wallet tab and the chart are not left
+    /// showing the balance from before. It only reads.
+    private func readWalletAgain() {
+        guard let store, let address = wallet?.address ?? account.address else { return }
+        let sent = openedSend
+        Task {
+            if sent { await store.loadAfterSend(address) } else { await store.load(address, fresh: true) }
         }
     }
 }
@@ -424,7 +448,7 @@ struct AskSheet: View {
         case logIn
     }
 
-    static let handOffSentence = "This one runs on pantessa.com."
+    static let handOffSentence = AskReading.siteLine
     static let handOffDetail = "It opens with your words typed in. You sign there, in your own wallet."
     static let logInSentence = "Log in to your wallet to send from this iPhone."
 
@@ -468,17 +492,27 @@ struct AskSheet: View {
             }
         }
         .onAppear { focused = true }
-        // Return on the keyboard runs the sentence (a tall field would add a line instead).
-        .onChange(of: text) { _, new in
-            if new.contains("\n") {
-                text = new.replacingOccurrences(of: "\n", with: " ")
+        // Return on the keyboard, at the end of the words, runs the sentence (a tall field
+        // would add a line instead). A line break from a paste never runs anything.
+        .onChange(of: text) { old, new in
+            switch AskField.change(from: old, to: new) {
+            case .run(let sentence):
+                text = sentence
                 go()
-            } else if outcome != .none, !working {
-                outcome = .none
+            case .flattened(let words):
+                text = words
+            case .typed:
+                if outcome != .none, !working { outcome = .none }
             }
         }
         .task {
-            if runAtOnce, !text.isEmpty { go(atLaunch: true) }
+            if runAtOnce, !text.isEmpty { go() }
+            // `-askPaste "<text>"`: one second in, the field gets that text in ONE change,
+            // as a paste does.
+            if let pasted = DebugLaunch.askPaste {
+                try? await Task.sleep(for: .seconds(1))
+                text = pasted
+            }
         }
     }
 
@@ -514,8 +548,10 @@ struct AskSheet: View {
                     .font(.ui(.subheadline)).foregroundStyle(Palette.muted)
                     .fixedSize(horizontal: false, vertical: true)
                 Button {
-                    // It led somewhere once the person chose to go there.
-                    recents.remember(asked)
+                    // The ONE place Ask opens pantessa.com: this button, under a tap. The
+                    // words are kept only now, and only if they pass the stricter rule
+                    // for words the app itself did not understand.
+                    recents.remember(asked, handedOff: true)
                     openURL(Site.ask(asked))
                 } label: {
                     Label("Continue on pantessa.com", systemImage: "arrow.up.right").frame(maxWidth: .infinity)
@@ -609,9 +645,7 @@ struct AskSheet: View {
         .accessibilityIdentifier("ask.go")
     }
 
-    /// `atLaunch`: run by the `-askGo` launch argument, not by a person. Such a run never
-    /// leaves the app by itself.
-    private func go(atLaunch: Bool = false) {
+    private func go() {
         let asked = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !working, !asked.isEmpty else { return }
         working = true
@@ -632,14 +666,9 @@ struct AskSheet: View {
             case .problem(let sentence):
                 outcome = .problem(sentence)
                 focused = true
-            case .handOff:
-                outcome = .handOff(asked)
-                // The line under the field said "Opens on pantessa.com." before Go was
-                // pressed, so Go opens it. The link stays here for coming back.
-                if !atLaunch {
-                    recents.remember(asked)
-                    openURL(Site.ask(asked))
-                }
+            // Security M4: Go only SHOWS the way to pantessa.com. Nothing is opened and
+            // nothing is kept until the person taps that button (`result`, `.handOff`).
+            case .handOff: outcome = .handOff(asked)
             case .logIn: outcome = .logIn
             case .nothing: outcome = .none
             }

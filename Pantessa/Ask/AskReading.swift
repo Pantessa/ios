@@ -28,8 +28,10 @@ struct AskReading: Equatable, Sendable {
 
     static let reviewDetail = "In the app. You review it before anything is signed."
     static let placeDetail = "In the app."
-    static let siteLine = "Opens on pantessa.com."
-    static let siteDetail = "With your words typed in. You sign there."
+    /// The same sentence before Go and after it. Go does not open the site: it shows
+    /// the button that does (security M4: nothing leaves the app without that tap).
+    static let siteLine = "This one runs on pantessa.com."
+    static let siteDetail = "Not in the app. Go shows the link, with your words typed in."
 
     /// What Go would do with these words right now. Nil when nothing is typed.
     static func of(_ text: String, markets: AskMarkets = .bundled) -> AskReading? {

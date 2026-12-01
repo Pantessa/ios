@@ -74,13 +74,48 @@ enum AskExamples {
 
 /// Words put into the prompt by something other than the keyboard (the router, a link,
 /// a launch argument). They are typed in and nothing more: line breaks become spaces,
-/// because Return is what runs a sentence, and the length is the reader's own limit.
+/// because Return is what runs a sentence. Words longer than the reader's own limit are
+/// refused whole, never cut: half a sentence can mean something else.
 enum AskSeed {
     static func clean(_ text: String) -> String {
-        let flat = String(text.unicodeScalars.map { scalar -> Character in
-            CharacterSet.newlines.contains(scalar) || CharacterSet.controlCharacters.contains(scalar) ? " " : Character(scalar)
-        })
-        return String(flat.trimmingCharacters(in: .whitespaces).prefix(AskReader.maxLength))
+        let trimmed = flat(text).trimmingCharacters(in: .whitespaces)
+        return trimmed.count <= AskReader.maxLength ? trimmed : ""
+    }
+
+    /// Every line break and control character as a space. Nothing else is touched.
+    static func flat(_ text: String) -> String {
+        String(String.UnicodeScalarView(text.unicodeScalars.map { isBreak($0) ? " " : $0 }))
+    }
+
+    static func hasBreak(_ text: String) -> Bool { text.unicodeScalars.contains(where: isBreak) }
+
+    private static func isBreak(_ scalar: Unicode.Scalar) -> Bool {
+        CharacterSet.newlines.contains(scalar) || CharacterSet.controlCharacters.contains(scalar)
+    }
+}
+
+/// What a change to the prompt's field means (security M4, 2026-12-01). Return, typed at
+/// the end of the words, runs them. A line break that arrives any other way (a paste of
+/// several lines, a paste that ends in one, Return in the middle) is not a decision to
+/// run anything: it becomes a space and the words wait for Go.
+enum AskField {
+    enum Change: Equatable {
+        /// No line break: ordinary typing.
+        case typed
+        /// Return at the end of these words: run them.
+        case run(String)
+        /// Line breaks turned into spaces. Nothing runs.
+        case flattened(String)
+    }
+
+    static func change(from old: String, to new: String) -> Change {
+        guard AskSeed.hasBreak(new) else { return .typed }
+        // Exactly one "\n" added at the very end of words that had none: the Return key.
+        // (Compared as text: "\r\n" is one character in Swift and is not "\n".)
+        if new == old + "\n", !AskSeed.hasBreak(old), !old.trimmingCharacters(in: .whitespaces).isEmpty {
+            return .run(old)
+        }
+        return .flattened(AskSeed.flat(new))
     }
 }
 #endif

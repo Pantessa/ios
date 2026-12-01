@@ -4,7 +4,7 @@ import Foundation
 import Observation
 
 // The last few sentences that led somewhere, kept on this iPhone only (UserDefaults,
-// never sent anywhere, not in a backup of the account). They replace "Try" in the
+// never sent anywhere). They replace "Try" in the
 // prompt. A tap types one back in; it never runs it.
 //
 // What is never kept: a sentence with an address or a name of a person in it. The
@@ -38,11 +38,23 @@ enum AskRecents {
         return true
     }
 
+    /// The stricter rule for a sentence the app did NOT understand and handed to
+    /// pantessa.com: it could be anything, pasted by mistake. Kept only when it is short
+    /// like a command: two to eleven words. One word alone can be a password; twelve
+    /// words or more can be a recovery phrase. Neither is ever kept.
+    static let handOffWords = 2...11
+
+    static func keepableHandOff(_ sentence: String) -> Bool {
+        guard keepable(sentence) else { return false }
+        let words = sentence.split(whereSeparator: { $0 == " " || $0 == "\t" }).count
+        return handOffWords.contains(words)
+    }
+
     /// The list with this sentence put first. The same words in other capitals count
     /// as the same sentence. An unkeepable sentence leaves the list as it was.
-    static func adding(_ sentence: String, to list: [String]) -> [String] {
+    static func adding(_ sentence: String, to list: [String], handedOff: Bool = false) -> [String] {
         let trimmed = sentence.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard keepable(trimmed) else { return list }
+        guard handedOff ? keepableHandOff(trimmed) : keepable(trimmed) else { return list }
         let rest = list.filter { $0.caseInsensitiveCompare(trimmed) != .orderedSame }
         return Array(([trimmed] + rest).prefix(limit))
     }
@@ -80,8 +92,10 @@ final class AskRecentsStore {
     }
 
     /// A sentence that led somewhere. One with an address in it is dropped here.
-    func remember(_ sentence: String) {
-        let next = AskRecents.adding(sentence, to: list)
+    /// `handedOff`: the app did not understand it and the person tapped through to
+    /// pantessa.com; the stricter rule applies (`AskRecents.keepableHandOff`).
+    func remember(_ sentence: String, handedOff: Bool = false) {
+        let next = AskRecents.adding(sentence, to: list, handedOff: handedOff)
         guard next != list else { return }
         list = next
         defaults?.set(next, forKey: AskRecents.key)
