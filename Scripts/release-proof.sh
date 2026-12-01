@@ -120,6 +120,18 @@ echo
 echo "In Release by design (the wallet's core, switched off by Features.wallet):"
 grep -oE "Pantessa\.(AppWallet|CDPWallet|WalletSignIn|SwapExecutor|MockSigner|SendHoldMarker|AppRouter)\b" "$TMP/rel.nm" | sort -u | tr '\n' ' '
 echo
+echo "Sentences of the wallet's core that ARE in Release (no screen there shows them):"
+while IFS= read -r phrase; do
+  n="$(grep -cF -- "$phrase" "$TMP/rel.strings")"
+  [ "$n" -gt 0 ] && printf '  %s  (%s)\n' "$phrase" "$n"
+done <<'KNOWN'
+Face ID or the passcode did not match.
+but the wallet that would sign is
+Opening your wallet
+Log in to your wallet again to sign from this iPhone.
+A trade is signed in a wallet only you control.
+cdp-oauth-callback
+KNOWN
 echo
 echo "ok $OK   leaks $LEAKS   no proof $NOPROOF"
 [ "$LEAKS" -eq 0 ]

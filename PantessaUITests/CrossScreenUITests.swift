@@ -137,6 +137,9 @@ final class CrossScreenUITests: XCTestCase {
         // Still on Markets: nothing moved the person. They go to the Wallet tab themselves.
         XCTAssertTrue(app.tabBars.buttons["Wallet"].waitForExistence(timeout: 5))
         app.tabBars.buttons["Wallet"].tap()
+        // `-sendDemo` also makes the Wallet tab open its own demo sheet the first time it
+        // appears (the launch argument, not the product): close that one to see the tab.
+        if app.staticTexts["send.demoBand"].waitForExistence(timeout: 4) { app.buttons["Close"].tap() }
         let activity = app.buttons["wallet-tab-activity"]
         XCTAssertTrue(activity.waitForExistence(timeout: 10))
         let sent = NSPredicate(format: "label CONTAINS 'Sent 5 USDC'")
