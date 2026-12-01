@@ -1,0 +1,38 @@
+import XCTest
+
+/// Lane trade (2026-11-30): the trade sheet. Only the DEBUG demo (fixtures + MockSigner,
+/// "Demo, nothing is sent") is driven; no real wallet, no network send.
+final class TradeSheetUITests: XCTestCase {
+    private let app = XCUIApplication()
+
+    override func setUpWithError() throws { continueAfterFailure = false }
+
+    /// Switch off: ETH's chart keeps the pantessa.com hand-off and has no in-app trade button.
+    func testSwitchOffKeepsTheHandOff() {
+        app.launchForTest(["-chart", "ETH", "-wallet", "NO", "-features.wallet", "NO", "-chartScroll", "bottom"])
+        XCTAssertTrue(app.links["Trade ETH on pantessa.com"].waitForExistence(timeout: 15)
+                      || app.buttons["Trade ETH on pantessa.com"].waitForExistence(timeout: 1))
+        XCTAssertFalse(app.buttons["chart.trade"].exists)
+    }
+
+    /// Review → confirm step 1 → step 2 → done, all in the demo.
+    func testDemoRunsBothStepsBehindTheBand() {
+        app.launchForTest(["-chart", "ETH", "-wallet", "YES", "-tradeDemo", "review"])
+        XCTAssertTrue(app.staticTexts["trade.demoBand"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["Allow the Uniswap router to take exactly 5 USDC"].exists)
+        app.buttons["trade.continue"].tap()
+        let confirm = app.buttons["trade.confirm"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        confirm.tap()
+        XCTAssertTrue(app.buttons["Confirm step 2 with Face ID"].waitForExistence(timeout: 10))
+        app.buttons["trade.confirm"].tap()
+        XCTAssertTrue(app.staticTexts["Done"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["trade.demoBand"].exists)
+    }
+
+    func testBlockedForFundsShowsTheAddress() {
+        app.launchForTest(["-chart", "ETH", "-wallet", "YES", "-tradeDemo", "blocked"])
+        XCTAssertTrue(app.staticTexts["Not enough in your wallet yet"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["Copy the address"].exists)
+    }
+}

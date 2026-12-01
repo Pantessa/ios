@@ -1,0 +1,15 @@
+{
+  "originHash" : "0d3ed0b2fd2f3fc9ceef055e4cfe73fab9dbae82418df3304ae49a07b66c97ad",
+  "pins" : [
+    {
+      "identity" : "cdp-swift",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/coinbase/cdp-swift",
+      "state" : {
+        "revision" : "07bda21c7409825ab51933ab81846ceb831ff142",
+        "version" : "0.1.1"
+      }
+    }
+  ],
+  "version" : 3
+}

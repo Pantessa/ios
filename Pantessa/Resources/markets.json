@@ -1,0 +1,1071 @@
+{
+ "generatedAt": "2026-11-30",
+ "sections": [
+  {
+   "id": "equities",
+   "title": "Stocks",
+   "rows": [
+    {
+     "symbol": "AAPL",
+     "name": "Apple"
+    },
+    {
+     "symbol": "TSLA",
+     "name": "Tesla"
+    },
+    {
+     "symbol": "NVDA",
+     "name": "NVIDIA"
+    },
+    {
+     "symbol": "MSFT",
+     "name": "Microsoft"
+    },
+    {
+     "symbol": "AMZN",
+     "name": "Amazon"
+    },
+    {
+     "symbol": "GOOGL",
+     "name": "Alphabet Class A"
+    },
+    {
+     "symbol": "META",
+     "name": "Meta Platforms"
+    },
+    {
+     "symbol": "SPY",
+     "name": "SPDR S&P 500 ETF Trust"
+    },
+    {
+     "symbol": "AAOI",
+     "name": "Applied Optoelectronics"
+    },
+    {
+     "symbol": "ABCL",
+     "name": "AbCellera Biologics Inc."
+    },
+    {
+     "symbol": "ADBE",
+     "name": "Adobe Inc."
+    },
+    {
+     "symbol": "AEHR",
+     "name": "Aehr Test Systems"
+    },
+    {
+     "symbol": "AEIS",
+     "name": "Advanced Energy Industries Inc."
+    },
+    {
+     "symbol": "ALAB",
+     "name": "Astera Labs Inc."
+    },
+    {
+     "symbol": "AMAT",
+     "name": "Applied Materials"
+    },
+    {
+     "symbol": "AMBA",
+     "name": "Ambarella Inc."
+    },
+    {
+     "symbol": "AMC",
+     "name": "AMC Entertainment Holdings Inc."
+    },
+    {
+     "symbol": "AMD",
+     "name": "AMD"
+    },
+    {
+     "symbol": "AMKR",
+     "name": "Amkor Technology Inc."
+    },
+    {
+     "symbol": "ANET",
+     "name": "Arista Networks"
+    },
+    {
+     "symbol": "ANT",
+     "name": "Anthropic"
+    },
+    {
+     "symbol": "APLD",
+     "name": "Applied Digital"
+    },
+    {
+     "symbol": "APP",
+     "name": "Applovin Corporation"
+    },
+    {
+     "symbol": "ARM",
+     "name": "Arm Holdings plc"
+    },
+    {
+     "symbol": "ASML",
+     "name": "ASML Holding NV"
+    },
+    {
+     "symbol": "ASTS",
+     "name": "AST SpaceMobile"
+    },
+    {
+     "symbol": "AUR",
+     "name": "Aurora Innovation Inc."
+    },
+    {
+     "symbol": "AVAV",
+     "name": "AeroVironment Inc."
+    },
+    {
+     "symbol": "AVGO",
+     "name": "Broadcom"
+    },
+    {
+     "symbol": "AXON",
+     "name": "Axon Enterprise Inc."
+    },
+    {
+     "symbol": "AXTI",
+     "name": "AXT Inc"
+    },
+    {
+     "symbol": "BA",
+     "name": "Boeing"
+    },
+    {
+     "symbol": "BABA",
+     "name": "Alibaba"
+    },
+    {
+     "symbol": "BB",
+     "name": "BlackBerry Limited"
+    },
+    {
+     "symbol": "BE",
+     "name": "Bloom Energy"
+    },
+    {
+     "symbol": "BMNR",
+     "name": "BitMine Immersion Technologies"
+    },
+    {
+     "symbol": "BND",
+     "name": "Vanguard Total Bond Market ETF"
+    },
+    {
+     "symbol": "BULL",
+     "name": "Webull Corporation"
+    },
+    {
+     "symbol": "CBRS",
+     "name": "Cerebras Systems"
+    },
+    {
+     "symbol": "CCL",
+     "name": "Carnival Corporation"
+    },
+    {
+     "symbol": "CEG",
+     "name": "Constellation Energy Corporation"
+    },
+    {
+     "symbol": "CELH",
+     "name": "Celsius"
+    },
+    {
+     "symbol": "CIEN",
+     "name": "Ciena Corporation"
+    },
+    {
+     "symbol": "CLOV",
+     "name": "Clover Health Investments Corp."
+    },
+    {
+     "symbol": "CLS",
+     "name": "Celestica Inc."
+    },
+    {
+     "symbol": "CLSK",
+     "name": "CleanSpark"
+    },
+    {
+     "symbol": "COHR",
+     "name": "Coherent Corp."
+    },
+    {
+     "symbol": "COIN",
+     "name": "Coinbase"
+    },
+    {
+     "symbol": "COST",
+     "name": "Costco"
+    },
+    {
+     "symbol": "CRCL",
+     "name": "Circle Internet Group"
+    },
+    {
+     "symbol": "CRDO",
+     "name": "Credo Technology Group Holding Ltd"
+    },
+    {
+     "symbol": "CRM",
+     "name": "Salesforce Inc."
+    },
+    {
+     "symbol": "CRWD",
+     "name": "CrowdStrike Holdings"
+    },
+    {
+     "symbol": "CRWV",
+     "name": "CoreWeave"
+    },
+    {
+     "symbol": "CSCO",
+     "name": "Cisco Systems Inc."
+    },
+    {
+     "symbol": "CTSH",
+     "name": "Cognizant Technology Solutions Class A"
+    },
+    {
+     "symbol": "CVNA",
+     "name": "Carvana Co."
+    },
+    {
+     "symbol": "DDOG",
+     "name": "Datadog"
+    },
+    {
+     "symbol": "DELL",
+     "name": "Dell"
+    },
+    {
+     "symbol": "DIS",
+     "name": "Disney"
+    },
+    {
+     "symbol": "DJT",
+     "name": "Trump Media & Technology Group Corp."
+    },
+    {
+     "symbol": "DOCN",
+     "name": "DigitalOcean Holdings Inc."
+    },
+    {
+     "symbol": "DRAM",
+     "name": "Roundhill Memory ETF"
+    },
+    {
+     "symbol": "ELF",
+     "name": "e.l.f. Beauty"
+    },
+    {
+     "symbol": "EWT",
+     "name": "iShares MSCI Taiwan ETF"
+    },
+    {
+     "symbol": "EWY",
+     "name": "iShares MSCI South Korea fund"
+    },
+    {
+     "symbol": "F",
+     "name": "Ford Motor"
+    },
+    {
+     "symbol": "FICO",
+     "name": "Fair Isaac Corporation"
+    },
+    {
+     "symbol": "FIG",
+     "name": "Figma Inc."
+    },
+    {
+     "symbol": "FISV",
+     "name": "Fiserv Inc."
+    },
+    {
+     "symbol": "FIX",
+     "name": "Comfort Systems USA Inc."
+    },
+    {
+     "symbol": "FLNC",
+     "name": "Fluence Energy"
+    },
+    {
+     "symbol": "FLY",
+     "name": "Firefly Aerospace Inc."
+    },
+    {
+     "symbol": "FTNT",
+     "name": "Fortinet Inc."
+    },
+    {
+     "symbol": "FUTU",
+     "name": "Futu Holdings"
+    },
+    {
+     "symbol": "GDX",
+     "name": "VanEck Gold Miners ETF"
+    },
+    {
+     "symbol": "GE",
+     "name": "GE Aerospace"
+    },
+    {
+     "symbol": "GEV",
+     "name": "GE Vernova Inc."
+    },
+    {
+     "symbol": "GLD",
+     "name": "SPDR Gold Shares"
+    },
+    {
+     "symbol": "GLW",
+     "name": "Corning"
+    },
+    {
+     "symbol": "GLXY",
+     "name": "Galaxy Digital Inc."
+    },
+    {
+     "symbol": "GME",
+     "name": "GameStop"
+    },
+    {
+     "symbol": "HII",
+     "name": "Huntington Ingalls Industries Inc."
+    },
+    {
+     "symbol": "HIMS",
+     "name": "Hims & Hers Health Inc."
+    },
+    {
+     "symbol": "HPE",
+     "name": "Hewlett Packard Enterprise Company"
+    },
+    {
+     "symbol": "HWM",
+     "name": "Howmet Aerospace Inc."
+    },
+    {
+     "symbol": "IBM",
+     "name": "International Business Machines"
+    },
+    {
+     "symbol": "IBRX",
+     "name": "ImmunityBio Inc."
+    },
+    {
+     "symbol": "INDA",
+     "name": "iShares MSCI India ETF"
+    },
+    {
+     "symbol": "INFQ",
+     "name": "Infleqtion Inc."
+    },
+    {
+     "symbol": "INOD",
+     "name": "Innodata"
+    },
+    {
+     "symbol": "INTC",
+     "name": "Intel"
+    },
+    {
+     "symbol": "INTU",
+     "name": "Intuit"
+    },
+    {
+     "symbol": "IONQ",
+     "name": "IonQ"
+    },
+    {
+     "symbol": "IREN",
+     "name": "IREN Limited"
+    },
+    {
+     "symbol": "JBL",
+     "name": "Jabil Inc."
+    },
+    {
+     "symbol": "JNJ",
+     "name": "Johnson & Johnson"
+    },
+    {
+     "symbol": "JOBY",
+     "name": "Joby Aviation Inc."
+    },
+    {
+     "symbol": "JPM",
+     "name": "JPMorgan Chase"
+    },
+    {
+     "symbol": "KLAC",
+     "name": "KLA Corporation"
+    },
+    {
+     "symbol": "KSS",
+     "name": "Kohl's Corporation"
+    },
+    {
+     "symbol": "KTOS",
+     "name": "Kratos Defense & Security Solutions Inc."
+    },
+    {
+     "symbol": "LHX",
+     "name": "L3Harris Technologies Inc."
+    },
+    {
+     "symbol": "LITE",
+     "name": "Lumentum"
+    },
+    {
+     "symbol": "LLY",
+     "name": "Eli Lilly"
+    },
+    {
+     "symbol": "LMT",
+     "name": "Lockheed Martin Corp."
+    },
+    {
+     "symbol": "LRCX",
+     "name": "Lam Research Corporation"
+    },
+    {
+     "symbol": "LULU",
+     "name": "Lululemon"
+    },
+    {
+     "symbol": "LUNR",
+     "name": "Intuitive Machines"
+    },
+    {
+     "symbol": "MCD",
+     "name": "McDonald's"
+    },
+    {
+     "symbol": "MDB",
+     "name": "MongoDB"
+    },
+    {
+     "symbol": "MOD",
+     "name": "Modine Manufacturing Co"
+    },
+    {
+     "symbol": "MPWR",
+     "name": "Monolithic Power Systems Inc."
+    },
+    {
+     "symbol": "MRNA",
+     "name": "Moderna Inc."
+    },
+    {
+     "symbol": "MRVL",
+     "name": "Marvell Technology"
+    },
+    {
+     "symbol": "MSTR",
+     "name": "Strategy Inc."
+    },
+    {
+     "symbol": "MTSI",
+     "name": "MACOM Technology Solutions Holdings Inc."
+    },
+    {
+     "symbol": "MU",
+     "name": "Micron Technology"
+    },
+    {
+     "symbol": "MXL",
+     "name": "MaxLinear"
+    },
+    {
+     "symbol": "NASA",
+     "name": "Tema Space Innovators ETF"
+    },
+    {
+     "symbol": "NAVN",
+     "name": "Navan Inc."
+    },
+    {
+     "symbol": "NBIS",
+     "name": "Nebius Group"
+    },
+    {
+     "symbol": "NET",
+     "name": "Cloudflare Inc."
+    },
+    {
+     "symbol": "NFLX",
+     "name": "Netflix"
+    },
+    {
+     "symbol": "NNE",
+     "name": "Nano Nuclear Energy"
+    },
+    {
+     "symbol": "NOK",
+     "name": "Nokia"
+    },
+    {
+     "symbol": "NOW",
+     "name": "ServiceNow"
+    },
+    {
+     "symbol": "NU",
+     "name": "Nu"
+    },
+    {
+     "symbol": "NVTS",
+     "name": "Navitas Semiconductor"
+    },
+    {
+     "symbol": "OKLO",
+     "name": "Oklo Inc."
+    },
+    {
+     "symbol": "ON",
+     "name": "ON Semiconductor Corporation"
+    },
+    {
+     "symbol": "ONTO",
+     "name": "Onto Innovation Inc."
+    },
+    {
+     "symbol": "ORCL",
+     "name": "Oracle"
+    },
+    {
+     "symbol": "OUST",
+     "name": "Ouster Inc."
+    },
+    {
+     "symbol": "P",
+     "name": "Everpure"
+    },
+    {
+     "symbol": "PANW",
+     "name": "Palo Alto Networks Inc."
+    },
+    {
+     "symbol": "PATH",
+     "name": "UiPath Inc."
+    },
+    {
+     "symbol": "PENG",
+     "name": "Penguin Solutions"
+    },
+    {
+     "symbol": "PFE",
+     "name": "Pfizer Inc."
+    },
+    {
+     "symbol": "PL",
+     "name": "Planet Labs PBC"
+    },
+    {
+     "symbol": "PLTR",
+     "name": "Palantir Technologies"
+    },
+    {
+     "symbol": "POET",
+     "name": "POET Technologies"
+    },
+    {
+     "symbol": "POWL",
+     "name": "Powell Industries Inc."
+    },
+    {
+     "symbol": "PR",
+     "name": "Permian Resources"
+    },
+    {
+     "symbol": "PWR",
+     "name": "Quanta Services Inc."
+    },
+    {
+     "symbol": "PYPL",
+     "name": "PayPal"
+    },
+    {
+     "symbol": "QBTS",
+     "name": "D-Wave Quantum"
+    },
+    {
+     "symbol": "QCOM",
+     "name": "Qualcomm"
+    },
+    {
+     "symbol": "QNT",
+     "name": "Quantinuum Inc."
+    },
+    {
+     "symbol": "QQQ",
+     "name": "Invesco QQQ"
+    },
+    {
+     "symbol": "QUBT",
+     "name": "Quantum Computing"
+    },
+    {
+     "symbol": "RBLX",
+     "name": "Roblox"
+    },
+    {
+     "symbol": "RCAT",
+     "name": "Red Cat Holdings Inc."
+    },
+    {
+     "symbol": "RDDT",
+     "name": "Reddit"
+    },
+    {
+     "symbol": "RDW",
+     "name": "Redwire"
+    },
+    {
+     "symbol": "RGTI",
+     "name": "Rigetti Computing"
+    },
+    {
+     "symbol": "RIVN",
+     "name": "Rivian Automotive"
+    },
+    {
+     "symbol": "RKLB",
+     "name": "Rocket Lab Corporation"
+    },
+    {
+     "symbol": "RUN",
+     "name": "Sunrun Inc."
+    },
+    {
+     "symbol": "RVI",
+     "name": "RVI"
+    },
+    {
+     "symbol": "SCHD",
+     "name": "Schwab US Dividend Equity ETF"
+    },
+    {
+     "symbol": "SGOV",
+     "name": "iShares 0-3 Month Treasury Bond ETF"
+    },
+    {
+     "symbol": "SHOP",
+     "name": "Shopify"
+    },
+    {
+     "symbol": "SHY",
+     "name": "iShares 1-3 Year Treasury Bond ETF"
+    },
+    {
+     "symbol": "SIMO",
+     "name": "Silicon Motion Technology Corporation"
+    },
+    {
+     "symbol": "SKHY",
+     "name": "SK hynix"
+    },
+    {
+     "symbol": "SLS",
+     "name": "SELLAS Life Sciences Group Inc."
+    },
+    {
+     "symbol": "SLV",
+     "name": "iShares Silver Trust"
+    },
+    {
+     "symbol": "SMCI",
+     "name": "Super Micro Computer"
+    },
+    {
+     "symbol": "SMH",
+     "name": "VanEck Semiconductor ETF"
+    },
+    {
+     "symbol": "SMR",
+     "name": "NuScale Power Corporation"
+    },
+    {
+     "symbol": "SNAP",
+     "name": "Snap Inc."
+    },
+    {
+     "symbol": "SNDK",
+     "name": "Sandisk Corporation"
+    },
+    {
+     "symbol": "SNOW",
+     "name": "Snowflake Inc."
+    },
+    {
+     "symbol": "SOFI",
+     "name": "SoFi Technologies"
+    },
+    {
+     "symbol": "SOUN",
+     "name": "SoundHound AI Inc"
+    },
+    {
+     "symbol": "SOXX",
+     "name": "iShares Semiconductor ETF"
+    },
+    {
+     "symbol": "SPCX",
+     "name": "Space Exploration Technologies Corp"
+    },
+    {
+     "symbol": "SPMO",
+     "name": "Invesco S&P 500 Momentum ETF"
+    },
+    {
+     "symbol": "TE",
+     "name": "T1 Energy Inc."
+    },
+    {
+     "symbol": "TEAM",
+     "name": "Atlassian Corporation"
+    },
+    {
+     "symbol": "TEM",
+     "name": "Tempus AI Inc."
+    },
+    {
+     "symbol": "TER",
+     "name": "Teradyne Inc."
+    },
+    {
+     "symbol": "TSEM",
+     "name": "Tower Semiconductor"
+    },
+    {
+     "symbol": "TSM",
+     "name": "Taiwan Semiconductor Manufacturing"
+    },
+    {
+     "symbol": "TTD",
+     "name": "The Trade Desk Inc."
+    },
+    {
+     "symbol": "TTWO",
+     "name": "Take-Two Interactive Software"
+    },
+    {
+     "symbol": "UBER",
+     "name": "Uber"
+    },
+    {
+     "symbol": "UMC",
+     "name": "United Microelectronics"
+    },
+    {
+     "symbol": "UNH",
+     "name": "UnitedHealth Group Incorporated"
+    },
+    {
+     "symbol": "UPS",
+     "name": "UPS"
+    },
+    {
+     "symbol": "USAR",
+     "name": "USA Rare Earth"
+    },
+    {
+     "symbol": "USO",
+     "name": "United States Oil Fund"
+    },
+    {
+     "symbol": "V",
+     "name": "Visa"
+    },
+    {
+     "symbol": "VICR",
+     "name": "Vicor Corporation"
+    },
+    {
+     "symbol": "VRT",
+     "name": "Vertiv Holdings Co"
+    },
+    {
+     "symbol": "VSAT",
+     "name": "ViaSat Inc."
+    },
+    {
+     "symbol": "VST",
+     "name": "Vistra Corp."
+    },
+    {
+     "symbol": "VTI",
+     "name": "Vanguard Total Stock Market ETF"
+    },
+    {
+     "symbol": "WDAY",
+     "name": "Workday"
+    },
+    {
+     "symbol": "WDC",
+     "name": "Western Digital Corporation"
+    },
+    {
+     "symbol": "WULF",
+     "name": "TeraWulf Inc."
+    },
+    {
+     "symbol": "WYFI",
+     "name": "WhiteFiber Inc."
+    },
+    {
+     "symbol": "XLK",
+     "name": "Technology Select Sector SPDR ETF"
+    },
+    {
+     "symbol": "XNDU",
+     "name": "Xanadu Quantum"
+    },
+    {
+     "symbol": "XOM",
+     "name": "Exxon Mobil"
+    },
+    {
+     "symbol": "ZETA",
+     "name": "Zeta Global Holdings Corp."
+    },
+    {
+     "symbol": "ZM",
+     "name": "Zoom"
+    },
+    {
+     "symbol": "ZS",
+     "name": "Zscaler"
+    }
+   ]
+  },
+  {
+   "id": "crypto",
+   "title": "Crypto",
+   "rows": [
+    {
+     "symbol": "BTC",
+     "name": "Bitcoin"
+    },
+    {
+     "symbol": "ETH",
+     "name": "Ethereum"
+    },
+    {
+     "symbol": "SOL",
+     "name": "Solana"
+    },
+    {
+     "symbol": "XRP",
+     "name": "XRP"
+    },
+    {
+     "symbol": "DOGE",
+     "name": "Dogecoin"
+    },
+    {
+     "symbol": "ADA",
+     "name": "Cardano"
+    },
+    {
+     "symbol": "AVAX",
+     "name": "Avalanche"
+    },
+    {
+     "symbol": "LINK",
+     "name": "Chainlink"
+    },
+    {
+     "symbol": "DOT",
+     "name": "Polkadot"
+    },
+    {
+     "symbol": "SUI",
+     "name": "Sui"
+    },
+    {
+     "symbol": "APT",
+     "name": "Aptos"
+    },
+    {
+     "symbol": "NEAR",
+     "name": "NEAR"
+    },
+    {
+     "symbol": "ATOM",
+     "name": "Cosmos"
+    },
+    {
+     "symbol": "ARB",
+     "name": "Arbitrum"
+    },
+    {
+     "symbol": "OP",
+     "name": "Optimism"
+    },
+    {
+     "symbol": "POL",
+     "name": "Polygon"
+    },
+    {
+     "symbol": "UNI",
+     "name": "Uniswap"
+    },
+    {
+     "symbol": "AAVE",
+     "name": "Aave"
+    },
+    {
+     "symbol": "LDO",
+     "name": "Lido"
+    },
+    {
+     "symbol": "MORPHO",
+     "name": "Morpho"
+    },
+    {
+     "symbol": "CRV",
+     "name": "Curve"
+    },
+    {
+     "symbol": "COMP",
+     "name": "Compound"
+    },
+    {
+     "symbol": "SNX",
+     "name": "Synthetix"
+    },
+    {
+     "symbol": "INJ",
+     "name": "Injective"
+    },
+    {
+     "symbol": "TIA",
+     "name": "Celestia"
+    },
+    {
+     "symbol": "FIL",
+     "name": "Filecoin"
+    },
+    {
+     "symbol": "ONDO",
+     "name": "Ondo"
+    },
+    {
+     "symbol": "ENA",
+     "name": "Ethena"
+    },
+    {
+     "symbol": "PEPE",
+     "name": "Pepe"
+    },
+    {
+     "symbol": "SHIB",
+     "name": "Shiba Inu"
+    },
+    {
+     "symbol": "WLD",
+     "name": "Worldcoin"
+    },
+    {
+     "symbol": "JTO",
+     "name": "Jito"
+    },
+    {
+     "symbol": "AERO",
+     "name": "Aerodrome"
+    },
+    {
+     "symbol": "EIGEN",
+     "name": "EigenLayer"
+    }
+   ]
+  },
+  {
+   "id": "perps",
+   "title": "Perps",
+   "rows": [
+    {
+     "symbol": "HYPE",
+     "name": "Hyperliquid"
+    },
+    {
+     "symbol": "SYRUP",
+     "name": "Maple"
+    },
+    {
+     "symbol": "FARTCOIN",
+     "name": "Fartcoin"
+    },
+    {
+     "symbol": "XMR",
+     "name": "Monero"
+    },
+    {
+     "symbol": "VVV",
+     "name": "Venice"
+    },
+    {
+     "symbol": "LIT",
+     "name": "Lighter"
+    },
+    {
+     "symbol": "MON",
+     "name": "Monad"
+    },
+    {
+     "symbol": "PUMP",
+     "name": "Pump.fun"
+    },
+    {
+     "symbol": "XPL",
+     "name": "Plasma"
+    },
+    {
+     "symbol": "TRUMP",
+     "name": "Official Trump"
+    },
+    {
+     "symbol": "PAXG",
+     "name": "PAX Gold"
+    },
+    {
+     "symbol": "TAO",
+     "name": "Bittensor"
+    },
+    {
+     "symbol": "TRX",
+     "name": "TRON"
+    },
+    {
+     "symbol": "ETHFI",
+     "name": "ether.fi"
+    },
+    {
+     "symbol": "PURR",
+     "name": "Purr"
+    },
+    {
+     "symbol": "LTC",
+     "name": "Litecoin"
+    },
+    {
+     "symbol": "WLFI",
+     "name": "World Liberty Financial"
+    },
+    {
+     "symbol": "XLM",
+     "name": "Stellar"
+    },
+    {
+     "symbol": "ASTER",
+     "name": "Aster"
+    }
+   ]
+  }
+ ]
+}

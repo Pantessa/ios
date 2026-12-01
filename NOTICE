@@ -1,0 +1,26 @@
+Pantessa for iPhone
+Copyright 2026 Yeetful, Inc. dba Pantessa
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+The Pantessa name, the wordmark and the Cut P mark are trademarks of
+Yeetful, Inc. dba Pantessa. The licence does not grant permission to use them
+(section 6). A copy or a fork must ship under its own name, mark and bundle
+identifier, and must not present itself as Pantessa.
+
+Third-party software
+--------------------
+CDPCore (Coinbase Developer Platform embedded wallet kit,
+https://github.com/coinbase/cdp-swift) is fetched by Swift Package Manager as
+a prebuilt binary. It is not part of this repository and is covered by its own
+licence.
+
+Fonts
+-----
+The font files in Pantessa/Resources/Fonts are licensed under the SIL Open
+Font License 1.1 (see LICENSES/OFL-1.1.txt), not under Apache 2.0:
+
+  Fraunces    Copyright 2018 The Fraunces Project Authors
+              (https://github.com/undercasetype/Fraunces)
+  Geist,      Copyright 2023 Vercel, in collaboration with basement.studio
+  Geist Mono  (https://github.com/vercel/geist-font)

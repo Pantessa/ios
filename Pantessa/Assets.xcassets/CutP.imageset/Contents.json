@@ -1,0 +1,8 @@
+{
+  "images" : [
+    { "filename" : "cut-p-paper.svg", "idiom" : "universal" },
+    { "filename" : "cut-p.svg", "idiom" : "universal", "appearances" : [ { "appearance" : "luminosity", "value" : "dark" } ] }
+  ],
+  "info" : { "author" : "xcode", "version" : 1 },
+  "properties" : { "preserves-vector-representation" : true }
+}

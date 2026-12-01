@@ -1,0 +1,274 @@
+import SwiftUI
+
+@main
+struct PantessaApp: App {
+    @State private var markets = MarketsStore()
+    @State private var account = Account()
+    @State private var links = LinksStore()
+    // Onboarding (lane onboarding): first-run flows and market links.
+    @State private var onboarding = Onboarding()
+
+    init() {
+        // Lane extras: Geist labels on the system tab bar.
+        TabBarLook.apply()
+        #if DEBUG
+        if DebugLaunch.resetAccount {
+            KeychainVault().delete()
+            _account = State(initialValue: Account())
+        }
+        if DebugLaunch.demoLinks, let sample = DebugLaunch.sampleLinks {
+            let account = Account(demoHandle: "sample")
+            let links = LinksStore(demo: sample)
+            _account = State(initialValue: account)
+            _links = State(initialValue: links)
+        }
+        // BEGIN stepped onboarding: `-onboardingConnected YES` = the demo account, to see steps 3/4 connected.
+        if DebugLaunch.onboardingConnected, !DebugLaunch.demoLinks {
+            _account = State(initialValue: Account(demoHandle: "sample"))
+        }
+        // END stepped onboarding
+        // BEGIN lane account-flow: `-accountRemoved YES` = signed out, with the removed-phone notice.
+        if DebugLaunch.accountRemoved {
+            _account = State(initialValue: Account(removedForDebug: true))
+        }
+        // END lane account-flow
+        #endif
+    }
+
+    var body: some Scene {
+        WindowGroup {
+            RootView()
+                .environment(markets)
+                .environment(account)
+                .environment(links)
+                .environment(onboarding)
+                .tint(Palette.violet)
+                // The launch moment: a mosaic assembles around the Cut P, then gets out of the way.
+                .launchMosaic()
+                // BEGIN lane kit: `-kitGallery YES` covers the app with the TESSERA kit gallery (debug only).
+                #if DEBUG
+                .overlay {
+                    if DebugLaunch.kitGallery { KitGallery() }
+                }
+                #endif
+                // END lane kit
+                // BEGIN lane read (squad ios-chart): `-readDemo YES` / `-readFixture <name>` (debug only).
+                #if DEBUG
+                .overlay {
+                    if DebugLaunch.readDemo || DebugLaunch.readFixture != nil { ReadDemo(fixture: DebugLaunch.readFixture) }
+                }
+                #endif
+                // END lane read
+                // BEGIN lane studies (squad ios-chart): `-studiesDemo YES` covers the app with the studies harness.
+                #if DEBUG
+                .overlay {
+                    if DebugLaunch.studiesDemo { StudiesDemo() }
+                }
+                #endif
+                // END lane studies
+                // BEGIN lane levels: `-levelsDemo YES` covers the app with the levels harness (debug only).
+                #if DEBUG
+                .overlay {
+                    if DebugLaunch.levelsDemo { LevelsDemo() }
+                }
+                #endif
+                // END lane levels
+                // BEGIN spike cdp-wallet: `-walletSpike YES` covers the app with the wallet spike (debug only).
+                #if DEBUG
+                .overlay {
+                    if DebugLaunch.walletSpike {
+                        NavigationStack { WalletSpikeView() }
+                    }
+                }
+                #endif
+                // END spike cdp-wallet
+                // BEGIN lane calls: `-callsDemo YES` covers the app with the calls harness (debug only).
+                #if DEBUG
+                .overlay {
+                    if DebugLaunch.callsDemo { CallsDemo(symbol: DebugLaunch.chart ?? "ETH") }
+                }
+                #endif
+                // END lane calls
+                // BEGIN lane history: `-historyDemo YES` covers the app with the history harness (debug only).
+                #if DEBUG
+                .overlay {
+                    if DebugLaunch.historyDemo { HistoryDemo() }
+                }
+                #endif
+                // END lane history
+        }
+    }
+}
+
+struct RootView: View {
+    enum Tab: String {
+        case markets, links, about
+    }
+
+    @Environment(Account.self) private var account
+    @Environment(Onboarding.self) private var onboarding
+    // Lane account-flow: the stores a sign-out clears.
+    @Environment(MarketsStore.self) private var markets
+    @Environment(LinksStore.self) private var links
+    #if DEBUG
+    @State private var debugFlow = DebugLaunch.accountFlowReason != nil
+    #endif
+    /// Lane join: THE app's in-app sign-in, the wallet. Nil (nothing made, nothing
+    /// injected, the three buttons open the web sheet) unless `Features.wallet` is on.
+    @State private var walletSignIn: WalletSignIn? = RootView.makeWalletSignIn()
+    /// What the account flow is given: the wallet, or in a debug launch the stand-in.
+    @State private var native: (any NativeSignIn)? = RootView.makeNative()
+
+    static func makeWalletSignIn() -> WalletSignIn? {
+        guard Features.wallet else { return nil }
+        #if DEBUG
+        // `-walletPreview ready|mfa|signedout`: the same AppWallet on a backend that talks to nothing.
+        if let mode = DebugLaunch.walletPreview {
+            return WalletSignIn(wallet: AppWallet(isOn: { true }, makeBackend: { PreviewWalletBackend(mode) }))
+        }
+        #endif
+        return WalletSignIn(wallet: .shared)
+    }
+
+    private static func makeNative() -> (any NativeSignIn)? {
+        guard Features.wallet else { return nil }
+        #if DEBUG
+        // `-accountFlowNative email|code|working|failed|…`: a stand-in that never talks to anything.
+        if let name = DebugLaunch.accountFlowNative { return PreviewNativeSignIn(name) }
+        #endif
+        return nil
+    }
+
+    @State private var tab: Tab = {
+        #if DEBUG
+        if let raw = DebugLaunch.tab, let tab = Tab(rawValue: raw) { return tab }
+        #endif
+        return .markets
+    }()
+
+    /// Lane extras: our own glyph (filled when picked), the system bar does the rest.
+    private func tabLabel(_ title: String, _ glyph: TabGlyph) -> some View {
+        let picked: Bool = switch glyph {
+        case .markets: tab == .markets
+        case .links: tab == .links
+        case .about: tab == .about
+        }
+        return Label { Text(title) } icon: { Image(uiImage: glyph.image(filled: picked)) }
+    }
+
+    /// Every link the app receives. `t/<SYM>` opens a chart and `x/<handle>/<SYM>`
+    /// a "Called it" record (lane extras); everything else (`connect`, `pair`) goes
+    /// to the account exactly as before, which ignores what it does not know.
+    private func route(_ url: URL) {
+        // BEGIN lane wallet-core: the wallet's sign-in sheet coming back through the app,
+        // `<bundle id>://cdp-oauth-callback` only, and only while the wallet switch is on.
+        // fix-ios #3: the callback URL is always consumed here; the wallet honours it only
+        // while a sign-in it started is pending, and drops it silently otherwise.
+        if AppWallet.isOAuthCallback(url) {
+            if let wallet = walletSignIn?.wallet { Task { await wallet.handleOAuthCallback(url) } }
+            return
+        }
+        // END lane wallet-core
+        if let link = MarketLink(url: url) {
+            tab = .markets
+            onboarding.arrive(link)
+        } else if url.scheme?.lowercased() == "pantessa" {
+            Task { await account.open(url) }
+        }
+    }
+
+    var body: some View {
+        TabView(selection: $tab) {
+            MarketsView()
+                .tabItem { tabLabel("Markets", .markets) }
+                .tag(Tab.markets)
+            LinksView()
+                .tabItem { tabLabel("Links", .links) }
+                .tag(Tab.links)
+            AboutView()
+                .tabItem { tabLabel("About", .about) }
+                .tag(Tab.about)
+        }
+        // MARK: Onboarding (lane onboarding) ---------------------------------
+        // `pantessa://t/ETH` or `pantessa://x/<handle>/ETH`: straight to that chart.
+        // Everything else as before: `pantessa://pair?code=…` from the Camera app,
+        // or the sign-in page coming back outside the sign-in sheet.
+        .onOpenURL { url in route(url) }
+        #if DEBUG
+        // Lane extras: `-open pantessa://x/dcinvestor/ETH` runs the same routing
+        // a link does (the simulator's "Open in Pantessa?" prompt cannot be pressed).
+        .task {
+            if let url = DebugLaunch.openURL { route(url) }
+        }
+        #endif
+        .task {
+            // A beat, so a link that opened the app cold claims the first screen.
+            try? await Task.sleep(for: .milliseconds(400))
+            onboarding.startPlanned()
+        }
+        .fullScreenCover(isPresented: Binding(
+            get: { [.steps, .a, .b].contains(onboarding.showing) },
+            set: { if !$0 { onboarding.finish() } }
+        )) {
+            Group {
+                if onboarding.showing == .b {
+                    BringAccountView { tab = .markets; onboarding.finish() }
+                } else if onboarding.showing == .steps {
+                    OnboardingStepsView { tab = .markets; onboarding.finish() }
+                } else {
+                    PickTilesView { tab = .markets; onboarding.finish() }
+                }
+            }
+            .tint(Palette.violet)
+        }
+        .fullScreenCover(item: Binding(
+            get: { onboarding.arrival.map(ArrivalItem.init) },
+            set: { if $0 == nil { onboarding.arrival = nil } }
+        )) { item in
+            ArrivalView(link: item.link).tint(Palette.violet)
+        }
+        .overlay(alignment: .bottom) {
+            if let symbol = onboarding.arrivalCardSymbol, onboarding.arrival == nil {
+                KeepCard(symbol: symbol) { onboarding.dismissCard() }
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 58)
+                    .transition(Motion.reduce ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        // MARK: end onboarding -------------------------------------------------
+        .onChange(of: account.attention) {
+            tab = .links
+        }
+        // BEGIN lane account-flow ---------------------------------------------
+        // One signed-out state: whatever ended the connection (Sign out anywhere,
+        // the phone removed on the site, a dead key), the account's watchlists and
+        // links are cleared here, once.
+        .onAppear {
+            account.onSignedOut = { [markets, links] in
+                markets.clearAccountLists()
+                links.clearMine()
+            }
+        }
+        #if DEBUG
+        // `-accountFlow <reason>`: the flow as a sheet.
+        .accountFlow(isPresented: $debugFlow, reason: DebugLaunch.accountFlowReason ?? .manual)
+        #endif
+        // Lane join: the wallet joins the one account flow, switch on only. When off
+        // both are nil: nothing is injected and no CDP client is ever made.
+        .nativeSignIn(native ?? walletSignIn)
+        .environment(walletSignIn?.wallet)
+        .task {
+            // A relaunch brings the wallet session back with no screen; the account
+            // stays connected whatever Coinbase says (read-only needs only the token).
+            await walletSignIn?.restore()
+        }
+        // END lane account-flow -------------------------------------------------
+        #if DEBUG
+        .task {
+            if let code = DebugLaunch.pairCode {
+                await account.pairFromLaunch(code: code)
+            }
+        }
+        #endif
+    }
+}

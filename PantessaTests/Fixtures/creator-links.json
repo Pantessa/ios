@@ -1,0 +1,52 @@
+{
+  "links": [
+    {
+      "slug": "8chpvmy5",
+      "url": "/i/8chpvmy5",
+      "ask": "Buy $12 worth of AAPL on Robinhood chain",
+      "variants": [],
+      "agent": null,
+      "redirectUrl": null,
+      "createdAt": "2026-11-03T16:20:11.512Z",
+      "expiresAt": null,
+      "maxSigns": null,
+      "allowCount": 0,
+      "funnel": { "open": 85, "connect": 40, "built": 31, "signed": 24, "settled": 22, "valueUsd": 215 },
+      "funnelVariants": [],
+      "signedUsd": 215,
+      "signsCount": 24,
+      "feeBearingUsd": 180,
+      "earnedUsd": 0.45
+    },
+    {
+      "slug": "new-link1",
+      "url": "/i/new-link1",
+      "ask": "Swap 5 USDC from Base to Arbitrum",
+      "createdAt": "2026-11-19T11:38:48Z",
+      "expiresAt": "2026-12-19T00:00:00.000Z",
+      "maxSigns": 100,
+      "funnel": { "open": 3, "connect": 0, "built": 0, "signed": 0, "settled": 0, "valueUsd": 0 },
+      "signedUsd": 0,
+      "signsCount": 0,
+      "feeBearingUsd": 0,
+      "earnedUsd": 0
+    }
+  ],
+  "earnings": {
+    "totalEarnedUsd": 0.45,
+    "totalSignedUsd": 215,
+    "totalFeeBearingUsd": 180,
+    "claimedUsd": 0,
+    "paidOnchainUsd": 0.3,
+    "claimableUsd": 0.15,
+    "minClaimUsd": 10,
+    "referredWallets": 6,
+    "referredEarnedUsd": 0,
+    "referredSignedUsd": 0,
+    "referredSigns": 0,
+    "weekly": [
+      { "weekStart": "2026-11-16", "earnedUsd": 0.2, "signedUsd": 96, "signs": 9 },
+      { "weekStart": "2026-11-09", "earnedUsd": 0.25, "signedUsd": 119, "signs": 15 }
+    ]
+  }
+}

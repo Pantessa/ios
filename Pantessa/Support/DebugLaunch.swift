@@ -1,0 +1,278 @@
+#if DEBUG
+import Foundation
+
+/// Launch arguments for screenshots and manual checks. Debug builds only: none
+/// of this is compiled into the App Store build.
+///
+///   xcrun simctl launch booted com.pantessa.app -tab links -demoLinks YES
+///   xcrun simctl launch booted com.pantessa.app -chart BTC
+///   xcrun simctl launch booted com.pantessa.app -called dcinvestor/ETH
+///   xcrun simctl launch booted com.pantessa.app -section stocks
+///   xcrun simctl launch booted com.pantessa.app -tab links -connectSheet YES
+///   xcrun simctl launch booted com.pantessa.app -tab links -connectScreen pair -typedCode ABCD2
+///   xcrun simctl launch booted com.pantessa.app -kitGallery YES
+///   xcrun simctl launch booted com.pantessa.app -studiesDemo YES -studiesSymbol AAPL -studiesTF 1d -studies ma20,ma50,vol,rsi
+///   xcrun simctl launch booted com.pantessa.app -open pantessa://x/dcinvestor/ETH
+///   xcrun simctl launch booted com.pantessa.app -apiBase http://localhost:3000 -pairCode ABCD2345
+enum DebugLaunch {
+    private static let defaults = UserDefaults.standard
+
+    static var tab: String? { defaults.string(forKey: "tab") }
+    static var chart: String? { defaults.string(forKey: "chart") }
+    static var section: String? { defaults.string(forKey: "section") }
+    static var link: String? { defaults.string(forKey: "link") }
+    static var demoLinks: Bool { defaults.bool(forKey: "demoLinks") }
+    static var connectSheet: Bool { defaults.bool(forKey: "connectSheet") }
+    // BEGIN lane engine (squad ios-chart)
+    /// `-chartDemo layers`: the chart draws the engine's sample layer, pane and marks.
+    static var chartDemo: String? { defaults.string(forKey: "chartDemo")?.lowercased() }
+    /// `-chartCrosshair 150`: show the crosshair on that candle (negative counts from the end).
+    static var chartCrosshair: Int? { defaults.object(forKey: "chartCrosshair") == nil ? nil : defaults.integer(forKey: "chartCrosshair") }
+    /// `-chartZoom 12`: candles across the chart (12...240), at the latest candle.
+    static var chartZoom: Double? { defaults.object(forKey: "chartZoom") == nil ? nil : defaults.double(forKey: "chartZoom") }
+    /// `-chartScrollTo 0`: the candle index at the left edge.
+    static var chartScrollTo: Double? { defaults.object(forKey: "chartScrollTo") == nil ? nil : defaults.double(forKey: "chartScrollTo") }
+    /// `-chartFPS YES`: frame timing over the chart.
+    static var chartFPS: Bool { defaults.bool(forKey: "chartFPS") }
+    // engine2: `-chartPrependTest YES` (with `-levelsDemo YES`): after 2 s, 300 older synthetic
+    // candles are prepended (the caller does not touch the viewport, as history paging).
+    static var chartPrependTest: Bool { defaults.bool(forKey: "chartPrependTest") }
+    /// `-chartLog YES`: the levels harness chart starts on a log price scale.
+    static var chartLog: Bool { defaults.bool(forKey: "chartLog") }
+    /// `-chartSyntheticPan YES`: ten display-link-driven pans inside the app (frame study).
+    static var chartSyntheticPan: Bool { defaults.bool(forKey: "chartSyntheticPan") }
+    // END lane engine
+    // BEGIN lane kit
+    /// `-kitGallery YES`: open the TESSERA kit gallery instead of the app.
+    static var kitGallery: Bool { defaults.bool(forKey: "kitGallery") }
+    // END lane kit
+    // BEGIN lane read (squad ios-chart)
+    /// `-readDemo YES`: cover the app with THE READ for real markets, one under another.
+    static var readDemo: Bool { defaults.bool(forKey: "readDemo") }
+    /// `-readFixture flat|giant|closed|novolume|five|run|quiet|athigh|gap|subcent`: one edge case,
+    /// in the read HARNESS over the app (not the real chart screen, whose candles are live).
+    static var readFixture: String? { defaults.string(forKey: "readFixture") }
+    // END lane read
+    // BEGIN lane trade (squad app-transact)
+    /// `-tradeDemo review`: with `-chart ETH` (and `-wallet YES`), open the trade sheet in
+    /// that state from fixtures with `MockSigner`. Nothing is sent. See `Trade/TradeDemo.swift`.
+    static var tradeDemo: String? { defaults.string(forKey: "tradeDemo") }
+    // END lane trade
+    // BEGIN spike cdp-wallet
+    /// `-walletSpike YES`: cover the app with the CDP embedded-wallet spike screen.
+    static var walletSpike: Bool { defaults.bool(forKey: "walletSpike") }
+    // END spike cdp-wallet
+
+    /// `-apiBase http://localhost:3000`: every API request and the sign-in page
+    /// go there instead of www.pantessa.com. Debug builds also allow plain http
+    /// to local addresses (`Info-Debug.plist`); Release builds do neither.
+    static var apiBase: URL? {
+        guard let raw = defaults.string(forKey: "apiBase"),
+              let url = URL(string: raw),
+              let scheme = url.scheme, ["http", "https"].contains(scheme), url.host != nil
+        else { return nil }
+        return url
+    }
+
+    /// `-pairCode ABCD2345`: pair with that code as soon as the app opens.
+    static var pairCode: String? { defaults.string(forKey: "pairCode") }
+    /// `-resetAccount YES`: forget any saved connection before the app starts (signed out).
+    static var resetAccount: Bool { defaults.bool(forKey: "resetAccount") }
+    /// `-connectScreen pair` or `key`: open the connect sheet on that screen.
+    static var connectScreen: String? { defaults.string(forKey: "connectScreen") }
+    /// `-typedCode ABCD2`: put a half-typed code in the pair screen's field.
+    static var typedCode: String? { defaults.string(forKey: "typedCode") }
+
+    // MARK: Lane parity (squad ios-tessera)
+    /// `-called dcinvestor/ETH`: open that account's "Called it" record on that market.
+    static var called: PlottedRow? {
+        guard let raw = defaults.string(forKey: "called") else { return nil }
+        let parts = raw.split(separator: "/").map(String.init)
+        guard parts.count == 2, !parts[0].isEmpty, !parts[1].isEmpty else { return nil }
+        return PlottedRow(handle: parts[0].lowercased(), symbol: parts[1].uppercased(), name: nil, verified: false, calls: 0)
+    }
+    // MARK: End lane parity
+
+    // BEGIN lane calls (squad ios-chart)
+    /// `-chartCalls dcinvestor`: pin that account's calls on the chart.
+    static var chartCalls: String? { defaults.string(forKey: "chartCalls")?.lowercased() }
+    /// `-chartCall <postId>` (or `hit`, `miss`, `stack`): select that call on the chart.
+    static var chartCall: String? { defaults.string(forKey: "chartCall") }
+    /// `-callsDemo YES`: cover the app with the calls harness (engine canvas + pins + card), on `-chart` (default ETH).
+    static var callsDemo: Bool { defaults.bool(forKey: "callsDemo") }
+    /// `-callsTf 4h`: the harness's timeframe (default 1d).
+    static var callsTimeframe: String? { defaults.string(forKey: "callsTf") }
+    /// `-callsStandIn YES`: draw the harness on a plain stand-in canvas (until the engine draws).
+    static var callsStandIn: Bool { defaults.bool(forKey: "callsStandIn") }
+    /// `-callsVisible 60`: candles across the stand-in canvas (default 180).
+    static var callsVisible: Double? { let v = defaults.double(forKey: "callsVisible"); return v > 0 ? v : nil }
+    // END lane calls
+
+    // MARK: Onboarding (lane onboarding) ---------------------------------
+    /// `-onboarding steps|a|b|c|off`: which first-run flow a first launch shows (default steps).
+    static var onboarding: String? { defaults.string(forKey: "onboarding")?.lowercased() }
+    /// `-resetOnboarding YES`: forget that this iPhone finished onboarding.
+    static var resetOnboarding: Bool { defaults.bool(forKey: "resetOnboarding") }
+    /// `-arrive ETH`: behave as if `pantessa://t/ETH` opened the app.
+    static var arrive: String? { defaults.string(forKey: "arrive") }
+    /// `-pickTiles ETH,SOL,AAPL`: flow A drops these into the tray, one by one, as if tapped.
+    static var pickTiles: [String] {
+        (defaults.string(forKey: "pickTiles") ?? "").split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces).uppercased() }
+    }
+    // Stepped first run (`-onboarding steps`, the default):
+    /// `-onboardingStep 1|2|3|4`: open the stepped flow at that step (for screenshots).
+    static var onboardingStep: OnboardingSteps.Step? {
+        OnboardingSteps.Step(rawValue: defaults.integer(forKey: "onboardingStep"))
+    }
+    /// `-onboardingConnected YES`: the demo account (as `-demoLinks`), so steps 3/4 render as connected.
+    static var onboardingConnected: Bool { defaults.bool(forKey: "onboardingConnected") }
+    /// `-onboardingAccountState waiting|finishing|cancelled|failed`: show step 3's inline state
+    /// without running a sign-in (the view only; `Account` is untouched).
+    static var onboardingAccountState: String? { defaults.string(forKey: "onboardingAccountState")?.lowercased() }
+    /// `-onboardingNext 1.5`: press the step's primary button once after that many seconds (slide frames).
+    static var onboardingNext: Double? {
+        let value = defaults.double(forKey: "onboardingNext")
+        return value > 0 ? value : nil
+    }
+    /// `-slowMotion 0.1`: slow every Core Animation animation (the navigation slide) for frame grabs.
+    static var slowMotion: Float? {
+        let value = defaults.float(forKey: "slowMotion")
+        return value > 0 ? value : nil
+    }
+    // MARK: end onboarding
+
+    // MARK: Lane account-flow (squad app-transact) -------------------------
+    /// `-accountFlow firstRun|links|reconnect|trade|manual`: present THE account flow as a sheet
+    /// for that reason (with a connected account, e.g. `-demoLinks YES`, the sheet is the account screen).
+    static var accountFlowReason: AccountFlow.Reason? {
+        switch defaults.string(forKey: "accountFlow")?.lowercased() {
+        case "firstrun": return .firstRun
+        case "links": return .links
+        case "reconnect": return .reconnect(Account.removedNotice)
+        case "trade": return .trade
+        case "manual": return .manual
+        default: return nil
+        }
+    }
+    /// `-accountFlowState waiting|finishing|closed|failed|connected`: draw that inline state of the
+    /// flow without running a sign-in (the view only; `Account` is untouched). The older
+    /// `-onboardingAccountState` still works.
+    static var accountFlowState: String? {
+        (defaults.string(forKey: "accountFlowState") ?? defaults.string(forKey: "onboardingAccountState"))?.lowercased()
+    }
+    /// `-accountRemoved YES`: start signed out with the "this iPhone was removed" notice.
+    static var accountRemoved: Bool { defaults.bool(forKey: "accountRemoved") }
+    /// `-confirmSignOut YES`: open the sign-out question as soon as a "Sign out" button is on screen.
+    static var confirmSignOut: Bool { defaults.bool(forKey: "confirmSignOut") }
+    /// `-accountFlowNative email|code|working|failed` (needs `-wallet YES`): a stand-in in-app
+    /// sign-in that talks to nothing, to see those states of the flow.
+    static var accountFlowNative: String? { defaults.string(forKey: "accountFlowNative")?.lowercased() }
+    // MARK: End lane account-flow --------------------------------------------
+
+    // MARK: Lane join (squad app-transact) ------------------------------------
+    /// `-openDetails YES`: problem cards open their "Details".
+    static var openDetails: Bool { defaults.bool(forKey: "openDetails") }
+    /// `-walletPreview ready|mfa|signedout` (needs `-wallet YES`): the app's wallet runs on a
+    /// stand-in backend that talks to nothing, to see the wallet screens. Never Coinbase.
+    static var walletPreview: String? { defaults.string(forKey: "walletPreview")?.lowercased() }
+    /// `-walletBalances sample|error`: the wallet card's balances without the network.
+    static var walletBalances: String? { defaults.string(forKey: "walletBalances")?.lowercased() }
+    /// `-walletScreen card|receive|methods`: push that wallet page when the account screen shows.
+    static var walletScreen: String? { defaults.string(forKey: "walletScreen")?.lowercased() }
+    // MARK: End lane join -------------------------------------------------------
+
+    // BEGIN lane studies (squad ios-chart)
+    /// `-studies ma20,ma50,ma200,vwap,vol,rsi`: the studies switched on, over the saved choice
+    /// (not saved). `-studies none` switches them all off.
+    static var studies: Set<StudyKind>? {
+        guard let raw = defaults.string(forKey: "studies") else { return nil }
+        return raw.lowercased() == "none" ? [] : StudyKind.parse(raw)
+    }
+    /// `-studiesDemo YES`: cover the app with the studies harness (engine canvas, layers, panes,
+    /// chips, legend over live candles). `-studiesSymbol AAPL -studiesTF 1d` pick the market.
+    static var studiesDemo: Bool { defaults.bool(forKey: "studiesDemo") }
+    static var studiesSymbol: String { defaults.string(forKey: "studiesSymbol")?.uppercased() ?? "ETH" }
+    static var studiesTimeframe: Timeframe { defaults.string(forKey: "studiesTF").flatMap(Timeframe.init(rawValue:)) ?? .h1 }
+    // END lane studies
+
+    // BEGIN lane history (squad ios-chart, round 2)
+    /// `-chartHistoryPages 3`: right after a chart's first load, load that many older pages
+    /// (each up to 600 candles), so screenshots and UI tests can show a deep chart. Every
+    /// series change prints `[history] …` (length and span) to the console and to
+    /// `tmp/chart-history.log` in the app's data container.
+    static var chartHistoryPages: Int { max(0, min(defaults.integer(forKey: "chartHistoryPages"), 8)) }
+    /// `-historyDemo YES`: cover the app with the history harness: `ChartStore` (warm-up, polls,
+    /// `ensureHistory` on every viewport write), the engine canvas, studies and call pins, and the
+    /// left-edge indicator. `-chart AAPL -historyTf 1d` pick the market (default ETH 1h).
+    static var historyDemo: Bool { defaults.bool(forKey: "historyDemo") }
+    static var historyTimeframe: Timeframe { defaults.string(forKey: "historyTf").flatMap(Timeframe.init(rawValue:)) ?? .h1 }
+    // END lane history
+
+    // MARK: Lane extras (squad ios-tessera)
+    /// `-open pantessa://x/dcinvestor/ETH`: route that URL exactly as if iOS had opened the app with it.
+    static var openURL: URL? { defaults.string(forKey: "open").flatMap(URL.init(string:)) }
+    // MARK: End lane extras -------------------------------------------------
+
+    // MARK: Lane finish (squad ios-chart) ---------------------------------------
+    /// `-levelsKeepAt 1700`: 1.5 s after the chart settles, keep a level at that price (to watch
+    /// the level's hairline draw in on the real screen).
+    static var levelsKeepAt: Double? { let v = defaults.double(forKey: "levelsKeepAt"); return v > 0 ? v : nil }
+
+    // MARK: Lane levels (squad ios-chart) ---------------------------------------
+    /// `-levels 1600,1650,1725`: seed these levels for the charted symbol (replaces its list).
+    static var levels: [Double] {
+        (defaults.string(forKey: "levels") ?? "").split(separator: ",")
+            .compactMap { Double($0.trimmingCharacters(in: .whitespaces)) }.filter { $0 > 0 }
+    }
+    /// `-pricePress 1650`: show the price action card at that price.
+    static var pricePress: Double? { defaults.string(forKey: "pricePress").flatMap(Double.init) }
+    /// `-measure 150,1620,164,1662.1`: show a measure from candle i0 at p0 to i1 at p1.
+    static var measure: (MeasurePoint, MeasurePoint)? {
+        let n = (defaults.string(forKey: "measure") ?? "").split(separator: ",").compactMap { Double($0) }
+        guard n.count == 4 else { return nil }
+        return (MeasurePoint(index: Int(n[0]), price: n[1]), MeasurePoint(index: Int(n[2]), price: n[3]))
+    }
+    /// `-levelsDemo YES [-levelsSymbol AAPL] [-levelsTF 1h]`: the levels harness over real candles.
+    static var levelsDemo: Bool { defaults.bool(forKey: "levelsDemo") }
+    static var levelsSymbol: String { (defaults.string(forKey: "levelsSymbol") ?? "ETH").uppercased() }
+    static var levelsTimeframe: Timeframe { defaults.string(forKey: "levelsTF").flatMap(Timeframe.init(rawValue:)) ?? .h1 }
+    /// `-crossPrice 1655`: after the live price lands, feed this one, as if the market moved.
+    static var crossPrice: Double? { defaults.string(forKey: "crossPrice").flatMap(Double.init) }
+    /// `-levelsMove YES`: with `-pricePress`, open the card in its "Move it" state.
+    static var levelsMove: Bool { defaults.bool(forKey: "levelsMove") }
+    // MARK: End lane levels ------------------------------------------------------
+
+    /// Made-up numbers in the shape of `GET /api/intent-links`, so the connected
+    /// Links screen can be seen without a real account.
+    static var sampleLinks: CreatorLinksResponse? {
+        try? JSONDecoder().decode(CreatorLinksResponse.self, from: Data(sampleJSON.utf8))
+    }
+
+    private static let sampleJSON = #"""
+    {
+      "links": [
+        { "slug": "aapl-12", "ask": "Buy $12 worth of AAPL on Robinhood chain", "createdAt": "2026-11-03T16:20:11.512Z",
+          "funnel": { "open": 412, "connect": 188, "built": 131, "signed": 96, "settled": 93, "valueUsd": 1152 },
+          "signedUsd": 1152, "signsCount": 96, "feeBearingUsd": 1152, "earnedUsd": 2.88 },
+        { "slug": "eth-swap", "ask": "Swap 25 USDC for ETH on Base", "createdAt": "2026-11-10T09:02:00.000Z",
+          "funnel": { "open": 164, "connect": 61, "built": 44, "signed": 29, "settled": 29, "valueUsd": 725 },
+          "signedUsd": 725, "signsCount": 29, "feeBearingUsd": 725, "earnedUsd": 1.81 },
+        { "slug": "stake-eth", "ask": "Stake 0.05 ETH with Lido", "createdAt": "2026-11-17T18:45:00.000Z",
+          "expiresAt": "2026-12-17T00:00:00.000Z", "maxSigns": 100,
+          "funnel": { "open": 37, "connect": 9, "built": 4, "signed": 2, "settled": 2, "valueUsd": 310 },
+          "signedUsd": 310, "signsCount": 2, "feeBearingUsd": 0, "earnedUsd": 0 }
+      ],
+      "earnings": {
+        "totalEarnedUsd": 4.69, "totalSignedUsd": 2187, "totalFeeBearingUsd": 1877,
+        "claimedUsd": 0, "paidOnchainUsd": 3.1, "claimableUsd": 1.59, "minClaimUsd": 10,
+        "referredWallets": 41, "referredEarnedUsd": 0,
+        "weekly": [
+          { "weekStart": "2026-11-16", "earnedUsd": 1.9, "signedUsd": 905, "signs": 51 },
+          { "weekStart": "2026-11-09", "earnedUsd": 1.6, "signedUsd": 742, "signs": 44 },
+          { "weekStart": "2026-11-02", "earnedUsd": 1.19, "signedUsd": 540, "signs": 32 }
+        ]
+      }
+    }
+    """#
+}
+#endif

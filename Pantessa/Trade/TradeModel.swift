@@ -1,0 +1,260 @@
+#if DEBUG
+// Lane trade: the sheet is compiled into Debug builds only. Release has `Features.wallet`
+// as the constant false (decision 2), and carries no trade sheet at all.
+import Foundation
+import Observation
+import UIKit
+
+// Lane trade (squad app-transact, 2026-11-30): the trade sheet's state.
+// Spot swaps on Base through Uniswap only (decision 4): ETH and USDC.
+
+enum TradeSupport {
+    /// Markets whose chart offers the in-app sheet (when `Features.wallet` is on).
+    static let symbols: Set<String> = ["ETH"]
+
+    static func supports(_ symbol: String) -> Bool { symbols.contains(symbol.uppercased()) }
+}
+
+@MainActor @Observable
+final class TradeModel {
+    enum Side: String, CaseIterable { case buy = "Buy", sell = "Sell" }
+
+    enum Stage: Equatable {
+        case entry
+        case quoting
+        case review
+        case blocked(SwapBlocked)
+        case signing
+        case problem(String)
+    }
+
+    let symbol: String
+    var side: Side = .buy
+    /// Dollars, as typed (USDC terms).
+    var usdText = ""
+    private(set) var stage: Stage = .entry
+    /// The wallet's balance of the token being spent, as human text.
+    private(set) var balance: String?
+    private(set) var build: SwapBuild?
+    private(set) var readings: [StepReading] = []
+    private(set) var intent: TradeIntent?
+    private(set) var executor: SwapExecutor?
+    /// The market's last price in dollars, for turning dollars into ETH on a sell, and
+    /// (fix-ios #4) the app's own reference the guard checks the build's price against.
+    var price: Double? { didSet { priceAt = price == nil ? nil : now() } }
+    private(set) var priceAt: Date?
+
+    let isDemo: Bool
+    private let api: SwapAPI
+    private let receipts: ReceiptSource
+    private let authenticator: DeviceAuthenticator
+    private let now: @Sendable () -> Date
+    private let signerSource: @MainActor () -> WalletSigner?
+    private let balanceReader: (@Sendable (String, PinnedBase.Token) async -> Decimal?)?
+    /// fix2 (verify 4c): the sheet's own read of the reference price, the same
+    /// `/api/quotes` route the chart polls. nil in the demo.
+    var priceSource: (@Sendable (String) async -> Double?)? = { symbol in
+        try? await APIClient.shared.quote(for: symbol)?.last
+    }
+
+    init(symbol: String, price: Double?, isDemo: Bool = false, api: SwapAPI = APIClient.shared,
+         receipts: ReceiptSource = TwoSourceReceipts(), authenticator: DeviceAuthenticator = LocalDeviceAuthenticator(),
+         now: @escaping @Sendable () -> Date = { Date() },
+         signer: @escaping @MainActor () -> WalletSigner? = { AppWallet.shared.signer },
+         balanceReader: (@Sendable (String, PinnedBase.Token) async -> Decimal?)? = TradeModel.liveBalance) {
+        self.symbol = symbol.uppercased()
+        self.price = price
+        self.priceAt = price == nil ? nil : now()
+        self.isDemo = isDemo
+        self.api = api
+        self.receipts = receipts
+        self.authenticator = authenticator
+        self.now = now
+        self.signerSource = signer
+        self.balanceReader = balanceReader
+        if isDemo { priceSource = nil }
+    }
+
+    var signer: WalletSigner? { signerSource() }
+    /// fix-ios #8: the address this iPhone's device token belongs to.
+    var accountAddress: () -> String? = { UserDefaults.standard.string(forKey: "account.address") }
+    /// fix-ios #8: set when the signing wallet is not the connected account's. No trade then.
+    var walletMismatch: String? { WalletMatch.mismatch(account: accountAddress(), wallet: signer?.address) }
+    var walletReady: Bool { signer?.address != nil && walletMismatch == nil }
+
+    var spend: PinnedBase.Token { PinnedBase.token(side == .buy ? "USDC" : symbol)! }
+    var receive: PinnedBase.Token { PinnedBase.token(side == .buy ? symbol : "USDC")! }
+
+    var usd: Decimal? {
+        let t = usdText.trimmingCharacters(in: .whitespaces)
+        guard !t.isEmpty, let d = Decimal(string: t, locale: Locale(identifier: "en_US_POSIX")), d > 0 else { return nil }
+        return d
+    }
+
+    /// What is sent to the build: USDC as typed (2 places), or ETH worth that many dollars (6 places, rounded down).
+    var amountHuman: String? {
+        guard let usd else { return nil }
+        if !spend.isNative { return Atoms.human(usd * 1_000_000, decimals: 6, places: 2) }
+        guard let price, price > 0 else { return nil }
+        let eth = usd / Decimal(price)
+        let out = Atoms.human(eth * pow(Decimal(10), 18), decimals: 18, places: 6)
+        return out == "0" ? nil : out
+    }
+
+    var balanceDecimal: Decimal?
+
+    /// One plain line, or nil when the amount is fine.
+    var validation: String? {
+        guard !usdText.isEmpty else { return nil }
+        guard let usd else { return "Enter an amount in dollars." }
+        if usd < 1 { return "The smallest trade is $1." }
+        guard let human = amountHuman, let atoms = Atoms.fromHuman(human, decimals: spend.decimals) else {
+            return "There is no price for \(symbol) right now."
+        }
+        if let bal = balanceDecimal, atoms > bal { return "That is more than the \(spend.symbol) in your wallet." }
+        return nil
+    }
+
+    var canReview: Bool { usd != nil && validation == nil && amountHuman != nil }
+
+    /// "Max" exists for tokens only. For ETH some must stay behind to pay the network fee.
+    var canMax: Bool { !spend.isNative && balanceDecimal != nil }
+
+    func useMax() {
+        guard canMax, let bal = balanceDecimal else { return }
+        usdText = Atoms.human(bal, decimals: spend.decimals, places: 2)
+    }
+
+    func loadBalance() async {
+        guard let address = signer?.address, let reader = balanceReader else { return }
+        let token = spend
+        let atoms = await reader(address, token)
+        balanceDecimal = atoms
+        balance = atoms.map { Atoms.human($0, decimals: token.decimals, places: token.isNative ? 6 : 2) + " " + token.symbol }
+    }
+
+    nonisolated static let liveBalance: @Sendable (String, PinnedBase.Token) async -> Decimal? = { address, token in
+        let rpc = EvmRPC()
+        let hex = token.isNative ? try? await rpc.ethBalance(address) : try? await rpc.erc20Balance(token: token.address, owner: address)
+        return hex.flatMap { EvmRPC.decimal($0) }.flatMap { Atoms.parse($0) }
+    }
+
+    // MARK: Reference price (fix2, verify 4c)
+
+    /// The chart's cadence (`ChartStore.run`): one quote read every 20 s.
+    static let pricePoll: Duration = .seconds(20)
+
+    /// One read of the reference price. A success replaces `price` and stamps `priceAt`
+    /// with the time of this read; a failure leaves the old stamp to age.
+    @discardableResult
+    func refreshPrice() async -> Bool {
+        guard let priceSource, let fresh = await priceSource(symbol), fresh > 0, fresh.isFinite else { return false }
+        price = fresh
+        return true
+    }
+
+    /// While the sheet is on screen (call from its `.task`; cancelled when it goes away),
+    /// re-read the reference price on the chart's cadence whenever the app is active.
+    func keepPriceFresh(sleep: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
+                        isActive: @MainActor () -> Bool = { UIApplication.shared.applicationState == .active }) async {
+        while !Task.isCancelled {
+            if isActive() { await refreshPrice() }
+            do { try await sleep(Self.pricePoll) } catch { return }
+        }
+    }
+
+    /// True when the last review stopped for want of a fresh reference price.
+    var needsFreshPrice: Bool {
+        if case .problem(let sentence) = stage { return sentence.hasPrefix(GuardRefusal.noFreshPrice.sentence) }
+        return false
+    }
+
+    /// "Get a fresh price": re-read the price, then quote again with the amount as typed.
+    func getFreshPriceAndReview() async {
+        await refreshPrice()
+        await review()
+    }
+
+    // MARK: Quote
+
+    func review() async {
+        guard let address = signer?.address, let human = amountHuman else { return }
+        if let walletMismatch { stage = .problem(walletMismatch); return }
+        stage = .quoting
+        var intent = TradeIntent(sell: spend.symbol, buy: receive.symbol, amountHuman: human, from: address)
+        intent.referencePrice = price.flatMap { $0 > 0 ? Decimal(string: String($0)) : nil }
+        intent.referenceAt = priceAt
+        do {
+            switch try await api.build(sell: intent.sell, buy: intent.buy, amountHuman: human, from: address) {
+            case .blocked(let blocked):
+                stage = .blocked(blocked)
+            case .built(let build):
+                let verifier = TradeGuard(intent: intent, wallet: address, now: now)
+                let readings = try build.steps.map { try verifier.verify(step: $0, in: build) }
+                var bound = intent
+                bound.shownMinimum = readings.last { $0.kind == .swap }?.minimumAtoms
+                self.intent = bound
+                self.build = build
+                self.readings = readings
+                stage = .review
+            }
+        } catch let refusal as GuardRefusal {
+            stage = .problem(refusal.sentence + " Nothing was sent.")
+        } catch let api as APIError {
+            stage = .problem(api == .rateLimited
+                ? "Too many price requests. Wait a minute, then try again."
+                : "Pantessa could not get a price right now. Nothing was sent.")
+        } catch {
+            stage = .problem("Pantessa could not get a price right now. Nothing was sent.")
+        }
+    }
+
+    /// Seconds until the swap's quote stops being signable, or nil.
+    func secondsLeft(at date: Date) -> Int? {
+        guard let until = readings.last(where: { $0.kind == .swap })?.validUntil else { return nil }
+        return Int(TimeInterval(until) - TradeGuard.safetyMargin - date.timeIntervalSince1970)
+    }
+
+    var clock: Date { now() }
+
+    // MARK: Sign
+
+    func startSigning() {
+        guard let build, var intent, let signer, walletMismatch == nil else { return }
+        // fix2 (verify 4c): the guard checks against the newest reference read, not the
+        // one stamped when the review was shown.
+        if let price, price > 0, let at = priceAt {
+            intent.referencePrice = Decimal(string: String(price))
+            intent.referenceAt = at
+        }
+        executor = SwapExecutor(build: build, intent: intent, signer: signer, api: api, receipts: receipts,
+                                authenticator: authenticator, now: now)
+        stage = .signing
+    }
+
+    func backToEntry() {
+        executor?.cancel()
+        executor = nil
+        build = nil
+        readings = []
+        stage = .entry
+    }
+
+    #if DEBUG
+    /// Debug demo only: put the sheet straight into a state.
+    func demoSet(stage: Stage, build: SwapBuild? = nil, intent: TradeIntent? = nil, readings: [StepReading] = [], usd: String = "") {
+        self.usdText = usd
+        self.build = build
+        self.intent = intent
+        self.readings = readings
+        self.stage = stage
+    }
+
+    func demoSetBalance(_ atoms: Decimal) {
+        balanceDecimal = atoms
+        balance = Atoms.human(atoms, decimals: spend.decimals, places: spend.isNative ? 6 : 2) + " " + spend.symbol
+    }
+    #endif
+}
+
+#endif
