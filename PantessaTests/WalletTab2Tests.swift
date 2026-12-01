@@ -201,6 +201,23 @@ private final class Reader: WalletViewReading, @unchecked Sendable {
         #expect(store.activity.count == 1)
     }
 
+    /// The send sheet's own demo, run to "Sent": the store takes the send from its executor.
+    @Test func theSendSheetsConfirmedSendIsNoted() async {
+        let store = WalletStore(reader: Reader())
+        await store.load(me)
+        let model = await SendDemo.model("done")
+        #expect(model.executor?.phase == .done(hashA))
+        store.noteSent(by: model, shown: me)
+        #expect(store.sent.map(WalletActivityText.title) == ["Sent 5 USDC"])
+        // A send that did not confirm is not noted.
+        let failed = await SendDemo.model("rejected")
+        let other = WalletStore(reader: Reader())
+        await other.load(me)
+        other.noteSent(by: failed, shown: me)
+        other.noteSent(by: await SendDemo.model("review"), shown: me)
+        #expect(other.sent.isEmpty)
+    }
+
     @Test func aSendFromAnotherWalletIsNotShownHere() async {
         let store = WalletStore(reader: Reader())
         store.noteSent(from: me, hash: hashA, symbol: "USDC", amount: "5", to: friend)

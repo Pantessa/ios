@@ -153,7 +153,9 @@ final class WalletTabUITests: XCTestCase {
         app.buttons["holding-swap"].tap()
         XCTAssertTrue(app.staticTexts["trade.demoBand"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.navigationBars["Sell ETH"].exists)
-        XCTAssertTrue(app.buttons["trade.continue"].exists)
+        // The amount form: its Review button, and nothing of the review or the signing step.
+        XCTAssertTrue(app.buttons["Review"].exists)
+        XCTAssertFalse(app.buttons["trade.continue"].exists)
         XCTAssertFalse(app.buttons["trade.confirm"].exists)
     }
 
@@ -204,9 +206,12 @@ final class WalletTabUITests: XCTestCase {
         app.buttons["send.confirm"].tap()
         XCTAssertTrue(app.buttons["send.close"].waitForExistence(timeout: 10))
         app.buttons["send.close"].tap()
-        XCTAssertTrue(app.staticTexts["wallet-tab-sent"].waitForExistence(timeout: 5))
-        XCTAssertEqual(app.staticTexts["wallet-tab-sent"].label, "Sent 5 USDC")
-        app.buttons["wallet-tab-activity"].tap()
+        // The Activity row carries it (one button: its label is both texts).
+        let activity = app.buttons["wallet-tab-activity"]
+        XCTAssertTrue(activity.waitForExistence(timeout: 5))
+        expectation(for: NSPredicate(format: "label CONTAINS 'Sent 5 USDC'"), evaluatedWith: activity)
+        waitForExpectations(timeout: 5)
+        activity.tap()
         XCTAssertTrue(app.staticTexts["Sent 5 USDC"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Received 12.5 USDC"].exists)
     }
@@ -215,7 +220,7 @@ final class WalletTabUITests: XCTestCase {
     func testTheTabAtRestHasNoSentLine() {
         app.launchForTest(wallet + ["-tab", "wallet"])
         XCTAssertTrue(app.buttons["wallet-tab-activity"].waitForExistence(timeout: 15))
-        XCTAssertFalse(app.staticTexts["wallet-tab-sent"].exists)
+        XCTAssertEqual(app.buttons["wallet-tab-activity"].label, "Activity")
     }
 
     /// Another screen asks the router for a place on the tab (`-walletPlace` asks it the same way).

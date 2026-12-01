@@ -270,8 +270,15 @@ struct WalletTabView: View {
             }
         }
         .sheet(item: $send) { presentation in
-            SendSheet(model: presentation.model) { sent(presentation.model) }
+            SendSheet(model: presentation.model)
                 .tint(Palette.violet)
+        }
+        // A send confirmed. Watched here, on the model the tab made, rather than through the
+        // sheet's `onSent`: in the simulator (the demo send, 2026-12-01) that callback never
+        // reached the tab, so the balances were not read again either. Cause not found; the
+        // sheet is lane `fix`'s. Watching the model does not depend on it.
+        .onChange(of: send?.model.executor?.phase) { _, phase in
+            if case .done = phase, let model = send?.model { sent(model) }
         }
         .sheet(item: $trade, onDismiss: {
             // A swap may have moved both balances.
@@ -313,6 +320,9 @@ struct WalletTabView: View {
         .onChange(of: router.wallet, initial: true) { _, place in
             if let place { go(place) }
         }
+        .onChange(of: address) {
+            if let place = router.wallet { go(place) }
+        }
         .onChange(of: store.updated) { arrive() }
         // The wallet no longer has the holding on screen (all of it was sent): back to the list.
         .onChange(of: store.main + store.small) { _, rows in
@@ -325,8 +335,12 @@ struct WalletTabView: View {
     /// Shows a place and clears the request. Nothing here signs or sends: `.send` opens the
     /// same form the Send button opens, behind the same log-in.
     private func go(_ place: WalletPlace) {
+        guard address != nil else {
+            // Signed out: the door is all there is. Still opening: the request waits for the address.
+            if standing != .opening { router.wallet = nil }
+            return
+        }
         router.wallet = nil
-        guard address != nil else { return }
         switch place {
         case .receive:
             leave()
@@ -643,13 +657,19 @@ struct WalletTabView: View {
     /// The send sheet reported a confirmed send: show it now, then read the balances again.
     private func sent(_ model: SendModel) {
         guard let address else { return }
-        if let executor = model.executor, case .done(let hash) = executor.phase {
-            // Only a send from the wallet this tab shows (the demo's signer is made up).
-            let from = model.isDemo ? address : (model.signer?.address ?? "")
-            store.noteSent(from: from, hash: hash, symbol: executor.reading.token.symbol,
-                           amount: executor.reading.amountHuman, to: executor.reading.recipient)
-        }
+        store.noteSent(by: model, shown: address)
         Task { await store.loadAfterSend(address) }
+    }
+}
+
+extension WalletStore {
+    /// Notes the send a send sheet just confirmed. Only a send from the wallet this store
+    /// shows is kept (the demo's signer is made up, so the demo counts as `shown`).
+    func noteSent(by model: SendModel, shown address: String) {
+        guard let executor = model.executor, case .done(let hash) = executor.phase else { return }
+        let from = model.isDemo ? address : (model.signer?.address ?? "")
+        noteSent(from: from, hash: hash, symbol: executor.reading.token.symbol,
+                 amount: executor.reading.amountHuman, to: executor.reading.recipient)
     }
 }
 
