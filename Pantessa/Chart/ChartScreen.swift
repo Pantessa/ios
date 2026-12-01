@@ -200,7 +200,7 @@ struct ChartScreen: View {
                 // market on screen. Switch on only; it types words, it never runs them.
                 #if DEBUG
                 if askInBar {
-                    AskButton(context: .market(symbol: market.symbol, price: quote?.last))
+                    AskButton(context: .market(symbol: market.symbol, price: quote?.last), compact: true)
                 }
                 #endif
             }
