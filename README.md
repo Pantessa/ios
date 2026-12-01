@@ -87,10 +87,10 @@ xcodebuild -project Pantessa.xcodeproj -scheme Pantessa \
   -destination 'platform=iOS Simulator,name=iPhone 18 Pro' test
 ```
 
-That runs the unit tests (684 on 2026-12-01: decoding against saved real
+That runs the unit tests (734 on 2026-12-01: decoding against saved real
 responses, number formatting, the market list, connecting (PKCE, pair codes, `pantessa://`
 links, sign out, 401), the wallet against a `MockSigner`, every check the trade and send
-guards make, the Ask reader, the ask link, the chart's maths) and the UI tests (106 in 16
+guards make, the Ask reader, the ask link, the chart's maths) and the UI tests (109 in 16
 classes on 2026-12-01): the live-site tests, the account flow's doors and sign-out
 (`OneFlowUITests`), the trade and send demos, the Wallet tab, Ask, the chart, the Home Screen
 action and the Shortcuts app (`ReachUITests`), the paths that cross screens
@@ -102,6 +102,10 @@ Several simulators are often booted on this Mac. Name yours by its UDID
 `booted`: a build installed on the wrong simulator spoils whatever is running there.
 The chart tests and most Markets tests read the live site. `ReachUITests` drives Springboard
 and the Shortcuts app, which are slow on a simulator that was just made.
+Two tests launch with `-wallet YES` and no stand-in, which starts the real Coinbase kit in the
+simulator (nobody is signed in): one in `OneFlowUITests` and
+`WalletSpikeUITests.testBadEmailIsRefusedWithReadableError`. Add
+`-skip-testing:PantessaUITests/WalletSpikeUITests` unless you mean to start it.
 
 `ReleaseShapeUITests` checks a Release build (read-only promise, hand-off, no trade button).
 It is skipped unless `TEST_RUNNER_RELEASE_CHECK=1`; the unit tests do not build in Release,
