@@ -30,6 +30,13 @@ protocol ChartPane {
 /// plot (a kept level's price tag). Drawn unclipped after the axis labels, under the last-price tag.
 protocol ChartAxisDrawing {
     func drawOnAxis(_ ctx: inout GraphicsContext, viewport: ChartViewport, axisWidth: CGFloat, fontSize: CGFloat, env: ChartEnv)
+    /// Lane chart (squad ios-act, additive): the centre of each tag this layer draws on the
+    /// axis, so the axis's own price labels step aside instead of showing half behind one.
+    func axisTagCenters(viewport: ChartViewport, fontSize: CGFloat) -> [CGFloat]
+}
+
+extension ChartAxisDrawing {
+    func axisTagCenters(viewport: ChartViewport, fontSize: CGFloat) -> [CGFloat] { [] }
 }
 
 struct ChartEnv {

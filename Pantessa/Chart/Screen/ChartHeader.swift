@@ -63,7 +63,7 @@ struct ChartHeader: View {
     }
 
     private func dollars(_ quote: Quote) -> some View {
-        Text(Format.signedPrice(quote.chg))
+        Text(Format.signedPrice(quote.chg, beside: quote.last))
             .font(.mono(.subheadline))
             .monospacedDigit()
             .foregroundStyle(Palette.change(quote.chg))
