@@ -285,5 +285,12 @@ enum DebugLaunch {
       }
     }
     """#
+
+    // BEGIN lane reach (squad ios-act)
+    /// `-reachProbe YES`: put one invisible accessibility element on the root, `reach-probe`,
+    /// whose label is the last Ask request the router was given (`ask=<text>`, or `ask=nil`).
+    /// For UI tests of the ask link, the Home Screen action and the intents.
+    static var reachProbe: Bool { defaults.bool(forKey: "reachProbe") }
+    // END lane reach
 }
 #endif
