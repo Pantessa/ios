@@ -74,6 +74,16 @@ final class ChartActUITests: XCTestCase {
         shot("chart-act-wallet")
     }
 
+    /// Ask opens from the chart's own bar: the prompt, with its field. Nothing is typed or run here.
+    func testAskOpensFromTheChartsBar() {
+        openChart(walletOn)
+        let ask = app.buttons["ask-button"]
+        XCTAssertTrue(ask.waitForExistence(timeout: 5))
+        ask.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["ask.field"].waitForExistence(timeout: 5), "the prompt opens over the chart")
+        shot("chart-act-ask")
+    }
+
     /// A market the wallet does not hold has no row (and no empty one).
     func testAMarketNotHeldHasNoRow() {
         app.launchForTest(["-chart", "SOL", "-chartScroll", "bottom"] + walletOn)
