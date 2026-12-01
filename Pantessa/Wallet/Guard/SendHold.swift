@@ -240,3 +240,16 @@ enum SendHold {
         if (pin.nonce ?? Int.min) <= nonce { store.released = nil }
     }
 }
+
+/// security.md N2 (2026-12-01): one process-wide answer to "is a send or a swap in flight
+/// right now?", for anything that could take the screen away from under its sheet (the
+/// router, a link, an intent). Both executors count themselves in from the instant Confirm
+/// is pressed until their run ends. It decides nothing by itself: the hold marker is what
+/// protects the money; this only lets a caller wait.
+@MainActor
+enum WalletTraffic {
+    private(set) static var inFlight = 0
+    static var isBusy: Bool { inFlight > 0 }
+    static func begin() { inFlight += 1 }
+    static func end() { inFlight = max(0, inFlight - 1) }
+}

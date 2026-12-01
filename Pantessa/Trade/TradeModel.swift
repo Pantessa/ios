@@ -54,6 +54,8 @@ final class TradeModel {
     private let now: @Sendable () -> Date
     private let signerSource: @MainActor () -> WalletSigner?
     private let balanceReader: (@Sendable (String, PinnedBase.Token) async -> Decimal?)?
+    /// The decimal mark this iPhone's keyboard types ("," in much of Europe).
+    private let decimalMark: String
     /// fix2 (verify 4c): the sheet's own read of the reference price, the same
     /// `/api/quotes` route the chart polls. nil in the demo.
     var priceSource: (@Sendable (String) async -> Double?)? = { symbol in
@@ -65,7 +67,9 @@ final class TradeModel {
          nonces: NonceSource = TwoNodeNonces(), hold: SendHoldStore = DefaultsSendHoldStore(),
          now: @escaping @Sendable () -> Date = { Date() },
          signer: @escaping @MainActor () -> WalletSigner? = { AppWallet.shared.signer },
-         balanceReader: (@Sendable (String, PinnedBase.Token) async -> Decimal?)? = TradeModel.liveBalance) {
+         balanceReader: (@Sendable (String, PinnedBase.Token) async -> Decimal?)? = TradeModel.liveBalance,
+         decimalMark: String = Locale.current.decimalSeparator ?? ".") {
+        self.decimalMark = decimalMark
         self.symbol = symbol.uppercased()
         self.price = price
         self.priceAt = price == nil ? nil : now()
@@ -91,9 +95,19 @@ final class TradeModel {
     var spend: PinnedBase.Token { PinnedBase.token(side == .buy ? "USDC" : symbol)! }
     var receive: PinnedBase.Token { PinnedBase.token(side == .buy ? symbol : "USDC")! }
 
+    /// The dollars typed, read strictly (security.md L9): ASCII digits and at most one
+    /// point, nothing else. `Decimal(string:)` alone read "1e3" as 1000, "5abc" as 5 and
+    /// "2,50" as 2. Only where this iPhone's own decimal mark is a comma is one comma read
+    /// as the point (the send form's rule); anywhere else "1,234" is refused, not guessed.
     var usd: Decimal? {
-        let t = usdText.trimmingCharacters(in: .whitespaces)
-        guard !t.isEmpty, let d = Decimal(string: t, locale: Locale(identifier: "en_US_POSIX")), d > 0 else { return nil }
+        var t = usdText.trimmingCharacters(in: .whitespaces)
+        if decimalMark == ",", t.filter({ $0 == "," }).count == 1, !t.contains(".") {
+            t = t.replacingOccurrences(of: ",", with: ".")
+        }
+        let scalars = t.unicodeScalars
+        guard scalars.allSatisfy({ StrictASCII.isDigit($0) || $0 == "." }),
+              scalars.filter({ $0 == "." }).count <= 1, scalars.contains(where: StrictASCII.isDigit),
+              let d = Decimal(string: t, locale: Locale(identifier: "en_US_POSIX")), d > 0 else { return nil }
         return d
     }
 

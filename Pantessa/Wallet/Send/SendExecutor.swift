@@ -73,7 +73,13 @@ final class SendExecutor {
     private let nonces: NonceSource
     private let hold: SendHoldStore
     private let now: () -> Date
-    private var inFlight = false
+    /// Counted in `WalletTraffic` for as long as it is true (security.md N2).
+    private var inFlight = false {
+        didSet {
+            guard inFlight != oldValue else { return }
+            if inFlight { WalletTraffic.begin() } else { WalletTraffic.end() }
+        }
+    }
     /// Set the moment the transaction is handed to the signer. From then on this
     /// executor never sends again, whatever happens next.
     private(set) var handedToSigner = false

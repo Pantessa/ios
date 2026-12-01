@@ -526,3 +526,83 @@ private struct Bench {
         #expect(lost.sentHash == nil)
     }
 }
+
+// MARK: - L9: the trade sheet reads its amount strictly
+
+@MainActor @Suite struct TradeAmountTests {
+    private func model(_ text: String, mark: String = ".") -> TradeModel {
+        let model = TradeModel(symbol: "ETH", price: 1643.9, api: StubSwapAPI(), receipts: FakeReceipts(succeeded: [true]),
+                               authenticator: FakeAuthenticator(), nonces: FakeNonces(), hold: MemorySendHoldStore(),
+                               now: { TradeFixtures.now }, signer: { MockSigner(address: me) }, balanceReader: nil, decimalMark: mark)
+        model.priceSource = nil
+        model.usdText = text
+        return model
+    }
+
+    @Test func plainNumbersAreRead() {
+        #expect(model("5").usd == 5)
+        #expect(model("0.5").usd == Decimal(string: "0.5"))
+        #expect(model(".5").usd == Decimal(string: "0.5"))
+        #expect(model("5.").usd == 5)
+        #expect(model(" 12.50 ").usd == Decimal(string: "12.5"))
+    }
+
+    /// Each of these was read as a number before: 1000, 5, 5, 2.
+    @Test func looseNumbersAreRefused() {
+        for text in ["1e3", "5abc", "+5", "-5", "2,50", "1,234", "5 0", "５", "٥", "0x5", "5..0", "."] {
+            let m = model(text)
+            #expect(m.usd == nil, "\(text)")
+            #expect(!m.canReview, "\(text)")
+            #expect(m.validation == "Enter an amount in dollars.", "\(text)")
+        }
+    }
+
+    /// Where this iPhone's own decimal mark is a comma, one comma is the point.
+    @Test func aCommaIsThePointOnlyWhereTheKeyboardTypesOne() {
+        #expect(model("2,50", mark: ",").usd == Decimal(string: "2.5"))
+        #expect(model("2,50", mark: ",").amountHuman == "2.5")
+        #expect(model("1,234,5", mark: ",").usd == nil)
+        #expect(model("1.234,5", mark: ",").usd == nil)
+        #expect(model("2.50", mark: ",").usd == Decimal(string: "2.5"))
+    }
+}
+
+// MARK: - N2: one answer to "is a send or a swap in flight?"
+
+@MainActor @Suite struct WalletTrafficTests {
+    private let bench = Bench()
+
+    @Test func inFlightIsSaidForTheWholeApp() async throws {
+        let signer = GatedSigner()
+        let x = try bench.swap(signer: signer)
+        let before = WalletTraffic.inFlight
+        #expect(x.claim())
+        #expect(WalletTraffic.isBusy)
+        #expect(WalletTraffic.inFlight >= 1)
+        let run = Task { await x.run() }
+        while signer.asked.isEmpty { await Task.yield() }
+        #expect(WalletTraffic.isBusy)
+        await signer.gate.release()
+        await run.value
+        _ = before
+
+        let sendSigner = GatedSigner()
+        let send = try bench.send(signer: sendSigner)
+        #expect(send.claim())
+        #expect(WalletTraffic.isBusy)
+        let sending = Task { await send.run() }
+        while sendSigner.asked.isEmpty { await Task.yield() }
+        #expect(WalletTraffic.isBusy)
+        await sendSigner.gate.release()
+        await sending.value
+    }
+
+    /// Begin and end balance: an executor that finishes gives back exactly what it took.
+    @Test func theCountIsGivenBack() {
+        let start = WalletTraffic.inFlight
+        WalletTraffic.begin()
+        #expect(WalletTraffic.inFlight == start + 1)
+        WalletTraffic.end()
+        #expect(WalletTraffic.inFlight == start)
+    }
+}

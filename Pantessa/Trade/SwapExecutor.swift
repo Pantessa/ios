@@ -126,7 +126,13 @@ final class SwapExecutor {
     private let now: @Sendable () -> Date
     private let sleep: @Sendable (Duration) async throws -> Void
     private var cancelled = false
-    private var inFlight = false
+    /// Counted in `WalletTraffic` for as long as it is true (security.md N2).
+    private var inFlight = false {
+        didSet {
+            guard inFlight != oldValue else { return }
+            if inFlight { WalletTraffic.begin() } else { WalletTraffic.end() }
+        }
+    }
     /// fix-ios #1: set the moment a swap is handed to the signer. From then on this
     /// executor can never ask for another confirmation or send anything again,
     /// whatever the build or a re-quote says. A swap is the end of a trade.
