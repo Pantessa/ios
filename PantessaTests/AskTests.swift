@@ -79,7 +79,7 @@ private func buy(_ dollars: String) -> AskCommand { .trade(AskTrade(spend: "USDC
             "swap $5. of ETH to USDC", "swap ５ USDC to ETH",
             // names, questions, everything else
             "send 5 USDC to vitalik.eth", "send 5 USDC to my friend", "send 5 USDC to \(friend) \(friend)",
-            "What is the price of ETH?", "stake $3 of ETH on Lido", "supply 10 USDC to Aave", "hello", "swap", "buy", "$5",
+            "What is ETH?", "stake $3 of ETH on Lido", "supply 10 USDC to Aave", "hello", "swap", "buy", "$5",
         ] {
             #expect(AskReader.read(text) == .handOff, "\(text)")
         }

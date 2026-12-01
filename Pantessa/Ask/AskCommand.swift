@@ -10,6 +10,11 @@ import Foundation
 // hits", "every week", a third token) and the sentence is not the app's to run: it is
 // handed to pantessa.com with the words typed in, where the full chat reads it.
 // A sentence is never "nearly" understood and run anyway.
+//
+// Squad ios-act (2026-12-01): the reader also knows sentences that only GO somewhere:
+// a market's chart ("chart BTC", "ETH", "price of SOL", "show me AAPL"), Receive, the
+// wallet, its activity. Same strictness: every word understood, and a market the app's
+// own list does not have is handed off. Going somewhere trades nothing and signs nothing.
 
 /// How much, as typed. The digits are kept as text: nothing is rounded here.
 enum AskAmount: Equatable, Sendable {
@@ -39,9 +44,67 @@ struct AskSend: Equatable, Sendable {
     let to: String
 }
 
+/// A screen the app opens by itself. Nothing here trades or signs.
+enum AskPlace: Equatable, Sendable {
+    /// A market's chart, by the symbol the app's own list has.
+    case chart(String)
+    /// Receive: the wallet's address and its code.
+    case receive
+    /// The Wallet tab: what the wallet holds.
+    case wallet
+    /// The wallet's activity list.
+    case activity
+}
+
+/// The markets a sentence may name: the app's own list (`MarketCatalog`), nothing else.
+struct AskMarkets: Sendable {
+    /// Tickers, in capitals.
+    let symbols: Set<String>
+    /// A market's whole name in small letters ("bitcoin") → its ticker. A name two
+    /// markets share is nobody's.
+    let names: [String: String]
+
+    static let bundled = AskMarkets(MarketCatalog.bundled.all)
+
+    init(_ markets: [Market]) {
+        symbols = Set(markets.map { $0.symbol.uppercased() })
+        var names: [String: String] = [:]
+        var shared = Set<String>()
+        for market in markets {
+            let key = Self.nameKey(market.name)
+            guard !key.isEmpty else { continue }
+            if let taken = names[key], taken != market.symbol.uppercased() { shared.insert(key) }
+            names[key] = market.symbol.uppercased()
+        }
+        for key in shared { names[key] = nil }
+        self.names = names
+    }
+
+    /// The ticker these words name: one word that is a ticker ("eth", "$ETH"), or the
+    /// words that are exactly one market's name ("meta platforms"). Nil for anything else.
+    func symbol(_ words: [String]) -> String? {
+        guard !words.isEmpty else { return nil }
+        if words.count == 1 {
+            var word = words[0]
+            if word.hasPrefix("$") { word = String(word.dropFirst()) }
+            let ticker = word.uppercased()
+            if symbols.contains(ticker) { return ticker }
+        }
+        return names[Self.nameKey(words.joined(separator: " "))]
+    }
+
+    private static func nameKey(_ name: String) -> String {
+        var key = name.lowercased().trimmingCharacters(in: .whitespaces)
+        while key.hasSuffix(".") { key.removeLast() }
+        return key
+    }
+}
+
 enum AskCommand: Equatable, Sendable {
     case trade(AskTrade)
     case send(AskSend)
+    /// Only goes somewhere in the app: a chart, Receive, the wallet, its activity.
+    case go(AskPlace)
     /// Understood, but something in it has to change. One plain sentence.
     case problem(String)
     /// Not the app's to run: pantessa.com reads it.
@@ -71,13 +134,20 @@ enum AskReader {
         ["on", "uniswap"], ["via", "uniswap"], ["using", "uniswap"], ["through", "uniswap"], ["with", "uniswap"],
     ]
 
-    static func read(_ text: String) -> AskCommand {
+    static func read(_ text: String, markets: AskMarkets = .bundled) -> AskCommand {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return .empty }
         guard trimmed.count <= maxLength else { return .handOff }
         var words = tokens(trimmed)
+        // A sentence that only goes somewhere. Read as typed first, so a ticker that is
+        // also a polite word ("NOW") is a ticker when it stands alone.
+        if let place = place(words.map(\.lower), markets) { return .go(place) }
+        let typed = words.count
         while let first = words.first, opening.contains(first.lower) { words.removeFirst() }
         while let last = words.last, closing.contains(last.lower) { words.removeLast() }
+        // After the polite words are dropped a market must be asked for ("show me",
+        // "chart", "price"): "I like AAPL" is not a request for its chart.
+        if words.count < typed, let place = place(words.map(\.lower), markets, bareMarket: false) { return .go(place) }
         guard let verb = words.first?.lower else { return .handOff }
         words.removeFirst()
         if swapVerbs.contains(verb) { return swap(dropTails(words)) }
@@ -163,6 +233,76 @@ enum AskReader {
             return .trade(AskTrade(spend: spend, amount: .usd(amount.digits)))
         }
         return .trade(AskTrade(spend: spend, amount: amount))
+    }
+
+    // MARK: Going somewhere
+
+    /// "show me", "open", "go to": what may come before a place. Nothing else may.
+    private static let leadIns: [[String]] = [
+        ["take", "me", "to"], ["show", "me"], ["go", "to"], ["look", "at"], ["pull", "up"],
+        ["show"], ["open"], ["see"], ["view"], ["check"],
+    ]
+    /// A question the screen itself answers: "what is the price of ETH", "what's my balance".
+    private static let questions: [[String]] = [
+        ["what", "is"], ["what", "are"], ["where", "is"], ["what's"], ["whats"], ["where's"],
+    ]
+    /// The words for each screen, said whole. The flag: may it follow a question?
+    private static let places: [(words: [String], place: AskPlace, asked: Bool)] = [
+        (["receive"], .receive, false), (["deposit"], .receive, false), (["address"], .receive, true),
+        (["wallet", "address"], .receive, true), (["deposit", "address"], .receive, true),
+        (["receive", "address"], .receive, true), (["qr"], .receive, false), (["qr", "code"], .receive, false),
+        (["wallet"], .wallet, false), (["balance"], .wallet, true), (["balances"], .wallet, true),
+        (["wallet", "balance"], .wallet, true), (["holdings"], .wallet, true), (["portfolio"], .wallet, true),
+        (["activity"], .activity, false), (["history"], .activity, false), (["transactions"], .activity, false),
+        (["recent", "activity"], .activity, false), (["wallet", "activity"], .activity, false),
+        (["transaction", "history"], .activity, false),
+    ]
+
+    /// [LEAD-IN | QUESTION] [the|my] PLACE, or one of the chart sentences below. Nil for
+    /// anything else, which is then read as a trade or handed off.
+    static func place(_ lower: [String], _ markets: AskMarkets, bareMarket: Bool = true) -> AskPlace? {
+        var words = lower[...]
+        var asked = false
+        var led = false
+        if let lead = leadIns.first(where: { words.starts(with: $0) }) {
+            words = words.dropFirst(lead.count)
+            led = true
+        } else if let question = questions.first(where: { words.starts(with: $0) }) {
+            words = words.dropFirst(question.count)
+            asked = true
+        }
+        var article: String?
+        if let first = words.first, first == "the" || first == "my" {
+            article = first
+            words = words.dropFirst()
+        }
+        guard !words.isEmpty else { return nil }
+        let rest = Array(words)
+        if let known = places.first(where: { $0.words == rest }) {
+            return asked && !known.asked ? nil : known.place
+        }
+        // "my ETH" is a holding, not a chart: only "the" may stand before a market.
+        guard article != "my" else { return nil }
+        // A market alone is its chart ("ETH", "show me AAPL"); "the ETH" is not a sentence.
+        return chart(rest, markets, asked: asked, bare: article == nil && (led || bareMarket)).map(AskPlace.chart)
+    }
+
+    /// chart [of|for] MARKET · MARKET chart · price [of|for] MARKET · MARKET price · MARKET.
+    /// A question may only ask for a price. A market the list does not have: nil.
+    private static func chart(_ words: [String], _ markets: AskMarkets, asked: Bool, bare: Bool) -> String? {
+        guard let first = words.first, let last = words.last else { return nil }
+        /// What follows "chart" or "price": [of|for] MARKET.
+        var named: String? {
+            var rest = words.dropFirst()
+            if let next = rest.first, next == "of" || next == "for" { rest = rest.dropFirst() }
+            return markets.symbol(Array(rest))
+        }
+        if first == "price", words.count > 1 { return named }
+        if last == "price", words.count > 1 { return markets.symbol(Array(words.dropLast())) }
+        guard !asked else { return nil }
+        if first == "chart", words.count > 1 { return named }
+        if last == "chart", words.count > 1 { return markets.symbol(Array(words.dropLast())) }
+        return bare ? markets.symbol(words) : nil
     }
 
     // MARK: Words
