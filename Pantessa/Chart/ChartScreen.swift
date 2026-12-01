@@ -243,6 +243,13 @@ struct ChartScreen: View {
             guard Features.wallet, let walletStore, let walletAddress else { return }
             await walletStore.load(walletAddress)
         }
+        // When the trade sheet closes, read again at once (lane wallet's request): a swap just
+        // made should not leave "You hold" half a minute behind. This only watches the sheet's
+        // flag; the trade block itself is untouched.
+        .onChange(of: tradeOpen) { _, open in
+            guard !open, Features.wallet, let walletStore, let walletAddress else { return }
+            Task { await walletStore.load(walletAddress, fresh: true) }
+        }
         #endif
     }
 
@@ -445,6 +452,11 @@ struct ChartScreen: View {
     private func applyDebugLaunch() async {
         guard !candles.isEmpty else { return }
         let levels = composer.levels
+        // Lane chart (squad ios-act): `-levels none` now means none. It used to leave whatever an
+        // earlier launch had kept, so a test or a screenshot depended on the simulator's past.
+        if UserDefaults.standard.string(forKey: "levels") == "none", !levels.levels.isEmpty {
+            levels.store.removeAll(for: levels.symbol)
+        }
         if !DebugLaunch.levels.isEmpty, levels.levels.map(\.price).sorted() != DebugLaunch.levels.sorted() {
             levels.store.removeAll(for: levels.symbol)
             for p in DebugLaunch.levels { levels.store.add(p, for: levels.symbol, at: Date().addingTimeInterval(-86_400 * 2)) }
