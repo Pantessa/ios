@@ -48,6 +48,9 @@ final class TradeModel {
     private let api: SwapAPI
     private let receipts: ReceiptSource
     private let authenticator: DeviceAuthenticator
+    /// The hold after an unseen outcome, shared with Send (`Wallet/Guard/SendHold.swift`).
+    private let nonces: NonceSource
+    private let hold: SendHoldStore
     private let now: @Sendable () -> Date
     private let signerSource: @MainActor () -> WalletSigner?
     private let balanceReader: (@Sendable (String, PinnedBase.Token) async -> Decimal?)?
@@ -59,6 +62,7 @@ final class TradeModel {
 
     init(symbol: String, price: Double?, isDemo: Bool = false, api: SwapAPI = APIClient.shared,
          receipts: ReceiptSource = TwoSourceReceipts(), authenticator: DeviceAuthenticator = LocalDeviceAuthenticator(),
+         nonces: NonceSource = TwoNodeNonces(), hold: SendHoldStore = DefaultsSendHoldStore(),
          now: @escaping @Sendable () -> Date = { Date() },
          signer: @escaping @MainActor () -> WalletSigner? = { AppWallet.shared.signer },
          balanceReader: (@Sendable (String, PinnedBase.Token) async -> Decimal?)? = TradeModel.liveBalance) {
@@ -69,6 +73,8 @@ final class TradeModel {
         self.api = api
         self.receipts = receipts
         self.authenticator = authenticator
+        self.nonces = nonces
+        self.hold = hold
         self.now = now
         self.signerSource = signer
         self.balanceReader = balanceReader
@@ -181,6 +187,12 @@ final class TradeModel {
         guard let address = signer?.address, let human = amountHuman else { return }
         if let walletMismatch { stage = .problem(walletMismatch); return }
         stage = .quoting
+        // An earlier swap or send whose outcome the app never saw: ask Base before
+        // pricing another. No "Nothing was sent." here: something may have been.
+        if let held = await SendHold.sentence(for: address, store: hold, nonces: nonces, now: now) {
+            stage = .problem(held)
+            return
+        }
         var intent = TradeIntent(sell: spend.symbol, buy: receive.symbol, amountHuman: human, from: address)
         intent.referencePrice = price.flatMap { $0 > 0 ? Decimal(string: String($0)) : nil }
         intent.referenceAt = priceAt
@@ -221,6 +233,13 @@ final class TradeModel {
 
     func startSigning() {
         guard let build, var intent, let signer, walletMismatch == nil else { return }
+        // A marker left since this review was shown (the review itself cleared any older
+        // one): nothing is asked of Base here, the trade just does not start. Back and
+        // Review again asks the two nodes what became of it.
+        if let marker = hold.marker, let address = signer.address, SendHold.isFor(marker, wallet: address) {
+            stage = .problem(SendHold.waitSentence)
+            return
+        }
         // fix2 (verify 4c): the guard checks against the newest reference read, not the
         // one stamped when the review was shown.
         if let price, price > 0, let at = priceAt {
@@ -228,7 +247,7 @@ final class TradeModel {
             intent.referenceAt = at
         }
         executor = SwapExecutor(build: build, intent: intent, signer: signer, api: api, receipts: receipts,
-                                authenticator: authenticator, now: now)
+                                authenticator: authenticator, nonces: nonces, hold: hold, now: now)
         stage = .signing
     }
 

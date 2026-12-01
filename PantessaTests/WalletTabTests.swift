@@ -297,19 +297,7 @@ private struct FakeBalances: TransferBalanceSource {
     }
 }
 
-private struct FakeNonces: NonceSource {
-    final class Box: @unchecked Sendable { var counts: NonceCounts? = NonceCounts(mined: 7, pending: 7); var reads = 0 }
-    let box = Box()
-    func counts(_ address: String) async throws -> NonceCounts {
-        box.reads += 1
-        guard let counts = box.counts else { throw EvmRPCError.offline }
-        return counts
-    }
-}
-
-private struct UnconfirmedReceipts: ReceiptSource {
-    func receipt(for hash: String, timeout: Duration) async throws -> EvmReceipt { throw TwoSourceReceipts.Check.unconfirmed }
-}
+// `FakeNonces` and `UnconfirmedReceipts` are in TradeHoldTests.swift, shared with the trade sheet.
 
 @MainActor @Suite struct SendExecutorTests {
     private let hold = MemorySendHoldStore()

@@ -142,7 +142,7 @@ Every launch argument (Debug only, `Support/DebugLaunch.swift` and the files it 
 | `-accountFlowNative email\|code\|working\|notallowed\|attestation\|mfa\|offline\|closed\|ready\|differentwallet`, `-openDetails YES` | the in-app sign-in's states (a stand-in, talks to nothing) |
 | `-walletPreview ready\|mfa\|signedout`, `-walletBalances sample\|error\|empty`, `-walletScreen card\|receive\|methods` (on the Wallet tab: `receive\|activity`) | the wallet screens and the Wallet tab (stand-ins) |
 | `-sendDemo entry\|review\|done\|checksum\|nogas\|toomuch\|unconfirmed\|unknown\|rejected` | with `-tab wallet`: the send sheet in a state, with `MockSigner`, made-up balances and the "Demo, nothing is sent" band |
-| `-tradeDemo entry\|review\|signing\|done\|blocked\|failed\|reconfirm\|unconfirmed\|unknown\|noprice\|shape\|mismatch` | the trade sheet in a state, with `MockSigner` and the "Demo, nothing is sent" band |
+| `-tradeDemo entry\|review\|signing\|done\|blocked\|failed\|reconfirm\|unconfirmed\|unknown\|noprice\|shape\|mismatch\|held` | the trade sheet in a state, with `MockSigner` and the "Demo, nothing is sent" band |
 | `-walletSpike YES` | wallet diagnostics (real Coinbase calls on tap) |
 
 `shot.sh` adds `-skipLaunch YES` (no launch mosaic over the shot) unless `LAUNCH=1`.
@@ -346,6 +346,31 @@ is compiled out of Release builds.
 4. **Done** only after two Base nodes agree on the receipt. Otherwise "We could not confirm
    what happened. Check this transaction before trying again." and a basescan link.
 
+**After an unseen outcome** (`Wallet/Guard/SendHold.swift`, the hold Send has). Three endings
+leave the app not knowing whether a transaction landed: the wallet's answer was lost after it
+was asked to sign ("We could not confirm whether your swap was sent."), the two nodes did not
+agree on the receipt, or no receipt came in time. That sheet sends nothing more, but a person
+can close it and open a new one, and the wallet would give the new swap the next transaction
+number, so both could land. So before each approval and each swap the executor reads the
+wallet's transaction number from two Base nodes (the sheet says "Checking your wallet on Base",
+before Face ID), and on any of those three endings it leaves a marker on the phone with that
+number. A clean swap, one Base rejected, and anything refused before the wallet was asked leave
+none. The next Review, in a new sheet or after a relaunch, asks the two nodes what became of
+that number before it asks for a price:
+
+- still pending: "Your last transaction from this wallet may still be on its way. Wait a
+  minute, then try again." No review, nothing to confirm.
+- mined: "Your last transaction from this wallet did go out. Look at Activity on the Wallet tab
+  before you send or trade again." Said once; the next Review goes through.
+- unused, with nothing pending, for two minutes: the hold is dropped.
+- no number was read, or no node answers: the hold lasts ten minutes.
+
+Continue checks once more that no marker was left since the review was shown. The marker is one
+per phone and Send reads and writes the same one: a swap that is held also holds Send, and a
+send that is held also holds the trade sheet. A marker left by another wallet holds nothing.
+`SendHold.swift` is compiled into every build, as the executor is; nothing in a Release build
+makes an executor or a sheet, so nothing there reads a node or writes a marker.
+
 Nothing here has been signed for real. The first trade is the founder's, by hand: see
 "Before the first real trade".
 
@@ -415,13 +440,15 @@ Base nodes agree on the receipt. If the wallet's answer is lost after it was ask
 sheet says "We could not confirm whether your send went out." with a basescan link, and offers
 no retry.
 
-**After an unseen outcome** (`Send/SendHold.swift`). That send leaves a marker on the phone with
+**After an unseen outcome** (`Guard/SendHold.swift`). That send leaves a marker on the phone with
 the transaction number it would have used. The next Review, even after a relaunch, first asks
-two Base nodes what became of that number: still pending, "Your last send from this wallet may
-still be on its way."; mined, "Your last send from this wallet did go out. Look at Activity
-before sending again." (once, then sending is open again); unused and nothing pending for two
-minutes, the hold is dropped. With no number or no node to ask, the hold lasts ten minutes.
-The trade sheet does not have this hold yet.
+two Base nodes what became of that number: still pending, "Your last transaction from this
+wallet may still be on its way. Wait a minute, then try again."; mined, "Your last transaction
+from this wallet did go out. Look at Activity on the Wallet tab before you send or trade
+again." (once, then sending is open again); unused and nothing pending for two minutes, the
+hold is dropped. With no number or no node to ask, the hold lasts ten minutes. The trade sheet
+leaves and reads the same marker (see "The trade sheet"), which is why the sentences say
+"transaction": the one that is held may have been a send, a swap or a swap's approval.
 
 Not built: scanning a QR for the recipient (the camera permission sentence says "pairing code";
 it lives in the project file), ENS names, any token or chain beyond ETH and USDC on Base (those
@@ -472,7 +499,9 @@ The checklist from lane fix-ios (2026-11-30). Do it in this order; stop at any s
 7. **If "Confirm" ever reappears after a swap was sent, close the sheet.** (It should be
    impossible now.)
 8. "We could not confirm what happened": read the hash on basescan before anything else;
-   do not trade again until you have.
+   do not trade again until you have. The app also holds the next Review and the next Send
+   until Base says what became of that transaction ("The trade sheet", "After an unseen
+   outcome"); the hold is a backstop, not a reason to skip basescan.
 9. **Do not tap any link that opens Pantessa while a trade or sign-in is open.**
 10. Then buy ETH for $5 with USDC (two steps: approval `approve(0x2626…e481, 5000000)`, then
     the swap). On basescan the router's USDC allowance should be 0 after.
@@ -634,8 +663,8 @@ Pantessa/
   Markets/    catalog, live quotes, list
   Chart/      candle store, candle chart, chart screen
   Account/    THE account flow, the account screen, the wallet switch (Features)
-  Wallet/     the in-app wallet (AppWallet, CDP adapter, SIWE, Base RPC), Guard/ (trade and send checks),
-              Tab/ (the Wallet tab), Send/ (the send sheet), screens
+  Wallet/     the in-app wallet (AppWallet, CDP adapter, SIWE, Base RPC), Guard/ (trade and send checks,
+              and the hold after an unseen outcome), Tab/ (the Wallet tab), Send/ (the send sheet), screens
   Trade/      the trade sheet, its model, the executor, the wire, the Debug demo
   Links/      account and Keychain, connecting (sign in, pair, key), links store and screens
   About/      about screen

@@ -230,7 +230,7 @@ struct FakeReceipts: ReceiptSource {
                           now: Date = TradeFixtures.now) throws -> (SwapExecutor, MockSigner) {
         let signer = MockSigner(address: TradeFixtures.wallet)
         let e = SwapExecutor(build: try TradeFixtures.build(json), intent: intent, signer: signer, api: api,
-                             receipts: receipts, authenticator: auth, now: { now }, sleep: { _ in })
+                             receipts: receipts, authenticator: auth, nonces: FakeNonces(), hold: MemorySendHoldStore(), now: { now }, sleep: { _ in })
         return (e, signer)
     }
 
@@ -416,7 +416,7 @@ private extension SwapBuild {
         #expect(throws: GuardRefusal.buildShape) { _ = try g.verify(step: twice.steps[0], in: twice) }
         let signer = MockSigner(address: TradeFixtures.wallet)
         let e = SwapExecutor(build: twice, intent: TradeFixtures.ethIntent, signer: signer, api: StubSwapAPI(),
-                             receipts: FakeReceipts(), authenticator: FakeAuthenticator(), now: { TradeFixtures.now }, sleep: { _ in })
+                             receipts: FakeReceipts(), authenticator: FakeAuthenticator(), nonces: FakeNonces(), hold: MemorySendHoldStore(), now: { TradeFixtures.now }, sleep: { _ in })
         #expect(e.phase == .failed(TradeFailure(what: GuardRefusal.buildShape.sentence, money: "Nothing was sent.")))
         #expect(e.readings.isEmpty)
     }
@@ -454,7 +454,7 @@ private extension SwapBuild {
         let e = SwapExecutor(build: try TradeFixtures.build(native ? TradeFixtures.ethToUsdc : TradeFixtures.usdcToEth),
                              intent: native ? TradeFixtures.ethIntent : TradeFixtures.usdcIntent, signer: signer, api: api,
                              receipts: FakeReceipts(succeeded: [true]), authenticator: FakeAuthenticator(),
-                             now: { TradeFixtures.now }, sleep: { _ in })
+                             nonces: FakeNonces(), hold: MemorySendHoldStore(), now: { TradeFixtures.now }, sleep: { _ in })
         var swapsSeen = 0
         for _ in 0..<12 {
             switch Int.random(in: 0..<3, using: &rng) {
@@ -541,7 +541,7 @@ struct SeededRandom: RandomNumberGenerator {
         // The executor sends the canonical one, never the server's text.
         let signer = MockSigner(address: TradeFixtures.wallet)
         let e = await SwapExecutor(build: shouty, intent: TradeFixtures.ethIntent, signer: signer, api: StubSwapAPI(),
-                                   receipts: FakeReceipts(), authenticator: FakeAuthenticator(), now: { TradeFixtures.now }, sleep: { _ in })
+                                   receipts: FakeReceipts(), authenticator: FakeAuthenticator(), nonces: FakeNonces(), hold: MemorySendHoldStore(), now: { TradeFixtures.now }, sleep: { _ in })
         await e.confirm()
         #expect(signer.sent == [reading.tx])
     }
@@ -714,7 +714,7 @@ struct SeededRandom: RandomNumberGenerator {
         let api = StubSwapAPI()
         let signer = MockSigner(address: TradeFixtures.wallet)
         let model = TradeModel(symbol: "ETH", price: 1643.9, api: api, receipts: FakeReceipts(), authenticator: FakeAuthenticator(),
-                               now: { TradeFixtures.now }, signer: { signer }, balanceReader: nil)
+                               nonces: FakeNonces(), hold: MemorySendHoldStore(), now: { TradeFixtures.now }, signer: { signer }, balanceReader: nil)
         model.accountAddress = { "0x1111111111111111111111111111111111111111" }
         #expect(!model.walletReady)
         model.usdText = "5"
@@ -741,7 +741,7 @@ struct FakeReading: ReceiptReading {
                                          attempts: 3, sleep: { _ in })
         let e = SwapExecutor(build: try TradeFixtures.build(TradeFixtures.ethToUsdc), intent: TradeFixtures.ethIntent, signer: signer,
                              api: StubSwapAPI(), receipts: receipts, authenticator: FakeAuthenticator(),
-                             now: { TradeFixtures.now }, sleep: { _ in })
+                             nonces: FakeNonces(), hold: MemorySendHoldStore(), now: { TradeFixtures.now }, sleep: { _ in })
         await e.confirm()
         return (e.phase, signer)
     }
@@ -843,7 +843,7 @@ final class CancellingSwapAPI: SwapAPI, @unchecked Sendable {
         let signer = MockSigner(address: TradeFixtures.wallet)
         let e = SwapExecutor(build: try TradeFixtures.build(TradeFixtures.usdcToEth), intent: TradeFixtures.usdcIntent, signer: signer,
                              api: api, receipts: FakeReceipts(), authenticator: FakeAuthenticator(),
-                             now: { TradeFixtures.now }, sleep: { _ in })
+                             nonces: FakeNonces(), hold: MemorySendHoldStore(), now: { TradeFixtures.now }, sleep: { _ in })
         await e.confirm() // approval sent; the re-quote is "blocked": failed
         api.answer = fresh
         api.onRefresh = { e.cancel() }

@@ -16,7 +16,7 @@ import Testing
         let clock = Clock(TradeFixtures.now.addingTimeInterval(-minutes * 60))
         let signer = MockSigner(address: TradeFixtures.wallet)
         let model = TradeModel(symbol: "ETH", price: 1643.9, api: StubSwapAPI(), receipts: FakeReceipts(),
-                               authenticator: FakeAuthenticator(), now: { clock.now },
+                               authenticator: FakeAuthenticator(), nonces: FakeNonces(), hold: MemorySendHoldStore(), now: { clock.now },
                                signer: { signer }, balanceReader: nil)
         model.accountAddress = { nil }
         model.priceSource = { _ in
@@ -73,7 +73,8 @@ import Testing
     }
 
     @Test func theDemoNeverReadsALivePrice() {
-        let model = TradeModel(symbol: "ETH", price: 1643.9, isDemo: true, balanceReader: nil)
+        let model = TradeModel(symbol: "ETH", price: 1643.9, isDemo: true, nonces: FakeNonces(), hold: MemorySendHoldStore(),
+                               balanceReader: nil)
         #expect(model.priceSource == nil)
     }
 }
