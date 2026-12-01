@@ -138,9 +138,22 @@ final class AppWallet {
     /// fix-ios #5/#7: Face ID or passcode for the dangerous actions that are not sends.
     @ObservationIgnored private let authenticator: DeviceAuthenticator
     /// True right after a deliberate sign-in in this launch (Apple, Google or an email
-    /// code), until the device token it was for is asked for. A session that was merely
-    /// restored, or that outlived its device token, needs Face ID or the passcode first.
-    @ObservationIgnored private(set) var freshSignIn = false
+    /// code), until the device token it was for is asked for, and for `freshFor` at most
+    /// (security.md L5: it used to last the whole launch, so a log-in that never asked for
+    /// a token left it true for as long as the app stayed in memory). A session that was
+    /// merely restored, or that outlived its device token, needs Face ID or the passcode first.
+    var freshSignIn: Bool {
+        guard let freshSince else { return false }
+        let age = now().timeIntervalSince(freshSince)
+        // A clock set back does not make an old sign-in fresh again.
+        return age >= 0 && age < Self.freshFor
+    }
+    /// security.md L4: true while an email code this app sent is being checked and its account loaded.
+    @ObservationIgnored private var emailSignInRunning = false
+    /// When the deliberate sign-in happened; nil once its token was asked for.
+    @ObservationIgnored private var freshSince: Date?
+    /// How long a deliberate sign-in may connect with no further question.
+    static let freshFor: TimeInterval = 300
 
     init(
         isOn: @escaping () -> Bool = { Features.wallet },
@@ -258,6 +271,10 @@ final class AppWallet {
             return
         }
         state = .working("Checking the code")
+        // security.md L4: from here until the account is loaded, this function owns the
+        // sign-in. The kit's own "signed in" event must not start a second, unchecked load.
+        emailSignInRunning = true
+        defer { emailSignInRunning = false }
         do {
             let isNew = try await backend.verifyEmailCode(flowId: flowId, code: code)
             accountOrigin = isNew ? "new" : "existing"
@@ -356,7 +373,7 @@ final class AppWallet {
             }
             methods = user.methods
             mfaEnrolled = user.mfaEnrolled
-            freshSignIn = afterSignIn
+            freshSince = afterSignIn ? now() : nil
             signer = BackendSigner(address: address, backend: backend, rpc: rpc)
             state = .ready(address)
         } catch {
@@ -369,6 +386,12 @@ final class AppWallet {
         switch event {
         case .signedIn:
             if case .ready = state { return }
+            // security.md L4: an email code is being checked right now. `verifyEmail` loads
+            // the account itself, once, with the different-wallet stop. A second load
+            // started here would run without the stop and could interleave with it.
+            if emailSignInRunning { return }
+            // The stop just signed a session out: a late event about that session is not a sign-in.
+            if case .failed(let problem) = state, problem.kind == .differentWallet { return }
             // A sign-in this app started finishing through the listener is still a sign-in:
             // the different-wallet stop applies (fix-ios #3).
             let started = pendingOAuth != nil
@@ -409,7 +432,7 @@ final class AppWallet {
         awaitingCode = false
         flowId = nil
         pendingOAuth = nil
-        freshSignIn = false
+        freshSince = nil
         state = .signedOut
     }
 
@@ -577,7 +600,7 @@ extension AppWallet {
             throw WalletProblem(.addressMismatch, detail: "site: \(response.address) wallet: \(address)")
         }
         // The sign-in has done its one job; the next token needs Face ID or the passcode.
-        freshSignIn = false
+        freshSince = nil
         return response
     }
 

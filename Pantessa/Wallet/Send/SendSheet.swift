@@ -136,6 +136,13 @@ private struct SendEntry: View {
                 .accessibilityIdentifier("send.paste")
             }
             Hairline()
+            // Only after a pasted code that named no network (security.md L12).
+            if let note = model.note {
+                Text(note)
+                    .font(.ui(.footnote)).foregroundStyle(Palette.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("send.note")
+            }
         }
 
         if let problem = model.problem ?? model.walletMismatch {

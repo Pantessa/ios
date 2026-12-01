@@ -14,10 +14,13 @@ final class SendModel {
 
     var symbol: String { didSet { if symbol != oldValue { amountText = ""; problem = nil } } }
     var amountText = "" { didSet { if amountText != oldValue { problem = nil } } }
-    var recipientText = "" { didSet { if recipientText != oldValue { problem = nil } } }
+    var recipientText = "" { didSet { if recipientText != oldValue { problem = nil; note = nil } } }
     private(set) var stage: Stage = .entry
     /// The refusal for what is typed now, shown once Review was pressed.
     private(set) var problem: String?
+    /// One quiet line under the recipient after a pasted code that named no network
+    /// (security.md L12). Gone as soon as the recipient is edited.
+    private(set) var note: String?
     private(set) var checking = false
     /// Balances on Base in atoms, by symbol. Missing: not read yet.
     private(set) var held: [String: TransferBalances] = [:]
@@ -119,9 +122,14 @@ final class SendModel {
     func takeRecipient(_ payload: String) {
         do {
             recipientText = try TransferGuard.recipient(fromScan: payload)
+            // security.md L12: `ethereum:0x…` with no `@8453` means Ethereum to other
+            // wallets. The address is taken; the form says where this app sends.
+            note = TransferGuard.scanNamesNoNetwork(payload) ? TransferGuard.noNetworkNote : nil
         } catch let refusal as TransferRefusal {
+            note = nil
             problem = refusal.sentence
         } catch {
+            note = nil
             problem = TransferRefusal.recipientUnreadable.sentence
         }
     }

@@ -667,3 +667,49 @@ final class OddHashSigner: WalletSigner, @unchecked Sendable {
         #expect(TradeFailure(what: "", money: "", hash: "nope").hashLink == nil)
     }
 }
+
+// MARK: - L12: a pasted payment code that names no network
+
+@MainActor @Suite struct ScanNetworkTests {
+    private let bench = Bench()
+
+    @Test func whichCodesNameNoNetwork() {
+        #expect(TransferGuard.scanNamesNoNetwork("ethereum:\(friend)"))
+        #expect(TransferGuard.scanNamesNoNetwork("  ETHEREUM:\(friend)?value=1e18\n"))
+        #expect(TransferGuard.scanNamesNoNetwork("ethereum:pay-\(friend)"))
+        #expect(!TransferGuard.scanNamesNoNetwork("ethereum:\(friend)@8453"))
+        #expect(!TransferGuard.scanNamesNoNetwork("ethereum:\(friend)@1"))
+        #expect(!TransferGuard.scanNamesNoNetwork(friend))
+        #expect(!TransferGuard.scanNamesNoNetwork(""))
+        // An @ after the ? is not a network.
+        #expect(TransferGuard.scanNamesNoNetwork("ethereum:\(friend)?label=a@8453"))
+    }
+
+    @Test func theFormSaysSoOnceAndForgetsOnAnEdit() {
+        let sheet = bench.sendSheet()
+        sheet.recipientText = ""
+        sheet.takeRecipient("ethereum:\(friend)")
+        #expect(sheet.recipientText == friend)
+        #expect(sheet.note == "This code names no network. The app sends on Base.")
+        #expect(sheet.problem == nil)
+        // The same code pasted again still says it.
+        sheet.takeRecipient("ethereum:\(friend)")
+        #expect(sheet.note == TransferGuard.noNetworkNote)
+
+        sheet.recipientText = friend + " "
+        #expect(sheet.note == nil)
+
+        // A code that names Base, or a bare address, says nothing.
+        sheet.takeRecipient("ethereum:\(friend)@8453")
+        #expect(sheet.recipientText == friend && sheet.note == nil)
+        sheet.takeRecipient("ethereum:\(friend)")
+        #expect(sheet.note != nil)
+        sheet.takeRecipient(friend)
+        #expect(sheet.note == nil)
+        // A refused code leaves no note.
+        sheet.takeRecipient("ethereum:\(friend)")
+        sheet.takeRecipient("ethereum:\(friend)@1")
+        #expect(sheet.problem == TransferRefusal.otherNetwork.sentence)
+        #expect(sheet.note == nil)
+    }
+}
