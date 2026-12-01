@@ -464,7 +464,7 @@ struct WalletTabView: View {
                         // A send this iPhone just made, until the site's list has it.
                         if let latest = store.sent.first {
                             Text(WalletActivityText.title(latest))
-                                .font(.mono(.footnote)).foregroundStyle(Palette.muted)
+                                .font(.ui(.footnote)).foregroundStyle(Palette.muted)
                                 .lineLimit(1)
                                 .accessibilityIdentifier("wallet-tab-sent")
                         }
@@ -813,16 +813,22 @@ extension WalletDebug {
     @MainActor
     static func addressSource() -> (@MainActor () -> String?)? {
         if let mode = DebugLaunch.walletPreview {
-            // The stand-in wallet is `RootView`'s own object and cannot be asked from here, so
-            // the stand-ins' one made-up address is used, and only with a stand-in read: a
-            // preview run never reads the live site for it before the tab is opened.
-            guard DebugLaunch.walletBalances != nil else { return nil }
             let connected = DebugLaunch.demoLinks || DebugLaunch.onboardingConnected
-            let address = mode != "signedout" || connected ? Account(demoHandle: "sample").address : nil
+            guard previewKeeps(standInRead: DebugLaunch.walletBalances != nil) else { return nil }
+            let address = previewHasAddress(mode: mode, connected: connected) ? Account(demoHandle: "sample").address : nil
             return { address }
         }
         return { AppWallet.shared.address ?? UserDefaults.standard.string(forKey: "account.address") }
     }
+
+    /// The stand-in wallet (`-walletPreview`) is `RootView`'s own object and cannot be asked
+    /// from here, so the stand-ins' one made-up address is used, and only with a stand-in
+    /// read (`-walletBalances`): a preview run never reads the live site for a made-up
+    /// address before the tab is opened.
+    static func previewKeeps(standInRead: Bool) -> Bool { standInRead }
+
+    /// The tab has an address when the stand-in wallet is signed in, or the demo account is connected.
+    static func previewHasAddress(mode: String, connected: Bool) -> Bool { mode != "signedout" || connected }
 
     /// `-walletSent YES`: as if 5 USDC had just been sent from this wallet (nothing is).
     @MainActor
