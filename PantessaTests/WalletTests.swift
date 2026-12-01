@@ -59,7 +59,11 @@ final class FakeBackend: WalletBackend, @unchecked Sendable {
         signed.append(message)
         return MockSigner.signature(for: message)
     }
-    func sendTransaction(address: String, tx: EvmTx, nonce: Int?) async throws -> String {
+    private(set) var sentNonces: [Int?] = []
+    private(set) var sentKeys: [String?] = []
+    func sendTransaction(address: String, tx: EvmTx, nonce: Int?, idempotencyKey: String?) async throws -> String {
+        sentNonces.append(nonce)
+        sentKeys.append(idempotencyKey)
         sends += 1
         return "0xhash"
     }

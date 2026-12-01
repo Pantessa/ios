@@ -41,6 +41,32 @@ final class TradeSheetUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Back"].exists)
     }
 
+    /// security.md M1: while a step is in flight the sheet cannot be closed or swiped away.
+    func testCloseAndSwipeAreOffWhileAStepIsInFlight() {
+        app.launchForTest(["-chart", "ETH", "-wallet", "YES", "-tradeDemo", "waiting"])
+        XCTAssertTrue(app.staticTexts["trade.demoBand"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["Waiting for Base to confirm the approval"].waitForExistence(timeout: 5))
+        let close = app.buttons["trade.close"]
+        XCTAssertTrue(close.exists)
+        XCTAssertFalse(close.isEnabled)
+        close.tap()
+        app.staticTexts["trade.demoBand"].swipeDown(velocity: .fast)
+        XCTAssertTrue(app.staticTexts["Waiting for Base to confirm the approval"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["trade.demoBand"].exists)
+    }
+
+    /// Before Confirm is pressed nothing is in flight: Close works.
+    func testCloseWorksBeforeConfirm() {
+        app.launchForTest(["-chart", "ETH", "-wallet", "YES", "-tradeDemo", "review"])
+        XCTAssertTrue(app.staticTexts["trade.demoBand"].waitForExistence(timeout: 15))
+        app.buttons["trade.continue"].tap()
+        XCTAssertTrue(app.buttons["trade.confirm"].waitForExistence(timeout: 5))
+        let close = app.buttons["trade.close"]
+        XCTAssertTrue(close.isEnabled)
+        close.tap()
+        XCTAssertFalse(app.staticTexts["trade.demoBand"].waitForExistence(timeout: 2))
+    }
+
     func testBlockedForFundsShowsTheAddress() {
         app.launchForTest(["-chart", "ETH", "-wallet", "YES", "-tradeDemo", "blocked"])
         XCTAssertTrue(app.staticTexts["Not enough in your wallet yet"].waitForExistence(timeout: 15))

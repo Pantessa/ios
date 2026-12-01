@@ -9,6 +9,7 @@ import Foundation
 //   states: entry | review | signing | done | blocked | failed | reconfirm
 //           | unconfirmed | noprice | shape | mismatch | unknown   (lane qa: the fix-ios refusals)
 //           | held   (an earlier transaction from this wallet may still be on its way: no review)
+//           | waiting   (step 1 was confirmed and Base has not answered: Close and the swipe are off)
 
 enum TradeDemo {
     static let wallet = "0x7eCA937acC3E65a7f12bF50dBA2015E551Ab261c"
@@ -24,7 +25,10 @@ enum TradeDemo {
 
     private struct Receipts: ReceiptSource {
         var unconfirmed = false
+        /// `waiting`: Base does not answer while the demo is on screen.
+        var never = false
         func receipt(for hash: String, timeout: Duration) async throws -> EvmReceipt {
+            if never { try? await Task.sleep(for: .seconds(3600)) }
             if unconfirmed { throw TwoSourceReceipts.Check.unconfirmed }
             return EvmReceipt(transactionHash: hash, succeeded: true, blockNumber: 1)
         }
@@ -35,7 +39,7 @@ enum TradeDemo {
     private final class LostAnswerSigner: WalletSigner {
         let address: String? = TradeDemo.wallet
         func signMessage(_ text: String) async throws -> String { throw URLError(.timedOut) }
-        func send(_ tx: EvmTx, permit: SendPermit?) async throws -> String { throw URLError(.timedOut) }
+        func send(_ tx: EvmTx, permit: SendPermit?, nonce: Int?) async throws -> String { throw URLError(.timedOut) }
     }
 
     /// Demo only: the wallet's transaction counts, without a node. `pending` above `mined`
@@ -68,7 +72,7 @@ enum TradeDemo {
         // The marker lives in memory: a demo never writes the phone's real hold.
         let hold = MemorySendHoldStore(state == "held" ? SendHoldMarker(address: wallet, nonce: 7, at: now()) : nil)
         let model = TradeModel(symbol: "ETH", price: state == "noprice" ? nil : 1643.9, isDemo: true, api: Site(refreshAnswer: answer),
-                               receipts: Receipts(unconfirmed: state == "unconfirmed"), authenticator: DemoAuthenticator(),
+                               receipts: Receipts(unconfirmed: state == "unconfirmed", never: state == "waiting"), authenticator: DemoAuthenticator(),
                                nonces: Nonces(onItsWay: state == "held"), hold: hold, now: now,
                                signer: { signer }, balanceReader: nil)
         if state == "mismatch" { model.accountAddress = { "0x1111111111111111111111111111111111111111" } }
@@ -89,6 +93,12 @@ enum TradeDemo {
         if state == "review" || state == "noprice" || state == "held" { return model }
         model.startSigning()
         guard let executor = model.executor else { return model }
+        if state == "waiting" {
+            // Left in flight on purpose: the sheet opens on "Waiting for Base to confirm".
+            Task { await executor.confirm() }
+            while !executor.isBusy { await Task.yield() }
+            return model
+        }
         await executor.confirm()
         if state == "done" { await executor.confirm() }
         return model

@@ -47,7 +47,7 @@ final class JoinBackend: WalletBackend, @unchecked Sendable {
         signed.append(message)
         return MockSigner.signature(for: message)
     }
-    func sendTransaction(address: String, tx: EvmTx, nonce: Int?) async throws -> String {
+    func sendTransaction(address: String, tx: EvmTx, nonce: Int?, idempotencyKey: String?) async throws -> String {
         Issue.record("nothing in the join may send")
         return "0x"
     }

@@ -59,6 +59,14 @@ final class SendModel {
         self.authenticator = authenticator
     }
 
+    /// The hash of the send this sheet saw confirm on Base, nil until then (and nil for a
+    /// send that failed or whose outcome was not seen). The way a caller learns a send
+    /// went through: read it when the sheet closes, or watch it.
+    var sentHash: String? {
+        if case .done(let hash) = executor?.phase { return hash }
+        return nil
+    }
+
     var signer: WalletSigner? { signerSource() }
     var token: PinnedBase.Token { PinnedBase.token(symbol)! }
     /// One account, one wallet: set when the signing wallet is not the connected account's.

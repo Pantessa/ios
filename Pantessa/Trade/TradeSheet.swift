@@ -31,6 +31,7 @@ struct TradeSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Close") { model.executor?.cancel(); dismiss() }
+                        .accessibilityIdentifier("trade.close")
                 }
             }
         }
