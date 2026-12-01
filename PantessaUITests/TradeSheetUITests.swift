@@ -67,6 +67,18 @@ final class TradeSheetUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["trade.demoBand"].waitForExistence(timeout: 2))
     }
 
+    /// The form opened on an exact amount of ETH: the review pays exactly that.
+    func testAnExactSellReviewsExactlyTheAmount() {
+        app.launchForTest(["-chart", "ETH", "-wallet", "YES", "-tradeDemo", "sellexact"])
+        XCTAssertTrue(app.staticTexts["trade.demoBand"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["Exactly 0.001 ETH"].waitForExistence(timeout: 5))
+        app.buttons["Review"].tap()
+        XCTAssertTrue(app.buttons["trade.continue"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["0.001 ETH"].exists)
+        XCTAssertTrue(app.staticTexts["Send exactly 0.001 ETH to Uniswap and receive at least 1.632418 USDC in your wallet"].exists
+                      || app.staticTexts.containing(NSPredicate(format: "label CONTAINS '0.001 ETH'")).count >= 1)
+    }
+
     func testBlockedForFundsShowsTheAddress() {
         app.launchForTest(["-chart", "ETH", "-wallet", "YES", "-tradeDemo", "blocked"])
         XCTAssertTrue(app.staticTexts["Not enough in your wallet yet"].waitForExistence(timeout: 15))

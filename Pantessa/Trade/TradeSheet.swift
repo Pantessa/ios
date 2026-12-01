@@ -129,7 +129,9 @@ private struct AmountEntry: View {
                 }
                 Rectangle().fill(Palette.hairline).frame(height: 1)
                 if model.side == .sell, let eth = model.amountHuman {
-                    Text("About \(eth) ETH").font(.mono(.footnote)).foregroundStyle(Palette.muted)
+                    Text(model.exactSell != nil ? "Exactly \(eth) ETH" : "About \(eth) ETH")
+                        .font(.mono(.footnote)).foregroundStyle(Palette.muted)
+                        .accessibilityIdentifier("trade.eth-amount")
                 }
             }
 

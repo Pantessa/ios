@@ -9,6 +9,7 @@ import Foundation
 //   states: entry | review | signing | done | blocked | failed | reconfirm
 //           | unconfirmed | noprice | shape | mismatch | unknown   (lane qa: the fix-ios refusals)
 //           | held   (an earlier transaction from this wallet may still be on its way: no review)
+//           | sellexact   (the form opened on exactly 0.001 ETH to sell)
 //           | waiting   (step 1 was confirmed and Base has not answered: Close and the swipe are off)
 
 enum TradeDemo {
@@ -78,6 +79,12 @@ enum TradeDemo {
         if state == "mismatch" { model.accountAddress = { "0x1111111111111111111111111111111111111111" } }
         model.demoSetBalance(Decimal(12_500_000))
         if state == "entry" || state == "mismatch" { model.usdText = "5"; return model }
+        if state == "sellexact" {
+            model.side = .sell
+            model.demoSetBalance(Decimal(4_213_000_000_000_000))
+            model.sellExactly("0.001")
+            return model
+        }
         if state == "shape" {
             // The same sentence `review()` shows for a build that is not [swap] or [approve, swap].
             model.demoSet(stage: .problem(GuardRefusal.buildShape.sentence + " Nothing was sent."), usd: "5")
