@@ -112,7 +112,7 @@ enum WalletExplorer {
 // MARK: - Rows (pure)
 
 /// One line of the wallet tab: a token on a chain.
-struct WalletHoldingRow: Equatable, Identifiable, Sendable {
+struct WalletHoldingRow: Hashable, Identifiable, Sendable {
     let id: String
     let symbol: String
     let chain: String
@@ -145,7 +145,9 @@ enum WalletSymbol {
     /// False for a token that wears a name it has no right to: on Base, "USDC" at any
     /// address but the real one; anywhere, "ETH" that is not the chain's own coin.
     static func isGenuine(_ holding: WalletHolding, chainId: Int) -> Bool {
-        let symbol = holding.symbol.uppercased()
+        // Judged by the name as it will be SHOWN: "$USDC" is shown as "USDC", so it must
+        // be the real one too (squad ios-act: a row named ETH or USDC on Base gets Send and Swap).
+        let symbol = (clean(holding.symbol) ?? holding.symbol).uppercased()
         if symbol == "ETH" { return holding.native == true }
         if chainId == PinnedBase.chainId, let pinned = PinnedBase.token(symbol) {
             return StrictASCII.address(holding.address) == pinned.address

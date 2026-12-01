@@ -209,6 +209,8 @@ struct AskButton: View {
     @State private var showWalletLogIn = false
     /// The sheet now open (or just closed) is the send sheet.
     @State private var openedSend = false
+    /// The send sheet Ask opened, kept until it closes so the Wallet tab can show the send.
+    @State private var sendModel: SendModel?
     @State private var probe = AskProbe()
     /// Counts the times this icon came on screen, so a waiting request is looked at again.
     @State private var arrivals = 0
@@ -347,8 +349,9 @@ struct AskButton: View {
         case .trade:
             openedSend = false
             open = destination
-        case .send:
+        case .send(let model):
             openedSend = true
+            sendModel = model
             open = destination
         }
     }
@@ -359,6 +362,9 @@ struct AskButton: View {
     private func readWalletAgain() {
         guard let store, let address = wallet?.address ?? account.address else { return }
         let sent = openedSend
+        // Integration (lanes ask + wallet): a confirmed send shows on the Wallet tab at once.
+        if let model = sendModel { store.noteSent(by: model, shown: address) }
+        sendModel = nil
         Task {
             if sent { await store.loadAfterSend(address) } else { await store.load(address, fresh: true) }
         }
