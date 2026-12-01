@@ -48,6 +48,12 @@ Demo, nothing is sent
 Allow the Uniswap router to take exactly
 Checking your wallet on Base
 Signed in your own wallet on this iPhone
+Waiting for Base to confirm
+# The hold (its file is compiled into Release; the linker drops what nothing calls)
+may still be on its way
+Nothing was sent just now.
+The app could not reach Base to check your wallet.
+This code names no network.
 # The Wallet tab, holdings, Send
 Small balances
 Only send assets on Base to this address.
@@ -72,6 +78,7 @@ Opens Receive
 Add who to send to
 Pick two different tokens
 A letter in that address is off
+These words came from a link.
 ask.reading
 ask.recents
 # The chart, with the switch on

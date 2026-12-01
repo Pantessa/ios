@@ -172,7 +172,7 @@ Every launch argument (Debug only, `Support/DebugLaunch.swift` and the files it 
 | `-askPaste "<text>"` | one second after the prompt opens, set the field in one change, as a paste does. Write a line break as the two characters `\n` |
 | `-reachProbe YES` | two invisible accessibility elements on the root that read the last Ask request and the last chart the router was given (UI tests of the ask link, the Home Screen action and the intents) |
 | `-sendDemo entry\|review\|done\|checksum\|nogas\|toomuch\|unconfirmed\|unknown\|rejected` | with `-tab wallet`: the send sheet in a state, with `MockSigner`, made-up balances and the "Demo, nothing is sent" band. The Wallet tab opens it by itself the first time it appears, so a test that reaches the tab another way closes that sheet first |
-| `-tradeDemo entry\|review\|signing\|done\|blocked\|failed\|reconfirm\|unconfirmed\|unknown\|noprice\|shape\|mismatch\|held` | the trade sheet in a state, with `MockSigner` and the "Demo, nothing is sent" band. With `-chart ETH` the chart opens it by itself |
+| `-tradeDemo entry\|review\|signing\|done\|blocked\|failed\|reconfirm\|unconfirmed\|unknown\|noprice\|shape\|mismatch\|held\|waiting\|sellexact` | the trade sheet in a state, with `MockSigner` and the "Demo, nothing is sent" band. `waiting`: step 1 confirmed and Base silent, so Close and the swipe are off. `sellexact`: the form on exactly 0.001 ETH. With `-chart ETH` the chart opens it by itself |
 | `-walletSpike YES` | wallet diagnostics (real Coinbase calls on tap) |
 
 Every wallet, Ask and Reach argument needs `-wallet YES`, and in a simulator `-wallet YES`
@@ -344,6 +344,13 @@ at the next launch).
   "Details" (the raw text) and "Try again"; a closed sheet is "Sign-in closed. Nothing
   changed." The promise becomes "Your wallet is yours alone. Pantessa never holds your money,
   and every trade asks you first."
+- **Face ID for a new device token.** A deliberate sign-in connects with no Face ID for five
+  minutes at most (`AppWallet.freshFor`); after that a new device token needs Face ID or the
+  passcode. An email sign-in loads the account once (the kit's own "signed in" event is
+  ignored while the code is being checked).
+- **The account screen** calls the address "Wallet" only when this iPhone holds that wallet
+  (the rule of the Wallet tab, `WalletOwnAddress`); on a paired or web-signed-in phone it is
+  "Account".
 - **A relaunch** restores the wallet with no screen. The account stays connected on its token
   either way; if Coinbase's session expired the account screen shows "Log in again to sign"
   (the flow, providers only) and nothing interrupts.
@@ -389,7 +396,13 @@ is compiled out of Release builds.
 
 1. **Entry.** Buy ETH (spend USDC) or Sell ETH (in dollars). "In your wallet" shows the
    balance read from Base. No wallet ready: "Log in to trade" opens THE account flow.
-   The account and the wallet are different: one sentence, no Review button.
+   The account and the wallet are different: one sentence, no Review button. The amount field
+   reads plain digits only ("1e3", "5abc", "+5" are refused; a comma is the decimal point only
+   on an iPhone whose keyboard types one). The sheet can also be opened on an exact amount of
+   ETH to sell (`TradeModel.sellExactly`, at most 6 places): the small line under the field
+   then reads "Exactly 0.001 ETH" where it reads "About …" for dollars, and the build is asked
+   for exactly that much. Editing the field or the side puts it back on dollars. Ask uses this
+   for a sentence typed in ETH.
 2. **Review.** `POST /api/swap/build` (wire C). Before anything is shown, the app's guard
    (`Wallet/Guard/`) reads every step itself: exactly `[swap]` or `[approve, swap]`, Base
    only, the pinned router, spender, tokens and treasury, the amount, ETH value, a minimum
@@ -402,30 +415,56 @@ is compiled out of Release builds.
 4. **Done** only after two Base nodes agree on the receipt. Otherwise "We could not confirm
    what happened. Check this transaction before trying again." and a basescan link.
 
+**Close waits for a step in flight.** From the instant Confirm is pressed until that step ends
+(the wallet's transaction number being read, Face ID, the wallet asked, the receipt awaited, a
+re-quote), Close is greyed and the sheet cannot be swiped away
+(`TradeSheetUITests.testCloseAndSwipeAreOffWhileAStepIsInFlight`). Face ID's own Cancel still
+returns to Confirm, and "Stop here" on the reconfirm screen still stops.
+
 **After an unseen outcome** (`Wallet/Guard/SendHold.swift`, the hold Send has). Three endings
 leave the app not knowing whether a transaction landed: the wallet's answer was lost after it
 was asked to sign ("We could not confirm whether your swap was sent."), the two nodes did not
-agree on the receipt, or no receipt came in time. That sheet sends nothing more, but a person
-can close it and open a new one, and the wallet would give the new swap the next transaction
-number, so both could land. So before each approval and each swap the executor reads the
-wallet's transaction number from two Base nodes (the sheet says "Checking your wallet on Base",
-before Face ID), and on any of those three endings it leaves a marker on the phone with that
-number. A clean swap, one Base rejected, and anything refused before the wallet was asked leave
-none. The next Review, in a new sheet or after a relaunch, asks the two nodes what became of
-that number before it asks for a price:
+agree on the receipt, or no receipt came in time. A fourth is the app itself going away (iOS
+ending it, a crash) between asking the wallet and hearing back. That sheet sends nothing more,
+but a person can open a new one, and the wallet would give the new swap the next transaction
+number, so both could land. So, since 2026-12-01:
+
+- Before each approval and each swap the executor reads the wallet's transaction number from
+  two Base nodes (the sheet says "Checking your wallet on Base", before Face ID). **With no
+  node to ask, nothing is sent**: "The app could not reach Base to check your wallet. Check
+  your connection, then try again." (a send can be confirmed again from the same review; a
+  trade needs a new review).
+- **The marker (the wallet, that number, the time) is written BEFORE the wallet is asked**, and
+  the wallet is handed the same number: `WalletSigner.send(_:permit:nonce:)`. The signer never
+  picks a number of its own and never lets Coinbase pick one; with none it refuses
+  (`SendRefusal.noNonce`) before the backend is touched. The permit's id goes along as
+  Coinbase's idempotency key.
+- The marker is removed only on an outcome the app SAW: the wallet refused before anything
+  left the phone, or two nodes agree on a receipt (confirmed or rejected). A lost answer, an
+  answer that is not a hash, an unconfirmed or unseen receipt, or the app ending: it stays.
+
+The next Review, in a new sheet or after a relaunch, asks the two nodes what became of that
+number before it asks for a price:
 
 - still pending: "Your last transaction from this wallet may still be on its way. Wait a
   minute, then try again." No review, nothing to confirm.
 - mined: "Your last transaction from this wallet did go out. Look at Activity on the Wallet tab
   before you send or trade again." Said once; the next Review goes through.
-- unused, with nothing pending, for two minutes: the hold is dropped.
-- no number was read, or no node answers: the hold lasts ten minutes.
+- unused, with nothing pending, for two minutes: the hold is dropped, but the number is kept
+  as "released" (`SendHoldStore.released`). At the next Confirm, before Face ID, the new
+  transaction takes exactly that number when Base's count still equals it, so the lost one can
+  never land after it; if the count has moved on, the sheet says "did go out" or "may still be
+  on its way" instead.
+- a marker with a number, and no node answers: it HOLDS (it is never dropped on time alone).
+  Only a marker with no number runs out, after ten minutes.
 
 Continue checks once more that no marker was left since the review was shown. The marker is one
 per phone and Send reads and writes the same one: a swap that is held also holds Send, and a
 send that is held also holds the trade sheet. A marker left by another wallet holds nothing.
 `SendHold.swift` is compiled into every build, as the executor is; nothing in a Release build
-makes an executor or a sheet, so nothing there reads a node or writes a marker.
+makes an executor or a sheet, so nothing there reads a node or writes a marker, and the linker
+drops the hold's sentences from the Release binary (`Scripts/release-proof.sh` checks).
+Tests: `PantessaTests/Fix3InFlightTests.swift`, `Fix3ExactSellTests.swift`, `TradeHoldTests.swift`.
 
 Nothing here has been signed for real. The first trade is the founder's, by hand: see
 "Before the first real trade".
@@ -507,7 +546,8 @@ the Send button.
 **Send** is a sheet with two screens.
 
 1. **The form.** USDC or ETH, an amount in the token's own units, and the recipient (typed, or
-   Paste, which also takes the `ethereum:0x…@8453` form other wallets show). "Max" for USDC only:
+   Paste, which also takes the `ethereum:0x…@8453` form other wallets show; a pasted code with
+   no `@8453` is taken, with the note "This code names no network. The app sends on Base."). "Max" for USDC only:
    some ETH has to stay to pay the network fee. A comma is read as the decimal point only on an
    iPhone whose own keyboard types one; elsewhere "1,234" is refused, not guessed.
 2. **Review.** You send, To (the whole address in groups of four, with its checksum capitals),
@@ -537,15 +577,20 @@ transaction (`SendGuard.issue(forTransfer:)`, the second and only other way to g
 `SendPermit`; compiled into Debug builds only). Then one send. "Sent" appears only after two
 Base nodes agree on the receipt. If the wallet's answer is lost after it was asked to sign, the
 sheet says "We could not confirm whether your send went out." with a basescan link, and offers
-no retry.
+no retry. The sheet has no callback to its caller: `SendModel.sentHash` is nil until that sheet
+saw the send confirm, and whoever opened the sheet reads it when the sheet closes (the Wallet
+tab and Ask both do).
 
-**After an unseen outcome** (`Guard/SendHold.swift`). That send leaves a marker on the phone with
-the transaction number it would have used. The next Review, even after a relaunch, first asks
+**After an unseen outcome** (`Guard/SendHold.swift`). The rules are the trade sheet's, above:
+the marker is written before the wallet is asked, the send carries the number in the marker,
+with no node to ask nothing is sent, and Confirm refuses while a marker left since the review
+is there. The next Review, even after a relaunch, first asks
 two Base nodes what became of that number: still pending, "Your last transaction from this
 wallet may still be on its way. Wait a minute, then try again."; mined, "Your last transaction
 from this wallet did go out. Look at Activity on the Wallet tab before you send or trade
 again." (once, then sending is open again); unused and nothing pending for two minutes, the
-hold is dropped. With no number or no node to ask, the hold lasts ten minutes. The trade sheet
+hold is dropped and its number kept for the next transaction. A marker with a number holds
+while no node answers. The trade sheet
 leaves and reads the same marker (see "The trade sheet"), which is why the sentences say
 "transaction": the one that is held may have been a send, a swap or a swap's approval.
 
@@ -625,14 +670,21 @@ becomes a space and waits for Go: pasted text must never run by itself.
 **Words from outside the app.** Another screen, a link, the Home Screen action or an intent
 can ask for the prompt through `AppRouter.openAsk`. The Ask icon that is on screen, with
 nothing over it, opens the prompt with those words TYPED IN. It never runs them, it waits for
-an open sheet to close, and a request nobody answers in five seconds is forgotten.
+an open sheet to close, and a request nobody answers in five seconds is forgotten. When the
+words came from outside the app (a link, or a sentence given to the "Ask Pantessa" intent) the
+prompt says so in magenta above the read-back line, until the person changes them: "These
+words came from a link. Read them before you press Go."
+A request for a CHART is dropped while any sheet is up (`Presented.anything` in
+`App/AppRouter.swift`), so "Open a chart" from Siri cannot take the page from under a trade
+sheet with a swap in flight.
 
 Ask signs nothing. It fills in the trade sheet or the send sheet, and those keep every check
-they had: the guard, the review, Face ID, the permit. An amount typed in ETH for a swap becomes
-dollars at the app's own price, rounded DOWN to the cent (the trade sheet is sized in dollars),
-so the swap never sells more than was typed and the line under the field says "Sell about
-0.001 ETH"; the review is what is signed. Dollars of ETH in a send become ETH rounded down to
-six places. After a send or a trade that Ask opened closes, the wallet is read again, and a
+they had: the guard, the review, Face ID, the permit. An amount typed in ETH for a swap opens
+the trade sheet on exactly that much (`TradeModel.sellExactly`, at most 6 places). With more
+places than the sheet takes it becomes dollars at the app's own price, rounded DOWN to the
+cent, so the swap never sells more than was typed. The line under the field says "Sell about
+0.001 ETH" in both cases; the review is what is signed. Dollars of ETH in a send become ETH
+rounded down to six places. After a send or a trade that Ask opened closes, the wallet is read again, and a
 confirmed send shows on the Wallet tab's Activity row at once.
 
 **Chain marks.** Each holding on the Wallet tab, and the Network row of a send's review, shows
@@ -640,8 +692,8 @@ the chain's mark beside its name (`Wallet/Tab/ChainLogo.swift`, art in `Assets.x
 the site's own set). A chain with no mark shows a quiet dot.
 
 Not built: the apps page's own sections (each app's numbers), the chat's answers to questions,
-any token, chain or app beyond ETH and USDC on Base in the app itself, a swap from Ask sized in
-an exact amount of ETH.
+any token, chain or app beyond ETH and USDC on Base in the app itself, dollars on the review
+of a send that was sized in dollars.
 
 ```sh
 Scripts/shot.sh out.png -wallet YES -walletPreview ready -demoLinks YES -walletBalances sample -ask "swap \$1.32 worth of ETH to USDC on base"
@@ -703,7 +755,13 @@ Do the first real trade's steps 1 to 3 first (same wallet as the site, funded sm
    number of wei, as the SDK's README and demo do (`value: "1000000000000000"`, "Value (wei)");
    no ETH value has been through `CDPCore` from this app yet, so the first one is the proof.
 6. "We could not confirm whether your send went out": read the wallet on basescan before
-   anything else; do not send again until you have.
+   anything else; do not send again until you have. If nothing is there, the first suspect is
+   new on 2026-12-01: the app now names the transaction number itself and sends an
+   idempotency key (the permit's id) with it, and nobody has seen Coinbase accept the two
+   together (`Wallet/CDPWallet.swift`, `sendTransaction`).
+7. Once a send has worked: start another 1 USDC send and, while the sheet waits for Base,
+   swipe the app away. Open it and press Review at once. It must say "Your last transaction
+   from this wallet may still be on its way…" or "…did go out", never open a clean review.
 
 ## Before the first real trade
 
