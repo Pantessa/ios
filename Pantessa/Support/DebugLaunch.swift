@@ -175,10 +175,16 @@ enum DebugLaunch {
     /// `-walletPreview ready|mfa|signedout` (needs `-wallet YES`): the app's wallet runs on a
     /// stand-in backend that talks to nothing, to see the wallet screens. Never Coinbase.
     static var walletPreview: String? { defaults.string(forKey: "walletPreview")?.lowercased() }
-    /// `-walletBalances sample|error`: the wallet card's balances without the network.
+    /// `-walletBalances sample|error`: the wallet card's balances without the network. The
+    /// Wallet tab reads it too (and `empty`): made-up holdings and activity, or a failed read.
     static var walletBalances: String? { defaults.string(forKey: "walletBalances")?.lowercased() }
     /// `-walletScreen card|receive|methods`: push that wallet page when the account screen shows.
+    /// On the Wallet tab (`-tab wallet`): `receive` or `activity`.
     static var walletScreen: String? { defaults.string(forKey: "walletScreen")?.lowercased() }
+    /// `-sendDemo entry|review|done|checksum|nogas|toomuch|unconfirmed|unknown|rejected`: with
+    /// `-tab wallet` (and `-wallet YES`), open the send sheet in that state with `MockSigner`
+    /// and made-up balances. Nothing is sent. See `Wallet/Send/SendDemo.swift`.
+    static var sendDemo: String? { defaults.string(forKey: "sendDemo")?.lowercased() }
     // MARK: End lane join -------------------------------------------------------
 
     // BEGIN lane studies (squad ios-chart)

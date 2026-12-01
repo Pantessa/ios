@@ -102,7 +102,8 @@ struct PantessaApp: App {
 
 struct RootView: View {
     enum Tab: String {
-        case markets, links, about
+        /// `wallet` exists only while `Features.wallet` is on (Debug builds).
+        case markets, wallet, links, about
     }
 
     @Environment(Account.self) private var account
@@ -141,7 +142,7 @@ struct RootView: View {
 
     @State private var tab: Tab = {
         #if DEBUG
-        if let raw = DebugLaunch.tab, let tab = Tab(rawValue: raw) { return tab }
+        if let raw = DebugLaunch.tab, let tab = Tab(rawValue: raw), tab != .wallet || Features.wallet { return tab }
         #endif
         return .markets
     }()
@@ -150,6 +151,7 @@ struct RootView: View {
     private func tabLabel(_ title: String, _ glyph: TabGlyph) -> some View {
         let picked: Bool = switch glyph {
         case .markets: tab == .markets
+        case .wallet: tab == .wallet
         case .links: tab == .links
         case .about: tab == .about
         }
@@ -182,6 +184,14 @@ struct RootView: View {
             MarketsView()
                 .tabItem { tabLabel("Markets", .markets) }
                 .tag(Tab.markets)
+            // Wallet tab: balances, send and receive. Switch on only; no Release build has it.
+            #if DEBUG
+            if Features.wallet {
+                WalletTabView()
+                    .tabItem { tabLabel("Wallet", .wallet) }
+                    .tag(Tab.wallet)
+            }
+            #endif
             LinksView()
                 .tabItem { tabLabel("Links", .links) }
                 .tag(Tab.links)

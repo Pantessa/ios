@@ -8,8 +8,9 @@ It reads the JSON routes of https://www.pantessa.com.
   pantessa.com" hands the trade to the site, where the visitor's own wallet signs.
 - **Switch on** (Debug builds only: the default on a real iPhone, `-wallet YES` in a simulator): a wallet inside the app (Coinbase's
   embedded wallet, `CDPCore`) can sign, and ETH's chart opens a spot-swap sheet (ETH and USDC
-  on Base, through Uniswap). Every send is checked by the app and confirmed with Face ID. See
-  "The account flow and the wallet switch" and "The trade sheet".
+  on Base, through Uniswap). A fourth tab, **Wallet**, shows what the wallet holds and can send
+  and receive ETH and USDC on Base. Every send is checked by the app and confirmed with Face ID.
+  See "The account flow and the wallet switch", "The trade sheet" and "The Wallet tab and Send".
 
 Started 2026-11-19. Version 1.0 (build 1). iPhone only, portrait, iOS 17 and later.
 
@@ -19,6 +20,7 @@ Started 2026-11-19. Version 1.0 (build 1). iPhone only, portrait, iOS 17 and lat
 |---|---|---|
 | **Markets** | Watchlist, Stocks, Crypto, Perps. Search. Live price and day change, refreshed every 20 seconds. | `GET /api/quotes`, `GET /api/markets/viz/sparks` |
 | **Chart** (tap a market) | Candles at 1m, 15m, 1H, 4H, 1D. Scroll sideways. Press and hold to read one candle. Star to watch. Share. "Trade X on pantessa.com" (the hand-off; with the switch on, ETH shows "Trade ETH" instead, the in-app sheet). | `GET /api/charts/candles` |
+| **Wallet** (switch on only) | The total in dollars, Send and Receive, and every holding on every chain the site covers, richest first. Small balances and the activity list are one tap away. Send: ETH or USDC on Base to an address, checked by the app and confirmed with Face ID. | `GET /api/wallet`, Base RPC |
 | **Links** | Signed out: the public board, and the door to connect (sign in, or pair with a computer). Connected: earnings, the funnel across all links (opened, connected, built, signed, settled), signed volume by week, and each link's own progress. | `GET /api/links/board`, `GET /api/intent-links`, `GET /api/intent-links/handle`, `/api/app/token`, `/api/app/me` |
 | **About** | The account row (the same flow) and Sign out, contact, privacy, terms, version. Debug: the wallet switch and the wallet diagnostics. | |
 | **"Called it"** (from a chart, or a link) | One X account's calls on one market, judged by what the price did next: called it, missed, no real move, too early to say. | `GET /api/x/record`, `GET /api/x/handles` |
@@ -124,7 +126,7 @@ Every launch argument (Debug only, `Support/DebugLaunch.swift` and the files it 
 
 | Argument | Does |
 |---|---|
-| `-tab markets\|links\|about` | open on that tab |
+| `-tab markets\|wallet\|links\|about` | open on that tab (`wallet` only with the switch on) |
 | `-chart SYM`, `-section stocks\|crypto\|perps`, `-search text` | open a chart, a Markets section, a search |
 | `-chartScroll bottom`, `-scrollBottom YES`, `-kitScroll id` | scroll for a screenshot (`-holdCandle` is gone: use `-chartCrosshair N`, see "Chart") |
 | `-called handle/SYM`, `-open <url>`, `-arrive SYM`, `-arriveKeep YES`, `-arriveLeave YES` | "Called it", a link, flow C |
@@ -138,7 +140,8 @@ Every launch argument (Debug only, `Support/DebugLaunch.swift` and the files it 
 | `-apiBase http://localhost:PORT`, `-pairCode XXXX-XXXX` | a local server; pair on launch |
 | `-wallet YES\|NO` | THE switch, for this launch (About → Debug keeps it, UserDefaults `features.wallet`). Default: on on a real iPhone, off in a simulator |
 | `-accountFlowNative email\|code\|working\|notallowed\|attestation\|mfa\|offline\|closed\|ready\|differentwallet`, `-openDetails YES` | the in-app sign-in's states (a stand-in, talks to nothing) |
-| `-walletPreview ready\|mfa\|signedout`, `-walletBalances sample\|error`, `-walletScreen card\|receive\|methods` | the wallet screens (stand-ins) |
+| `-walletPreview ready\|mfa\|signedout`, `-walletBalances sample\|error\|empty`, `-walletScreen card\|receive\|methods` (on the Wallet tab: `receive\|activity`) | the wallet screens and the Wallet tab (stand-ins) |
+| `-sendDemo entry\|review\|done\|checksum\|nogas\|toomuch\|unconfirmed\|unknown\|rejected` | with `-tab wallet`: the send sheet in a state, with `MockSigner`, made-up balances and the "Demo, nothing is sent" band |
 | `-tradeDemo entry\|review\|signing\|done\|blocked\|failed\|reconfirm\|unconfirmed\|unknown\|noprice\|shape\|mismatch` | the trade sheet in a state, with `MockSigner` and the "Demo, nothing is sent" band |
 | `-walletSpike YES` | wallet diagnostics (real Coinbase calls on tap) |
 
@@ -299,7 +302,8 @@ at the next launch).
   Apple / Add Google through Coinbase's linking; "Manage on pantessa.com" opens
   `/dashboard#sign-in-methods`), and **Signing**: "Ready to sign", or "Signing needs a second
   step this version of the app cannot do yet." when the user has MFA enrolled (SDK 0.1.1 cannot
-  answer the MFA prompt). There is no send, swap or transfer button in these screens.
+  answer the MFA prompt). There is no send, swap or transfer button in these screens; sending
+  is on the Wallet tab (below).
 
 Launch arguments for this (Debug only):
 
@@ -344,6 +348,110 @@ is compiled out of Release builds.
 
 Nothing here has been signed for real. The first trade is the founder's, by hand: see
 "Before the first real trade".
+
+## The Wallet tab and Send (switch on only)
+
+The second tab, between Markets and Links. It exists only while `Features.wallet` is on, so no
+Release build has it (`WalletTabUITests.testSwitchOffHasNoWalletTab`). Code: `Pantessa/Wallet/Tab/`
+and `Pantessa/Wallet/Send/`; the checks are in `Pantessa/Wallet/Guard/TransferGuard.swift`.
+
+**At rest** the tab shows four things: the total in dollars, the short address with a copy
+button, Send and Receive, and the holdings. Each holding is a token on a chain ("ETH, Base"),
+with the amount and its dollar value, richest first across every chain. Anything worth under a
+cent or with no price sits behind "Small balances (n)". The activity list is a row at the bottom
+that opens its own page. Nothing else is on the screen.
+
+- **Where the numbers come from.** `GET /api/wallet?address=0x…`, the read behind the site's
+  Wallet panel: every chain the site covers, priced. Public by address; no token is sent. Read
+  when the tab comes on screen (not again within 30 s), on pull to refresh, and twice after a
+  send. A failed refresh keeps the last read and says so. A chain that did not answer is named,
+  never shown as zero.
+- **Whose wallet.** The wallet on this iPhone. If its session ended but the account is still
+  connected, the tab keeps reading the account's address, Receive still works, and Send becomes
+  "Log in to send" (the account flow, providers only). When the account and the wallet are
+  different addresses the tab says so and Send is off.
+- **Names anyone can make up.** Anyone can send a wallet a token named like a web address or a
+  sentence. A holding whose symbol is not 1 to 12 letters, digits, `_` or `-` is not listed; in
+  the activity list it reads "Received a token". On Base a token called USDC at any address but
+  the real one is not listed, nor is anything called ETH that is not the chain's own coin. An
+  activity row's link is built in the app from the chain and the hash (basescan, etherscan,
+  arbiscan, Optimism's etherscan, Robinhood Chain's blockscout); the link the site sends is
+  never opened. The other side of a transfer is shown only when it reads as an address.
+- **Receive** is the same screen as before (QR, Copy, Share, "Only send assets on Base to this
+  address.").
+
+**Send** is a sheet with two screens.
+
+1. **The form.** USDC or ETH, an amount in the token's own units, and the recipient (typed, or
+   Paste, which also takes the `ethereum:0x…@8453` form other wallets show). "Max" for USDC only:
+   some ETH has to stay to pay the network fee. A comma is read as the decimal point only on an
+   iPhone whose own keyboard types one; elsewhere "1,234" is refused, not guessed.
+2. **Review.** You send, To (the whole address in groups of four, with its checksum capitals),
+   Network: Base, "A send cannot be undone. Check the address.", then "Confirm with Face ID".
+
+The app builds the transaction itself: nothing about a send comes from the server. The guard
+(`TransferGuard`) then reads its own bytes back with the reader the trade guard uses and refuses
+if they say anything but this recipient and this amount. It refuses, with one sentence each:
+
+- a token other than ETH or USDC on Base, or a wallet other than the one signing;
+- an amount that is not a plain ASCII decimal, is zero, or has more decimals than the token;
+- a recipient that is not `0x` + 40 hex; a mixed-case address whose capitals do not match its
+  checksum (EIP-55, `Guard/Keccak.swift`); your own address; the zero and burn addresses, the
+  USDC and WETH contracts and the Uniswap router;
+- a pasted code for another chain, or one that names a function (a token-transfer code starts
+  with the token contract, not the person);
+- more than the balance; an ETH send that leaves under 0.00001 ETH for the fee
+  (`TransferGuard.feeReserveWei`, a floor to tune, not an estimate); a USDC send from a wallet
+  with no ETH at all.
+
+The amount on the review is written from the same digits that are signed, to the last wei
+(never through a number formatter).
+
+On Confirm the balance is read again from Base, the guard runs, Face ID is asked (the sheet
+says "Send 5 USDC to 0x5aAe…eAed"), and a single-use permit is made for exactly that
+transaction (`SendGuard.issue(forTransfer:)`, the second and only other way to get a
+`SendPermit`; compiled into Debug builds only). Then one send. "Sent" appears only after two
+Base nodes agree on the receipt. If the wallet's answer is lost after it was asked to sign, the
+sheet says "We could not confirm whether your send went out." with a basescan link, and offers
+no retry.
+
+**After an unseen outcome** (`Send/SendHold.swift`). That send leaves a marker on the phone with
+the transaction number it would have used. The next Review, even after a relaunch, first asks
+two Base nodes what became of that number: still pending, "Your last send from this wallet may
+still be on its way."; mined, "Your last send from this wallet did go out. Look at Activity
+before sending again." (once, then sending is open again); unused and nothing pending for two
+minutes, the hold is dropped. With no number or no node to ask, the hold lasts ten minutes.
+The trade sheet does not have this hold yet.
+
+Not built: scanning a QR for the recipient (the camera permission sentence says "pairing code";
+it lives in the project file), ENS names, any token or chain beyond ETH and USDC on Base (those
+are moved on pantessa.com), a fee estimate in dollars, an address book.
+
+```sh
+Scripts/shot.sh out.png -wallet YES -walletPreview ready -demoLinks YES -walletBalances sample -tab wallet
+Scripts/shot.sh out.png ... -tab wallet -walletScreen receive|activity
+Scripts/shot.sh out.png ... -tab wallet -sendDemo entry|review|done|checksum|nogas|toomuch|unconfirmed|unknown|rejected
+Scripts/shot.sh out.png -wallet YES -walletPreview signedout -demoLinks YES -walletBalances sample -tab wallet   # "Log in to send"
+```
+
+Nothing here has been sent for real. The first send is the founder's, by hand: see "Before the
+first real send".
+
+## Before the first real send
+
+Do the first real trade's steps 1 to 3 first (same wallet as the site, funded small on Base).
+
+1. Wallet tab: the total and the Base rows match what pantessa.com shows for the same account.
+2. Send **1 USDC** to an address you own in another wallet. Paste it; do not type it.
+3. On Review: the whole address matches the other wallet's, character for character.
+4. Confirm with Face ID. "Sent" → basescan: `to` is the USDC contract 0x8335…2913, the input
+   decodes to `transfer(<your other address>, 1000000)`, status Success, `value` 0.
+5. Then **0.0005 ETH** the same way, **from a wallet holding under $2 of ETH**: `to` is your other
+   address, `value` 0.0005 ETH, no input data. The app hands the SDK the value as a decimal
+   number of wei, as the SDK's README and demo do (`value: "1000000000000000"`, "Value (wei)");
+   no ETH value has been through `CDPCore` from this app yet, so the first one is the proof.
+6. "We could not confirm whether your send went out": read the wallet on basescan before
+   anything else; do not send again until you have.
 
 ## Before the first real trade
 
@@ -510,8 +618,9 @@ Things a reviewer may question, so decide them first:
   correct, but body text is the system font. Both families are open licence and can be
   added.
 - No push notifications, no widgets, no iPad layout, no landscape.
-- In a shipped build: no trading, no link creation and no payout request. Those stay on the
-  site on purpose. The in-app spot swap exists only behind the Debug switch.
+- In a shipped build: no trading, no sending, no link creation and no payout request. Those
+  stay on the site on purpose. The in-app spot swap and the Wallet tab exist only behind the
+  Debug switch.
 
 ## Layout
 
@@ -525,7 +634,8 @@ Pantessa/
   Markets/    catalog, live quotes, list
   Chart/      candle store, candle chart, chart screen
   Account/    THE account flow, the account screen, the wallet switch (Features)
-  Wallet/     the in-app wallet (AppWallet, CDP adapter, SIWE, Base RPC), Guard/ (trade checks), screens
+  Wallet/     the in-app wallet (AppWallet, CDP adapter, SIWE, Base RPC), Guard/ (trade and send checks),
+              Tab/ (the Wallet tab), Send/ (the send sheet), screens
   Trade/      the trade sheet, its model, the executor, the wire, the Debug demo
   Links/      account and Keychain, connecting (sign in, pair, key), links store and screens
   About/      about screen
