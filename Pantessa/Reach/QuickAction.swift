@@ -29,8 +29,8 @@ enum QuickAction {
     }
 
     /// iOS keeps the list between launches, so it is written every time, both ways.
-    @MainActor static func refresh(_ application: UIApplication = .shared) {
-        application.shortcutItems = items(walletOn: Features.wallet)
+    @MainActor static func refresh(_ application: UIApplication? = nil) {
+        (application ?? UIApplication.shared).shortcutItems = items(walletOn: Features.wallet)
     }
 
     /// Leaves the action's link in the inbox. True when the action was ours and the switch is on.

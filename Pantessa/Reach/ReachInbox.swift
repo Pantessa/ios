@@ -15,7 +15,11 @@ final class ReachInbox {
 
     private(set) var pending: URL?
 
+    /// Only the two kinds of link this lane makes are let in: an ask link and a market
+    /// link. A sign-in return, a pair link or anything else is dropped here, so the inbox
+    /// can never be a second way to the account or the wallet.
     func deliver(_ url: URL) {
+        guard AskLink(url: url) != nil || MarketLink(url: url) != nil else { return }
         pending = url
     }
 

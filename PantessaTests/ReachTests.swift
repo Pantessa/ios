@@ -216,6 +216,23 @@ struct ReachInboxTests {
         #expect(inbox.take() == nil)
         #expect(inbox.pending == nil)
     }
+
+    /// The inbox carries an ask link or a market link and nothing else: never a sign-in
+    /// return, a pair link, the wallet's callback or a web page.
+    @Test func onlyAskAndMarketLinksAreLetIn() throws {
+        let inbox = ReachInbox()
+        for raw in ["pantessa://pair?code=ABCD2345", "pantessa://connect?code=abcdefghijklmnop&state=x",
+                    "com.pantessa.app://cdp-oauth-callback?code=x", "com.pantessa.app.dev://cdp-oauth-callback",
+                    "https://www.pantessa.com/chat?prompt=buy", "https://evil.example/t/ETH",
+                    "pantessa://ask/go?q=buy", "pantessa://about", "file:///etc/hosts"] {
+            inbox.deliver(try #require(URL(string: raw)))
+            #expect(inbox.pending == nil, "\(raw)")
+        }
+        for raw in ["pantessa://ask", "pantessa://ask?q=buy%20%245%20of%20ETH", "pantessa://t/ETH", "pantessa://x/dcinvestor/ETH"] {
+            inbox.deliver(try #require(URL(string: raw)))
+            #expect(inbox.take()?.absoluteString == raw, "\(raw)")
+        }
+    }
 }
 
 /// The intents' pure half: each makes a link the app's own parsers read back.
