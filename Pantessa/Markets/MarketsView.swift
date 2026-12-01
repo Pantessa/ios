@@ -123,6 +123,12 @@ struct MarketsView: View {
                 if tab == .watchlist, !isSearching, !showsAccountList, !store.watched.isEmpty {
                     ToolbarItem(placement: .topBarTrailing) { EditButton() }
                 }
+                // Ask: the prompt, opposite the account button. Switch on only.
+                #if DEBUG
+                if Features.wallet {
+                    ToolbarItem(placement: .topBarTrailing) { AskButton() }
+                }
+                #endif
             }
             .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search stocks and crypto")
             .autocorrectionDisabled()

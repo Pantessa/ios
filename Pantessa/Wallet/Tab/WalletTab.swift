@@ -129,6 +129,7 @@ struct WalletTabView: View {
             .screenTitle("Wallet")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { AccountButton() }
+                ToolbarItem(placement: .topBarTrailing) { AskButton() }
             }
             .refreshable {
                 if let address { await store.load(address, fresh: true) }
@@ -381,7 +382,10 @@ private struct HoldingRowView: View {
         HStack(alignment: .center, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(row.symbol).font(.ui(.body, weight: .semibold)).foregroundStyle(Palette.text)
-                Text(row.chain).font(.ui(.footnote)).foregroundStyle(Palette.muted)
+                HStack(spacing: 5) {
+                    ChainLogo(chainId: row.chainId, size: 14)
+                    Text(row.chain).font(.ui(.footnote)).foregroundStyle(Palette.muted)
+                }
             }
             Spacer(minLength: 12)
             VStack(alignment: .trailing, spacing: 2) {
