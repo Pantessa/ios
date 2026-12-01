@@ -41,7 +41,7 @@ struct SendFailure: Equatable, Sendable {
     /// The wallet's own words, shown small.
     var detail: String?
 
-    var hashLink: URL? { hash.flatMap { URL(string: "https://basescan.org/tx/\($0)") } }
+    var hashLink: URL? { hash.flatMap { EvmRPC.basescan(tx: $0) } }
     var walletLink: URL? { wallet.flatMap { URL(string: "https://basescan.org/address/\($0)") } }
 }
 
@@ -73,7 +73,13 @@ final class SendExecutor {
     private let nonces: NonceSource
     private let hold: SendHoldStore
     private let now: () -> Date
-    private var inFlight = false
+    /// Counted in `WalletTraffic` for as long as it is true (security.md N2).
+    private var inFlight = false {
+        didSet {
+            guard inFlight != oldValue else { return }
+            if inFlight { WalletTraffic.begin() } else { WalletTraffic.end() }
+        }
+    }
     /// Set the moment the transaction is handed to the signer. From then on this
     /// executor never sends again, whatever happens next.
     private(set) var handedToSigner = false
@@ -109,7 +115,13 @@ final class SendExecutor {
     /// busy, so "Change it" and Close (pressed in the same moment) can no longer leave
     /// a send running behind a screen that does not show it. False: nothing to run.
     func claim() -> Bool {
-        guard !handedToSigner, !inFlight, phase == .ready, signer.address != nil else { return false }
+        guard !handedToSigner, !inFlight, phase == .ready, let address = signer.address else { return false }
+        // security.md L2: a marker left since this review was shown (the review itself
+        // settled any older one). Nothing is asked of Base here; the send does not start.
+        if let marker = hold.marker, SendHold.isFor(marker, wallet: address) {
+            phase = .failed(SendFailure(what: SendHold.waitSentence, money: SendHold.notNow))
+            return false
+        }
         inFlight = true
         phase = .working(.checking)
         return true
@@ -126,8 +138,20 @@ final class SendExecutor {
         guard inFlight, !handedToSigner, phase == .working(.checking), let address = signer.address else { return }
         defer { inFlight = false }
 
-        // The number this send will carry, kept in case its outcome is lost.
-        let nonce = try? await nonces.counts(address).pending
+        // security.md M2: ONE number. Read here from two nodes (the larger), written in the
+        // marker, and handed to the signer, so the transaction carries exactly it. If it
+        // cannot be read, nothing is sent.
+        guard let counts = try? await nonces.counts(address) else {
+            phase = .failed(SendFailure(what: SendHold.noNumberSentence, money: Self.nothingSent, canRetry: true))
+            return
+        }
+        // An earlier transaction was dropped as "never went out": this one must take its
+        // number. If Base's count has moved on, the earlier one went out after all.
+        if let stop = SendHold.stopAtConfirm(for: address, counts: counts, store: hold, now: now()) {
+            phase = .failed(SendFailure(what: stop, money: SendHold.notNow))
+            return
+        }
+        let nonce = counts.pending
         let held: TransferBalances
         do {
             held = try await balances.balances(of: address, token: reading.token)
@@ -161,19 +185,27 @@ final class SendExecutor {
 
         phase = .working(.sending)
         handedToSigner = true
+        // security.md H1: the marker is written BEFORE the wallet is asked, so an app that
+        // is ended before the answer still holds the next Review. It is removed only when
+        // an outcome is seen (`SendHold.seen`).
+        let mine = SendHoldMarker(address: address, nonce: nonce, at: now())
+        hold.marker = mine
         let hash: String
         do {
-            hash = try await signer.send(permit.tx, permit: permit)
+            hash = try await signer.send(permit.tx, permit: permit, nonce: nonce)
+            // security.md L11: what came back must be a hash before it is asked about or
+            // linked. Anything else is an outcome the app cannot read.
+            guard EvmRPC.isHash(hash) else { throw EvmRPCError.badResponse }
         } catch is SendRefusal {
             // Refused by `SendFloor` before anything reached the wallet's backend.
+            SendHold.seen(mine, mined: false, store: hold)
             phase = .failed(SendFailure(what: "Your wallet did not send it.", money: Self.nothingSent))
             return
         } catch {
             // The signer was called and then threw (a timeout on the answer, a dropped
             // connection, the SDK's own refusal). It may be on Base. Terminal, no retry,
-            // never "nothing was sent".
+            // never "nothing was sent". The marker stays.
             let detail = (error as? WalletProblem).map { $0.sentence }
-            hold.marker = SendHoldMarker(address: address, nonce: nonce, at: now())
             phase = .failed(SendFailure(what: Self.unknownWhat, money: Self.unknownMoney, wallet: address, detail: detail))
             return
         }
@@ -183,16 +215,17 @@ final class SendExecutor {
         do {
             receipt = try await receipts.receipt(for: hash, timeout: Self.receiptTimeout)
         } catch TwoSourceReceipts.Check.unconfirmed {
-            hold.marker = SendHoldMarker(address: address, nonce: nonce, at: now())
+            // Not seen: the marker stays.
             phase = .failed(SendFailure(what: "We could not confirm what happened.",
                                         money: "Your money may have moved. Check this transaction before trying again.", hash: hash))
             return
         } catch {
-            hold.marker = SendHoldMarker(address: address, nonce: nonce, at: now())
             phase = .failed(SendFailure(what: "The send went out but the app could not see it confirm.",
                                         money: "Check it on basescan before trying again.", hash: hash))
             return
         }
+        // Two nodes agree on a receipt (confirmed or rejected): seen.
+        SendHold.seen(mine, mined: true, store: hold)
         guard receipt.succeeded else {
             phase = .failed(SendFailure(what: "The network rejected the send.",
                                         money: "Your \(reading.token.symbol) is still in your wallet; only the network fee was spent.", hash: hash))

@@ -678,7 +678,7 @@ final class PreviewWalletBackend: WalletBackend, @unchecked Sendable {
     func signMessage(address: String, message: String) async throws -> String {
         throw WalletSDKError.other("preview: nothing is signed")
     }
-    func sendTransaction(address: String, tx: EvmTx, nonce: Int?) async throws -> String {
+    func sendTransaction(address: String, tx: EvmTx, nonce: Int?, idempotencyKey: String?) async throws -> String {
         throw WalletSDKError.other("preview: nothing is sent")
     }
     func link(_ provider: WalletOAuthProvider) async throws {

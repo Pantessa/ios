@@ -158,14 +158,17 @@ private func freshSwap() throws -> SwapRefreshResponse {
         #expect(hold.marker == SendHoldMarker(address: me, nonce: 7, at: TradeFixtures.now))
     }
 
-    /// No node to ask does not stop the swap; the marker then has no number and runs on time.
-    @Test func withNoNodeToAskTheMarkerHasNoNumber() async throws {
+    /// Changed on purpose 2026-12-01 (security.md M2; was `withNoNodeToAskTheMarkerHasNoNumber`,
+    /// which expected the swap to go out with a marker that had no number): with no node
+    /// to ask, the transaction has no number, so nothing is sent and nothing is held.
+    @Test func withNoNodeToAskNothingIsSent() async throws {
         nonces.box.counts = nil
         let signer = ThrowAfterBroadcastSigner()
         let x = try executor(signer: signer)
         await x.confirm()
-        #expect(signer.broadcast.count == 1)
-        #expect(hold.marker == SendHoldMarker(address: me, nonce: nil, at: TradeFixtures.now))
+        #expect(signer.broadcast.isEmpty)
+        #expect(failure(x) == TradeFailure(what: SendHold.noNumberSentence, money: "Nothing was sent."))
+        #expect(hold.marker == nil)
     }
 
     /// The marker carries the number of the transaction that was lost, not the first one's.
@@ -273,7 +276,11 @@ private func freshSwap() throws -> SwapRefreshResponse {
         #expect(hold.marker == nil)
     }
 
-    @Test func withNoNodeTheHoldRunsOnTime() async {
+    /// Changed on purpose 2026-12-01 (security.md M2; was `withNoNodeTheHoldRunsOnTime`,
+    /// which expected a marker WITH a number to be dropped after ten minutes without
+    /// asking Base): such a marker now holds until a node answers. Only a marker with no
+    /// number (an older build's) still runs on time.
+    @Test func withNoNodeAMarkerWithANumberHolds() async {
         let model = sheet()
         hold.marker = marker
         nonces.box.counts = nil
@@ -281,6 +288,16 @@ private func freshSwap() throws -> SwapRefreshResponse {
         await model.review()
         #expect(model.stage == .problem(SendHold.waitSentence))
         #expect(hold.marker == marker)
+        clock.now = TradeFixtures.now + SendHold.blind
+        await model.review()
+        #expect(model.stage == .problem(SendHold.waitSentence))
+        #expect(hold.marker == marker)
+
+        let blind = SendHoldMarker(address: me, nonce: nil, at: TradeFixtures.now)
+        hold.marker = blind
+        clock.now = TradeFixtures.now + SendHold.blind - 1
+        await model.review()
+        #expect(model.stage == .problem(SendHold.waitSentence))
         clock.now = TradeFixtures.now + SendHold.blind
         await model.review()
         #expect(hold.marker == nil)

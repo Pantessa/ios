@@ -9,10 +9,12 @@ import Testing
 final class ThrowAfterBroadcastSigner: WalletSigner, @unchecked Sendable {
     var address: String? = TradeFixtures.wallet
     private(set) var broadcast: [EvmTx] = []
+    private(set) var nonces: [Int?] = []
     func signMessage(_ text: String) async throws -> String { "0x" }
-    func send(_ tx: EvmTx, permit: SendPermit?) async throws -> String {
+    func send(_ tx: EvmTx, permit: SendPermit?, nonce: Int?) async throws -> String {
         try SendFloor.check(tx, permit: permit)
         broadcast.append(tx)
+        nonces.append(nonce)
         throw URLError(.timedOut)
     }
 }
