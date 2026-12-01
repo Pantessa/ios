@@ -478,7 +478,7 @@ struct AskSheet: View {
             }
         }
         .task {
-            if runAtOnce, !text.isEmpty { go() }
+            if runAtOnce, !text.isEmpty { go(atLaunch: true) }
         }
     }
 
@@ -551,10 +551,18 @@ struct AskSheet: View {
                 HStack(alignment: .firstTextBaseline) {
                     Text("Recent").kitLabel()
                     Spacer()
-                    Button("Clear") { recents.clear() }
-                        .font(.ui(.footnote))
-                        .foregroundStyle(Palette.muted)
-                        .accessibilityLabel("Clear recent sentences")
+                    // The kit's quiet button (violet words), at the label's size, with a
+                    // full-height target that does not push the list down.
+                    Button { recents.clear() } label: {
+                        Text("Clear")
+                            .font(.ui(.footnote, weight: .semibold))
+                            .foregroundStyle(Palette.violet)
+                            .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.vertical, -14)
+                    .accessibilityLabel("Clear recent sentences")
                         .accessibilityIdentifier("ask.recents.clear")
                 }
                 .padding(.bottom, 4)
@@ -601,7 +609,9 @@ struct AskSheet: View {
         .accessibilityIdentifier("ask.go")
     }
 
-    private func go() {
+    /// `atLaunch`: run by the `-askGo` launch argument, not by a person. Such a run never
+    /// leaves the app by itself.
+    private func go(atLaunch: Bool = false) {
         let asked = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !working, !asked.isEmpty else { return }
         working = true
@@ -622,7 +632,14 @@ struct AskSheet: View {
             case .problem(let sentence):
                 outcome = .problem(sentence)
                 focused = true
-            case .handOff: outcome = .handOff(asked)
+            case .handOff:
+                outcome = .handOff(asked)
+                // The line under the field said "Opens on pantessa.com." before Go was
+                // pressed, so Go opens it. The link stays here for coming back.
+                if !atLaunch {
+                    recents.remember(asked)
+                    openURL(Site.ask(asked))
+                }
             case .logIn: outcome = .logIn
             case .nothing: outcome = .none
             }

@@ -46,7 +46,7 @@ enum AskExamples {
                 return chart.isEmpty ? plain : List(title: "Your \(symbol)", sentences: chart)
             }
             let sell = symbol == "USDC" ? "Swap 5 USDC to ETH on \(chain)" : "Sell $5 of \(symbol) on \(chain)"
-            return List(title: "Your \(symbol)", sentences: [sell] + chart)
+            return List(title: "Your \(symbol) on \(chain)", sentences: [sell] + chart)
         }
     }
 

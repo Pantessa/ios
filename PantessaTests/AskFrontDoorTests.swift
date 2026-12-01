@@ -215,13 +215,13 @@ private func chart(_ symbol: String) -> AskCommand { .go(.chart(symbol)) }
         // The same tokens on another chain are not the app's to move: the chain is named,
         // so the sentence is handed off instead of being run on Base.
         let far = AskExamples.list(for: .holding(symbol: "USDC", chainId: 42161), markets: markets)
-        #expect(far == AskExamples.List(title: "Your USDC", sentences: ["Swap 5 USDC to ETH on Arbitrum"]))
+        #expect(far == AskExamples.List(title: "Your USDC on Arbitrum", sentences: ["Swap 5 USDC to ETH on Arbitrum"]))
         #expect(AskReader.read(far.sentences[0], markets: markets) == .handOff)
         let farEth = AskExamples.list(for: .holding(symbol: "ETH", chainId: 1), markets: markets)
-        #expect(farEth.sentences == ["Sell $5 of ETH on Ethereum", "Chart ETH"])
+        #expect(farEth == AskExamples.List(title: "Your ETH on Ethereum", sentences: ["Sell $5 of ETH on Ethereum", "Chart ETH"]))
         #expect(AskReader.read(farEth.sentences[0], markets: markets) == .handOff)
         let sol = AskExamples.list(for: .holding(symbol: "SOL", chainId: 8453), markets: markets)
-        #expect(sol.sentences == ["Sell $5 of SOL on Base", "Chart SOL"])
+        #expect(sol == AskExamples.List(title: "Your SOL on Base", sentences: ["Sell $5 of SOL on Base", "Chart SOL"]))
         #expect(AskReader.read(sol.sentences[0], markets: markets) == .handOff)
     }
 

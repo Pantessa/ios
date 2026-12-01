@@ -29,7 +29,7 @@ struct AskReading: Equatable, Sendable {
     static let reviewDetail = "In the app. You review it before anything is signed."
     static let placeDetail = "In the app."
     static let siteLine = "Opens on pantessa.com."
-    static let siteDetail = "With your words typed in. You sign there, in your own wallet."
+    static let siteDetail = "With your words typed in. You sign there."
 
     /// What Go would do with these words right now. Nil when nothing is typed.
     static func of(_ text: String, markets: AskMarkets = .bundled) -> AskReading? {
