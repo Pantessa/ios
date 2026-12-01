@@ -4,11 +4,15 @@ import Observation
 // Lane trade (squad app-transact, 2026-11-30): runs a built swap's steps in order,
 // one in flight at a time, each behind the guard and device authentication.
 //
-//   ready(0) ─confirm→ authorizing → sending → waiting ─receipt ok→ (approve) refreshing ─→ ready(1)
+//   ready(0) ─confirm→ checking (nonce) → authorizing → sending → waiting ─receipt ok→ (approve) refreshing ─→ ready(1)
 //                                                                     │ pending ×4, 2.5 s apart
 //                                                                     └ worse minimum → reconfirm ─accept→ ready(1)
-//   ready(last) ─confirm→ authorizing → sending → waiting ─receipt ok→ done
+//   ready(last) ─confirm→ checking (nonce) → authorizing → sending → waiting ─receipt ok→ done
 //   any refusal / failure → failed(what happened to the money)   expired before any send → expired (re-quote)
+//
+// 2026-12-01: an outcome the app never saw (the signer threw after it was called, or the
+// receipt could not be confirmed) leaves the same marker Send leaves (`Wallet/Guard/SendHold.swift`),
+// so a new sheet cannot send another transaction while this one may still land.
 
 /// The site's swap routes, behind a protocol so tests stub them.
 protocol SwapAPI: Sendable {
@@ -81,7 +85,7 @@ struct TradeFailure: Equatable, Sendable {
 
 @MainActor @Observable
 final class SwapExecutor {
-    enum Work: Equatable { case authorizing, sending, waiting(String), refreshing }
+    enum Work: Equatable { case checking, authorizing, sending, waiting(String), refreshing }
 
     enum Phase: Equatable {
         /// Waiting for the person to confirm step `index`.
@@ -110,6 +114,11 @@ final class SwapExecutor {
     private let api: SwapAPI
     private let receipts: ReceiptSource
     private let authenticator: DeviceAuthenticator
+    /// The hold after an unseen outcome: where the wallet's transaction number is read,
+    /// and where the marker is left. No defaults: every caller says which, so no test
+    /// reaches a Base node or `UserDefaults.standard` by leaving them out.
+    private let nonces: NonceSource
+    private let hold: SendHoldStore
     private let now: @Sendable () -> Date
     private let sleep: @Sendable (Duration) async throws -> Void
     private var cancelled = false
@@ -136,6 +145,7 @@ final class SwapExecutor {
 
     init(build: SwapBuild, intent: TradeIntent, signer: WalletSigner, api: SwapAPI,
          receipts: ReceiptSource, authenticator: DeviceAuthenticator,
+         nonces: NonceSource, hold: SendHoldStore,
          now: @escaping @Sendable () -> Date = { Date() },
          sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }) {
         self.build = build
@@ -144,6 +154,8 @@ final class SwapExecutor {
         self.api = api
         self.receipts = receipts
         self.authenticator = authenticator
+        self.nonces = nonces
+        self.hold = hold
         self.now = now
         self.sleep = sleep
         self.phase = .ready(0)
@@ -169,6 +181,13 @@ final class SwapExecutor {
         build.steps.indices.contains { build.steps[$0].kind == .approve && $0 < hashes.count }
     }
 
+    /// Leaves the marker for a transaction that may still land. `nonce` is the number it
+    /// would have used, nil when Base could not be asked (the hold then runs on time alone).
+    private func leaveHold(nonce: Int?) {
+        guard let address = signer.address else { return }
+        hold.marker = SendHoldMarker(address: address, nonce: nonce, at: now())
+    }
+
     private var moneyNow: String {
         approvalDone
             ? "The approval went through; the swap did not. Your \(sellSymbol) is still in your wallet."
@@ -183,6 +202,14 @@ final class SwapExecutor {
         inFlight = true
         defer { inFlight = false }
         let step = build.steps[index]
+
+        // The number this transaction will carry, kept in case its outcome is lost. Read
+        // before the guard and Face ID, so nothing stands between the permit and the send.
+        phase = .working(index, .checking)
+        var nonce: Int?
+        if let address = signer.address { nonce = try? await nonces.counts(address).pending }
+        if cancelled { stop(); return }
+        if swapSent || outcomeUnknown { return }
 
         phase = .working(index, .authorizing)
         let permit: SendPermit
@@ -226,6 +253,7 @@ final class SwapExecutor {
             // harmless but the swap after it is not.
             outcomeUnknown = true
             swapSent = true
+            leaveHold(nonce: nonce)
             let what = step.kind == .approve
                 ? "We could not confirm whether your approval was sent."
                 : Self.unknownWhat
@@ -238,11 +266,13 @@ final class SwapExecutor {
         do {
             receipt = try await receipts.receipt(for: hash, timeout: Self.receiptTimeout)
         } catch TwoSourceReceipts.Check.unconfirmed {
+            leaveHold(nonce: nonce)
             phase = .failed(TradeFailure(
                 what: "We could not confirm what happened.",
                 money: "Your money may have moved. Check this transaction before trying again.", hash: hash))
             return
         } catch {
+            leaveHold(nonce: nonce)
             let what = step.kind == .approve ? "approval" : "swap"
             phase = .failed(TradeFailure(
                 what: "The \(what) was sent but the app could not see it confirm.",

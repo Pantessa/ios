@@ -8,6 +8,7 @@ import Foundation
 //   xcrun simctl launch booted com.pantessa.app -wallet YES -chart ETH -tradeDemo review
 //   states: entry | review | signing | done | blocked | failed | reconfirm
 //           | unconfirmed | noprice | shape | mismatch | unknown   (lane qa: the fix-ios refusals)
+//           | held   (an earlier transaction from this wallet may still be on its way: no review)
 
 enum TradeDemo {
     static let wallet = "0x7eCA937acC3E65a7f12bF50dBA2015E551Ab261c"
@@ -37,6 +38,13 @@ enum TradeDemo {
         func send(_ tx: EvmTx, permit: SendPermit?) async throws -> String { throw URLError(.timedOut) }
     }
 
+    /// Demo only: the wallet's transaction counts, without a node. `pending` above `mined`
+    /// is one transaction still on its way (`held`).
+    private struct Nonces: NonceSource {
+        var onItsWay = false
+        func counts(_ address: String) async throws -> NonceCounts { NonceCounts(mined: 7, pending: onItsWay ? 8 : 7) }
+    }
+
     /// Demo only: there is no real key behind `MockSigner`, so there is nothing to protect.
     private struct DemoAuthenticator: DeviceAuthenticator {
         func authenticate(reason: String) async throws {}
@@ -57,8 +65,11 @@ enum TradeDemo {
                                     tx: EvmTx(to: swap.tx.to, data: worse, value: "0", chainId: 8453), validUntil: validUntil))
         }
         let signer: WalletSigner = state == "unknown" ? LostAnswerSigner() : MockSigner(address: wallet)
+        // The marker lives in memory: a demo never writes the phone's real hold.
+        let hold = MemorySendHoldStore(state == "held" ? SendHoldMarker(address: wallet, nonce: 7, at: now()) : nil)
         let model = TradeModel(symbol: "ETH", price: state == "noprice" ? nil : 1643.9, isDemo: true, api: Site(refreshAnswer: answer),
-                               receipts: Receipts(unconfirmed: state == "unconfirmed"), authenticator: DemoAuthenticator(), now: now,
+                               receipts: Receipts(unconfirmed: state == "unconfirmed"), authenticator: DemoAuthenticator(),
+                               nonces: Nonces(onItsWay: state == "held"), hold: hold, now: now,
                                signer: { signer }, balanceReader: nil)
         if state == "mismatch" { model.accountAddress = { "0x1111111111111111111111111111111111111111" } }
         model.demoSetBalance(Decimal(12_500_000))
@@ -75,7 +86,7 @@ enum TradeDemo {
         }
         model.usdText = "5"
         await model.review()
-        if state == "review" || state == "noprice" { return model }
+        if state == "review" || state == "noprice" || state == "held" { return model }
         model.startSigning()
         guard let executor = model.executor else { return model }
         await executor.confirm()
