@@ -256,7 +256,7 @@ private struct SendReview: View {
                 .accessibilityAddTraits(.isHeader)
             Text("\(executor.reading.amountLine) to \(WalletAddress.short(executor.reading.recipient)).")
                 .font(.ui(.body)).foregroundStyle(Palette.text)
-            if let link = URL(string: "https://basescan.org/tx/\(hash)") {
+            if let link = EvmRPC.basescan(tx: hash) {
                 Link(destination: link) { Label("See it on basescan", systemImage: "arrow.up.right.square") }
                     .font(.ui(.subheadline))
             }

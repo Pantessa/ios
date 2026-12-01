@@ -606,3 +606,64 @@ private struct Bench {
         #expect(WalletTraffic.inFlight == start)
     }
 }
+
+// MARK: - L11: a hash the wallet handed back is checked before it is linked or asked about
+
+/// A wallet whose answer is not a transaction hash.
+final class OddHashSigner: WalletSigner, @unchecked Sendable {
+    var address: String? = TradeFixtures.wallet
+    let answer: String
+    private(set) var asked = 0
+    init(_ answer: String) { self.answer = answer }
+    func signMessage(_ text: String) async throws -> String { "0x" }
+    func send(_ tx: EvmTx, permit: SendPermit?, nonce: Int?) async throws -> String {
+        try SendFloor.check(tx, permit: permit)
+        asked += 1
+        return answer
+    }
+}
+
+@MainActor @Suite struct HashShapeTests {
+    private let bench = Bench()
+
+    @Test func aHashIsZeroXAndSixtyFourHexDigits() {
+        #expect(EvmRPC.isHash(okHash))
+        #expect(EvmRPC.isHash("0x" + String(repeating: "AB", count: 32)))
+        for bad in ["", "0x", "0xhash", String(repeating: "ab", count: 32), "0x" + String(repeating: "ab", count: 31),
+                    "0x" + String(repeating: "ab", count: 33), "0x" + String(repeating: "zz", count: 32),
+                    okHash + "/../../address/0x1", okHash + "?a=b", " " + okHash, "0x" + String(repeating: "ａｂ", count: 32)] {
+            #expect(!EvmRPC.isHash(bad), "\(bad)")
+        }
+    }
+
+    /// Something was handed to the wallet and what came back is not a hash: the outcome
+    /// is unknown. No receipt is asked for it, no link is made from it, the marker stays.
+    @Test func anAnswerThatIsNotAHashIsAnUnknownOutcome() async throws {
+        let odd = OddHashSigner("0xhash/../../address/0x0000000000000000000000000000000000000001")
+        let send = try bench.send(signer: odd, receipts: FakeReceipts(succeeded: [true]))
+        await send.confirm()
+        guard case .failed(let failure) = send.phase else { Issue.record("phase \(send.phase)"); return }
+        #expect(failure.what == SendExecutor.unknownWhat)
+        #expect(failure.hash == nil && failure.hashLink == nil)
+        #expect(failure.walletLink?.absoluteString == "https://basescan.org/address/\(me)")
+        #expect(bench.hold.marker == bench.marker)
+
+        bench.hold.marker = nil
+        let swap = try bench.swap(signer: OddHashSigner("not a hash"))
+        await swap.confirm()
+        guard case .failed(let trade) = swap.phase else { Issue.record("phase \(swap.phase)"); return }
+        #expect(trade.what == SwapExecutor.unknownWhat)
+        #expect(trade.hash == nil)
+        #expect(swap.outcomeUnknown && swap.swapSent)
+        #expect(swap.hashes.isEmpty)
+        #expect(bench.hold.marker == bench.marker)
+    }
+
+    @Test func linksAreBuiltOnlyFromAHash() {
+        #expect(EvmRPC.basescan(tx: okHash)?.absoluteString == "https://basescan.org/tx/\(okHash)")
+        #expect(EvmRPC.basescan(tx: "0xhash") == nil)
+        #expect(EvmRPC.basescan(tx: "x y") == nil)
+        #expect(TradeFailure(what: "", money: "", hash: okHash).hashLink != nil)
+        #expect(TradeFailure(what: "", money: "", hash: "nope").hashLink == nil)
+    }
+}

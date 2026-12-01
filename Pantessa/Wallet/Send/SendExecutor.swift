@@ -41,7 +41,7 @@ struct SendFailure: Equatable, Sendable {
     /// The wallet's own words, shown small.
     var detail: String?
 
-    var hashLink: URL? { hash.flatMap { URL(string: "https://basescan.org/tx/\($0)") } }
+    var hashLink: URL? { hash.flatMap { EvmRPC.basescan(tx: $0) } }
     var walletLink: URL? { wallet.flatMap { URL(string: "https://basescan.org/address/\($0)") } }
 }
 
@@ -193,6 +193,9 @@ final class SendExecutor {
         let hash: String
         do {
             hash = try await signer.send(permit.tx, permit: permit, nonce: nonce)
+            // security.md L11: what came back must be a hash before it is asked about or
+            // linked. Anything else is an outcome the app cannot read.
+            guard EvmRPC.isHash(hash) else { throw EvmRPCError.badResponse }
         } catch is SendRefusal {
             // Refused by `SendFloor` before anything reached the wallet's backend.
             SendHold.seen(mine, mined: false, store: hold)

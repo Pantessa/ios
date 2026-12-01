@@ -85,6 +85,8 @@ struct TradeFailure: Equatable, Sendable {
     var wallet: String?
 
     var walletLink: URL? { wallet.flatMap { URL(string: "https://basescan.org/address/\($0)") } }
+    /// nil when there is no hash or it does not read as one (security.md L11).
+    var hashLink: URL? { hash.flatMap { EvmRPC.basescan(tx: $0) } }
 }
 
 @MainActor @Observable
@@ -289,6 +291,9 @@ final class SwapExecutor {
         let hash: String
         do {
             hash = try await signer.send(permit.tx, permit: permit, nonce: nonce)
+            // security.md L11: what came back must be a hash before it is asked about or
+            // linked. Anything else is an outcome the app cannot read.
+            guard EvmRPC.isHash(hash) else { throw EvmRPCError.badResponse }
         } catch let refusal as SendRefusal {
             // Refused by `SendFloor` before anything reached the wallet's backend.
             _ = refusal

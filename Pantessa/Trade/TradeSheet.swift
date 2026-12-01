@@ -380,10 +380,12 @@ private struct SigningView: View {
             }
             ForEach(Array(hashes.enumerated()), id: \.offset) { index, hash in
                 let kind = executor.build.steps.indices.contains(index) ? executor.build.steps[index].kind : .swap
-                Link(destination: URL(string: "https://basescan.org/tx/\(hash)")!) {
-                    Label("See the \(kind == .approve ? "approval" : "swap") on basescan", systemImage: "arrow.up.right.square")
+                if let link = EvmRPC.basescan(tx: hash) {
+                    Link(destination: link) {
+                        Label("See the \(kind == .approve ? "approval" : "swap") on basescan", systemImage: "arrow.up.right.square")
+                    }
+                    .font(.ui(.subheadline))
                 }
-                .font(.ui(.subheadline))
             }
             Button { close() } label: { Text("Close").frame(maxWidth: .infinity) }.buttonStyle(CutButtonStyle(.secondary))
         }
@@ -404,8 +406,8 @@ private struct SigningView: View {
         VStack(alignment: .leading, spacing: 14) {
             Text(failure.what).font(.ui(.title3, weight: .semibold)).foregroundStyle(Palette.text)
             Text(failure.money).font(.ui(.body)).foregroundStyle(Palette.text)
-            if let hash = failure.hash {
-                Link("See it on basescan", destination: URL(string: "https://basescan.org/tx/\(hash)")!).font(.ui(.subheadline))
+            if let link = failure.hashLink {
+                Link("See it on basescan", destination: link).font(.ui(.subheadline))
             }
             // fix2: no hash (the app cannot tell whether a send went out): the wallet's own activity.
             if let link = failure.walletLink {
