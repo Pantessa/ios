@@ -30,11 +30,21 @@ struct TradeSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Close") { model.executor?.cancel(); dismiss() }
-                        .accessibilityIdentifier("trade.close")
+                    // security.md M1: while a step is in flight (the count, Face ID, the
+                    // send, the receipt, a re-quote) Close is off, as on the send sheet.
+                    // A swap that is on its way is never left behind a closed sheet.
+                    Button("Close") {
+                        guard model.executor?.isBusy != true else { return }
+                        model.executor?.cancel()
+                        dismiss()
+                    }
+                    .disabled(model.executor?.isBusy == true)
+                    .accessibilityIdentifier("trade.close")
                 }
             }
         }
+        // A swap in flight is not abandoned by a swipe.
+        .interactiveDismissDisabled(model.executor?.isBusy == true)
         .accountFlow(isPresented: $showAccount, reason: .trade)
         .task(id: model.side) { await model.loadBalance() }
     }
@@ -285,7 +295,12 @@ private struct SigningView: View {
             switch executor.phase {
             case .ready(let index):
                 stepLine(index)
-                Button { Task { await executor.confirm() } } label: {
+                Button {
+                    // Busy from this instant, before any task runs: Close pressed in the
+                    // same moment finds the button off.
+                    guard executor.claim() else { return }
+                    Task { await executor.run() }
+                } label: {
                     Label(executor.build.steps.count > 1 ? "Confirm step \(index + 1) with Face ID" : "Confirm with Face ID",
                           systemImage: "faceid").frame(maxWidth: .infinity)
                 }
