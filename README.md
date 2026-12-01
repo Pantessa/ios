@@ -23,7 +23,7 @@ Started 2026-11-19. Version 1.0 (build 1). iPhone only, portrait, iOS 17 and lat
 | **Markets** | Watchlist, Stocks, Crypto, Perps. Search. Live price and day change, refreshed every 20 seconds. | `GET /api/quotes`, `GET /api/markets/viz/sparks` |
 | **Chart** (tap a market) | Candles at 1m, 15m, 1H, 4H, 1D. Scroll sideways. Press and hold to read one candle. Star to watch. Share. "Trade X on pantessa.com" (the hand-off; with the switch on, ETH shows "Trade ETH" instead, the in-app sheet, and a market the wallet holds has a "You hold" row under the chart). | `GET /api/charts/candles` |
 | **Wallet** (switch on only) | The total in dollars, Send and Receive, and every holding on every chain the site covers, richest first. A holding opens its own page: send it, swap it, see its chart, or move it on pantessa.com. Small balances and the activity list are one tap away. Send: ETH or USDC on Base to an address, checked by the app and confirmed with Face ID. | `GET /api/wallet`, Base RPC |
-| **Ask** (switch on only; an icon at the top right of Markets, Wallet, a chart and a holding's page) | One typed sentence, read back under the field before Go. "Swap $1.32 worth of ETH to USDC on base" opens the trade sheet on its review; "send 5 USDC to 0x…" opens the send sheet on its review; "show me BTC" or "receive" opens that screen; anything else is offered to pantessa.com with the words typed in. | `GET /api/quotes` |
+| **Ask** (switch on only; an icon at the top right of every tab, of a chart and of a holding's page) | One typed sentence, read back under the field before Go. "Swap $1.32 worth of ETH to USDC on base" opens the trade sheet on its review; "send 5 USDC to 0x…" opens the send sheet on its review; "show me BTC" or "receive" opens that screen; anything else is offered to pantessa.com with the words typed in. | `GET /api/quotes` |
 | **Links** | Signed out: the public board, and the door to connect (sign in, or pair with a computer). Connected: earnings, the funnel across all links (opened, connected, built, signed, settled), signed volume by week, and each link's own progress. | `GET /api/links/board`, `GET /api/intent-links`, `GET /api/intent-links/handle`, `/api/app/token`, `/api/app/me` |
 | **About** | The account row (the same flow) and Sign out, contact, privacy, terms, version. Debug: the wallet switch and the wallet diagnostics. | |
 | **"Called it"** (from a chart, or a link) | One X account's calls on one market, judged by what the price did next: called it, missed, no real move, too early to say. | `GET /api/x/record`, `GET /api/x/handles` |
@@ -572,10 +572,10 @@ The site's apps page pairs each app's numbers with a chat that turns a sentence 
 The app has the second half, cut to what the phone can check by itself. Code: `Pantessa/Ask/`.
 
 **Where it is.** One icon (the cut tile with a prompt in it) at the top right of Markets, the
-home screen, and of Wallet: opposite the account button. It is also in a chart's bar and on a
-holding's page. It opens a sheet with one text field, "Go", and four examples under "Try" that
-only fill the field. Nothing else is added to any of those screens. Links and About have no
-icon; a request that arrives while one of them is in front is answered on Markets.
+home screen, and of Wallet, Links and About: opposite the account button, so it is on every
+tab. It is also in a chart's bar and on a holding's page. It opens a sheet with one text
+field, "Go", and four examples under "Try" that only fill the field. Nothing else is added to
+any of those screens.
 
 **It says what Go will do, before Go** (`Ask/AskReading.swift`). As words are typed, two quiet
 lines under the field read the sentence back and say where it happens: "Sell $1.32 of ETH for
@@ -640,8 +640,8 @@ the chain's mark beside its name (`Wallet/Tab/ChainLogo.swift`, art in `Assets.x
 the site's own set). A chain with no mark shows a quiet dot.
 
 Not built: the apps page's own sections (each app's numbers), the chat's answers to questions,
-any token, chain or app beyond ETH and USDC on Base in the app itself, an Ask icon on Links and
-About, a swap sized in an exact amount of ETH.
+any token, chain or app beyond ETH and USDC on Base in the app itself, a swap from Ask sized in
+an exact amount of ETH.
 
 ```sh
 Scripts/shot.sh out.png -wallet YES -walletPreview ready -demoLinks YES -walletBalances sample -ask "swap \$1.32 worth of ETH to USDC on base"
