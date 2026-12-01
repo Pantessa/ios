@@ -7,6 +7,11 @@ struct PantessaApp: App {
     @State private var links = LinksStore()
     // Onboarding (lane onboarding): first-run flows and market links.
     @State private var onboarding = Onboarding()
+    #if DEBUG
+    // BEGIN lane reach (squad ios-act): the Home Screen "Ask" action needs an app delegate.
+    @UIApplicationDelegateAdaptor(ReachAppDelegate.self) private var reach
+    // END lane reach
+    #endif
 
     init() {
         // Lane extras: Geist labels on the system tab bar.
@@ -182,6 +187,15 @@ struct RootView: View {
             return
         }
         // END lane wallet-core
+        #if DEBUG
+        // BEGIN lane reach (squad ios-act): `pantessa://ask?q=<sentence>` types the words into
+        // the Ask prompt and never runs them. Nothing happens with the wallet switch off.
+        if let ask = AskLink(url: url) {
+            router.open(ask)
+            return
+        }
+        // END lane reach
+        #endif
         if let link = MarketLink(url: url) {
             tab = .markets
             onboarding.arrive(link)
@@ -215,6 +229,12 @@ struct RootView: View {
         // Everything else as before: `pantessa://pair?code=…` from the Camera app,
         // or the sign-in page coming back outside the sign-in sheet.
         .onOpenURL { url in route(url) }
+        #if DEBUG
+        // BEGIN lane reach (squad ios-act): the Home Screen action and the intents leave a
+        // request in the inbox (the prompt, or a chart); the router shows it.
+        .reachInbox()
+        // END lane reach
+        #endif
         #if DEBUG
         // Lane extras: `-open pantessa://x/dcinvestor/ETH` runs the same routing
         // a link does (the simulator's "Open in Pantessa?" prompt cannot be pressed).

@@ -303,5 +303,13 @@ enum DebugLaunch {
     /// does not survive the argument list). Nothing may run because of it.
     static var askPaste: String? { defaults.string(forKey: "askPaste")?.replacingOccurrences(of: "\\n", with: "\n") }
     // END lane ask
+
+    // BEGIN lane reach (squad ios-act)
+    /// `-reachProbe YES`: put two invisible accessibility elements on the root. `reach-probe`
+    /// reads the last Ask request the router was given (`ask=<text>`, or `ask=nil`) and
+    /// `reach-probe-chart` the last chart (`chart=ETH`, or `chart=nil`). For UI tests of the
+    /// ask link, the Home Screen action and the intents.
+    static var reachProbe: Bool { defaults.bool(forKey: "reachProbe") }
+    // END lane reach
 }
 #endif
