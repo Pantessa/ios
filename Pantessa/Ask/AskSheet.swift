@@ -80,9 +80,14 @@ struct AskRunner {
             // The sheet is sized in dollars. An amount in ETH becomes its dollars at the
             // app's own price, rounded down to the cent; the review then shows the ETH that
             // will be sold.
-            guard let price = model.price, price > 0,
-                  let dollars = Self.dollars(ofEth: units, price: price) else { return .problem(Self.noPrice) }
-            model.usdText = dollars
+            // Integration (lanes ask + fix): the trade sheet can open on EXACTLY that much
+            // ETH (`TradeModel.sellExactly`), so the review shows the amount as typed. When it
+            // cannot (more places than the sheet takes), the dollars path below still applies.
+            if !model.sellExactly(units) {
+                guard let price = model.price, price > 0,
+                      let dollars = Self.dollars(ofEth: units, price: price) else { return .problem(Self.noPrice) }
+                model.usdText = dollars
+            }
         }
         if model.walletReady {
             await model.loadBalance()
