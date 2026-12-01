@@ -227,7 +227,15 @@ struct WalletTabView: View {
     }
 
     /// The wallet on this iPhone, or (signed out of it) the account's own address, read-only.
+    /// This is the address whose balances are READ. It is never shown as a place to send
+    /// money to: that is `ownAddress`.
     private var address: String? { wallet?.address ?? account.address }
+    /// The address this iPhone may call "your wallet": shown, copied and offered in Receive.
+    /// Nil on a phone that was paired or signed in on the web and has no wallet session,
+    /// where `account.address` is only what the site named (security M3, 2026-12-01).
+    private var ownAddress: String? {
+        WalletOwnAddress.of(wallet: wallet?.address, account: account.address, method: account.method)
+    }
     private var mismatch: String? { WalletMatch.mismatch(account: account.address, wallet: wallet?.address) }
 
     var body: some View {
@@ -256,7 +264,8 @@ struct WalletTabView: View {
                 if let address { await store.load(address, fresh: true) }
             }
             .navigationDestination(isPresented: $showReceive) {
-                if let address { ReceiveView(address: address) }
+                // Never a QR for an address this iPhone cannot sign for.
+                if let ownAddress { ReceiveView(address: ownAddress) } else { receiveNeedsWallet }
             }
             .navigationDestination(isPresented: $showActivity) {
                 WalletActivityScreen(store: store)
@@ -344,7 +353,7 @@ struct WalletTabView: View {
         switch place {
         case .receive:
             leave()
-            showReceive = true
+            receive()
         case .activity:
             leave()
             showActivity = true
@@ -414,28 +423,31 @@ struct WalletTabView: View {
                 .minimumScaleFactor(0.6)
                 .accessibilityLabel("Total \(total)")
                 .accessibilityIdentifier("wallet-tab-total")
-            HStack(spacing: 0) {
-                Text(WalletAddress.short(address))
-                    .font(.mono(.footnote))
-                    .foregroundStyle(Palette.muted)
-                    .accessibilityIdentifier("wallet-tab-address")
-                Button {
-                    UIPasteboard.general.string = address
-                    Haptics.tap()
-                    copied = true
-                    Task {
-                        try? await Task.sleep(for: .seconds(2))
-                        copied = false
+            // The address and its copy button only for a wallet this iPhone can sign for.
+            if let ownAddress {
+                HStack(spacing: 0) {
+                    Text(WalletAddress.short(ownAddress))
+                        .font(.mono(.footnote))
+                        .foregroundStyle(Palette.muted)
+                        .accessibilityIdentifier("wallet-tab-address")
+                    Button {
+                        UIPasteboard.general.string = ownAddress
+                        Haptics.tap()
+                        copied = true
+                        Task {
+                            try? await Task.sleep(for: .seconds(2))
+                            copied = false
+                        }
+                    } label: {
+                        Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(copied ? Palette.up : Palette.violet)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
                     }
-                } label: {
-                    Image(systemName: copied ? "checkmark" : "doc.on.doc")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(copied ? Palette.up : Palette.violet)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
+                    .accessibilityLabel(copied ? "Copied" : "Copy wallet address")
+                    .accessibilityIdentifier("wallet-tab-copy")
                 }
-                .accessibilityLabel(copied ? "Copied" : "Copy wallet address")
-                .accessibilityIdentifier("wallet-tab-copy")
             }
         }
 
@@ -450,7 +462,7 @@ struct WalletTabView: View {
                 .buttonStyle(CutButtonStyle(.primary))
                 .disabled(!sendEnabled)
                 .accessibilityIdentifier("wallet-tab-send")
-                Button { showReceive = true } label: {
+                Button { receive() } label: {
                     Text("Receive").frame(maxWidth: .infinity)
                 }
                 .buttonStyle(CutButtonStyle(.secondary))
@@ -507,19 +519,62 @@ struct WalletTabView: View {
                 .font(.display(26))
                 .foregroundStyle(Palette.text)
                 .accessibilityAddTraits(.isHeader)
-            Text(WalletEmptyText.body)
-                .font(.ui(.body))
-                .foregroundStyle(Palette.muted)
-                .fixedSize(horizontal: false, vertical: true)
-            Button { showReceive = true } label: {
-                Text("Receive").frame(maxWidth: .infinity)
+            if ownAddress != nil {
+                Text(WalletEmptyText.body)
+                    .font(.ui(.body))
+                    .foregroundStyle(Palette.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button { receive() } label: {
+                    Text("Receive").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(CutButtonStyle(.primary))
+                .accessibilityIdentifier("wallet-tab-receive")
+            } else {
+                // Not a wallet this iPhone can sign for: no "your address", no Receive.
+                // The sentence under it (`note`) says why.
+                Button { logIn() } label: {
+                    Text(WalletOwnAddress.logInTitle).frame(maxWidth: .infinity)
+                }
+                .buttonStyle(CutButtonStyle(.primary))
+                .accessibilityIdentifier("wallet-tab-wallet-log-in")
             }
-            .buttonStyle(CutButtonStyle(.primary))
-            .accessibilityIdentifier("wallet-tab-receive")
         }
         .padding(.top, 4)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("wallet-tab-empty")
+    }
+
+    // MARK: Receive
+
+    /// Receive, for a wallet this iPhone can sign for. For any other address (a paired
+    /// phone shows whatever wallet the site named) there is no QR: the person logs in first.
+    private func receive() {
+        if ownAddress != nil { showReceive = true } else { logIn() }
+    }
+
+    private func logIn() {
+        if account.isConnected { showWalletLogIn = true } else { showLogIn = true }
+    }
+
+    /// What the Receive page shows if it is ever on screen without such a wallet.
+    private var receiveNeedsWallet: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text(WalletOwnAddress.receiveSentence)
+                .font(.ui(.body))
+                .foregroundStyle(Palette.text)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("receive-needs-wallet")
+            Button { logIn() } label: {
+                Text(WalletOwnAddress.logInTitle).frame(maxWidth: .infinity)
+            }
+            .buttonStyle(CutButtonStyle(.primary))
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 16)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(Palette.background)
+        .navigationTitle("Receive")
+        .navigationBarTitleDisplayMode(.inline)
     }
 
     @ViewBuilder
@@ -599,7 +654,8 @@ struct WalletTabView: View {
         if let mismatch { return mismatch }
         switch standing {
         case .needsSecondStep: return WalletStanding.secondStepSentence
-        case .logInToSign where account.isConnected: return "This iPhone can read this wallet. Log in to your wallet to send from it."
+        case .logInToSign where account.isConnected:
+            return ownAddress != nil ? WalletOwnAddress.sendSentence : WalletOwnAddress.readOnlySentence
         default: return nil
         }
     }
@@ -616,6 +672,8 @@ struct WalletTabView: View {
     /// themselves are unchanged: review, then Face ID.
     private func start(_ act: Act) {
         guard mismatch == nil else { return }
+        // A send in flight keeps its sheet: nothing replaces it (security note, 2026-12-01).
+        guard send?.model.executor?.isBusy != true else { return }
         switch standing {
         case .readyToSign:
             guard let wallet else { return }
@@ -626,7 +684,7 @@ struct WalletTabView: View {
                 Task { trade = TradePresentation(model: await tradeModel(selling: symbol, wallet: wallet)) }
             }
         case .logInToSign:
-            if account.isConnected { showWalletLogIn = true } else { showLogIn = true }
+            logIn()
         case .opening, .needsSecondStep:
             break
         }
@@ -671,6 +729,25 @@ extension WalletStore {
         noteSent(from: from, hash: hash, symbol: executor.reading.token.symbol,
                  amount: executor.reading.amountHuman, to: executor.reading.recipient)
     }
+}
+
+/// Which address this iPhone may present as "your wallet": show, copy, receive at (pure).
+/// Security M3 (2026-12-01): `account.address` is whatever the site named for this phone's
+/// token. After pairing with a code it can be anyone's wallet, and a `pantessa://pair` link
+/// fills the code in. Reading its balances is harmless; a QR saying "send here" is not.
+enum WalletOwnAddress {
+    /// The wallet signed in on this iPhone; or, signed out of it, the account's address
+    /// only when this phone's connection was made by that wallet's own signature here.
+    static func of(wallet: String?, account: String?, method: ConnectMethod?) -> String? {
+        if let wallet { return wallet }
+        if method == .wallet, let account { return account }
+        return nil
+    }
+
+    static let sendSentence = "This iPhone can read this wallet. Log in to your wallet to send from it."
+    static let readOnlySentence = "This iPhone can read this wallet. Log in to your wallet to send or receive here."
+    static let receiveSentence = "Log in to your wallet to receive here."
+    static let logInTitle = "Log in to your wallet"
 }
 
 enum WalletEmptyText {

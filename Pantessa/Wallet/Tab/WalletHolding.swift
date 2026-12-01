@@ -67,6 +67,8 @@ struct WalletHoldingScreen: View {
     let swap: () -> Void
     let chart: (String) -> Void
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
     private var plan: WalletHoldingPlan {
         .of(row) { MarketCatalog.bundled.market($0) != nil }
     }
@@ -135,7 +137,9 @@ struct WalletHoldingScreen: View {
 
     @ViewBuilder private var actions: some View {
         if plan.canMove {
-            HStack(spacing: 10) {
+            // Side by side; one under the other at the largest text sizes, so neither is cut.
+            let row = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
+            row {
                 Button(action: send) { Text(sendTitle).frame(maxWidth: .infinity) }
                     .buttonStyle(CutButtonStyle(.primary))
                     .accessibilityIdentifier("holding-send")

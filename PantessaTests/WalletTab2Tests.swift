@@ -115,6 +115,40 @@ private final class Reader: WalletViewReading, @unchecked Sendable {
     }
 }
 
+// MARK: - Whose address may be shown as "your wallet" (security M3)
+
+@Suite struct WalletOwnAddressTests {
+    private let stranger = "0x1111111111111111111111111111111111111111"
+
+    /// A phone paired with a code shows whatever wallet the site named. That address is
+    /// read, never offered: no QR, no copy. (Before the fix the tab used
+    /// `wallet?.address ?? account.address` for Receive, so this was the stranger's address.)
+    @Test func aPairedPhoneHasNoAddressToReceiveAt() {
+        #expect(WalletOwnAddress.of(wallet: nil, account: stranger, method: .paired) == nil)
+        #expect(WalletOwnAddress.of(wallet: nil, account: stranger, method: .signedIn) == nil)
+        #expect(WalletOwnAddress.of(wallet: nil, account: stranger, method: .key) == nil)
+        #expect(WalletOwnAddress.of(wallet: nil, account: stranger, method: nil) == nil)
+        #expect(WalletOwnAddress.of(wallet: nil, account: nil, method: .wallet) == nil)
+    }
+
+    /// The wallet signed in on this iPhone is always the one shown, whatever the account says.
+    @Test func theWalletOnThisIPhoneIsTheOneShown() {
+        #expect(WalletOwnAddress.of(wallet: me, account: stranger, method: .paired) == me)
+        #expect(WalletOwnAddress.of(wallet: me, account: nil, method: nil) == me)
+    }
+
+    /// Signed out of the wallet, but this phone's connection was made by that wallet's own
+    /// signature here: Receive still works.
+    @Test func aConnectionMadeByTheWalletKeepsItsAddress() {
+        #expect(WalletOwnAddress.of(wallet: nil, account: me, method: .wallet) == me)
+    }
+
+    @Test func theSentencesNeverCallItYourAddress() {
+        #expect(WalletOwnAddress.receiveSentence == "Log in to your wallet to receive here.")
+        #expect(!WalletOwnAddress.readOnlySentence.contains("your address"))
+    }
+}
+
 // MARK: - Look-alikes stay dropped
 
 @Suite struct WalletLookAlikeTests {

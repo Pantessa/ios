@@ -52,8 +52,53 @@ final class WalletTabUITests: XCTestCase {
         app.launchForTest(["-wallet", "YES", "-walletPreview", "signedout", "-demoLinks", "YES", "-walletBalances", "sample", "-tab", "wallet"])
         XCTAssertTrue(app.buttons["wallet-tab-send"].waitForExistence(timeout: 15))
         XCTAssertEqual(app.buttons["wallet-tab-send"].label, "Log in to send")
-        XCTAssertTrue(app.staticTexts["wallet-tab-note"].exists)
+        XCTAssertEqual(app.staticTexts["wallet-tab-note"].label, "This iPhone can read this wallet. Log in to your wallet to send or receive here.")
         XCTAssertTrue(app.staticTexts["wallet-tab-total"].exists)
+    }
+
+    // MARK: Security M3: an address is "yours" only if this iPhone can sign for it
+
+    private let readOnly = ["-wallet", "YES", "-walletPreview", "signedout", "-demoLinks", "YES", "-tab", "wallet"]
+
+    /// The account's address is only what the site named (a paired phone can be shown anyone's
+    /// wallet). With no wallet session it is read, never shown, copied or offered in Receive.
+    func testAWalletThisIPhoneOnlyReadsHasNoAddressAndNoQR() {
+        app.launchForTest(readOnly + ["-walletBalances", "sample"])
+        XCTAssertTrue(app.staticTexts["wallet-tab-total"].waitForExistence(timeout: 15))
+        XCTAssertFalse(app.staticTexts["wallet-tab-address"].exists)
+        XCTAssertFalse(app.buttons["wallet-tab-copy"].exists)
+        app.buttons["wallet-tab-receive"].tap()
+        // The log-in, not a QR.
+        XCTAssertTrue(app.buttons["Cancel"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.images["receive-qr"].exists)
+        XCTAssertFalse(app.staticTexts["receive-address"].exists)
+    }
+
+    func testTheRouterReceiveOpensTheLogInNotAQR() {
+        app.launchForTest(readOnly + ["-walletBalances", "sample", "-walletPlace", "receive"])
+        XCTAssertTrue(app.buttons["Cancel"].waitForExistence(timeout: 15))
+        XCTAssertFalse(app.images["receive-qr"].exists)
+    }
+
+    /// Even with the Receive page forced on screen there is a sentence, not an address.
+    func testTheReceivePageItselfShowsNoAddress() {
+        app.launchForTest(readOnly + ["-walletBalances", "sample", "-walletScreen", "receive"])
+        XCTAssertTrue(app.staticTexts["receive-needs-wallet"].waitForExistence(timeout: 15))
+        XCTAssertEqual(app.staticTexts["receive-needs-wallet"].label, "Log in to your wallet to receive here.")
+        XCTAssertFalse(app.images["receive-qr"].exists)
+        XCTAssertFalse(app.staticTexts["receive-address"].exists)
+    }
+
+    /// The empty wallet does not say "send to your address" for a wallet that may not be yours.
+    func testAnEmptyWalletThisIPhoneOnlyReadsAsksToLogIn() {
+        app.launchForTest(readOnly + ["-walletBalances", "empty"])
+        XCTAssertTrue(app.staticTexts["Nothing here yet."].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["wallet-tab-wallet-log-in"].exists)
+        XCTAssertFalse(app.buttons["wallet-tab-receive"].exists)
+        XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'your address'")).firstMatch.exists)
+        app.buttons["wallet-tab-wallet-log-in"].tap()
+        XCTAssertTrue(app.buttons["Cancel"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.images["receive-qr"].exists)
     }
 
     func testAFailedReadSaysSo() {
