@@ -8,9 +8,12 @@ import UIKit
 // that Face ID confirms. ETH and USDC on Base.
 
 struct SendSheet: View {
+    // No `onSent` callback (removed 2026-12-01, squad ios-act, lane fix). It was called from
+    // `.onChange(of: model.executor?.phase)`, which SwiftUI may skip when the sheet goes
+    // away in the same moment the phase changes, so a caller could miss a send. A caller
+    // keeps the `SendModel` it made and reads `model.sentHash` in the sheet's `onDismiss`
+    // (or watches it): that is the executor's own state and cannot be missed.
     @State var model: SendModel
-    /// Called once when a send confirmed, so the tab can read the balances again.
-    var onSent: () -> Void = {}
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -47,9 +50,6 @@ struct SendSheet: View {
         // A send in flight is not abandoned by a swipe.
         .interactiveDismissDisabled(model.executor?.isBusy == true)
         .task { await model.loadBalances() }
-        .onChange(of: model.executor?.phase) { _, phase in
-            if case .done = phase { onSent() }
-        }
     }
 
     private var title: String {
@@ -136,6 +136,13 @@ private struct SendEntry: View {
                 .accessibilityIdentifier("send.paste")
             }
             Hairline()
+            // Only after a pasted code that named no network (security.md L12).
+            if let note = model.note {
+                Text(note)
+                    .font(.ui(.footnote)).foregroundStyle(Palette.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("send.note")
+            }
         }
 
         if let problem = model.problem ?? model.walletMismatch {
@@ -256,7 +263,7 @@ private struct SendReview: View {
                 .accessibilityAddTraits(.isHeader)
             Text("\(executor.reading.amountLine) to \(WalletAddress.short(executor.reading.recipient)).")
                 .font(.ui(.body)).foregroundStyle(Palette.text)
-            if let link = URL(string: "https://basescan.org/tx/\(hash)") {
+            if let link = EvmRPC.basescan(tx: hash) {
                 Link(destination: link) { Label("See it on basescan", systemImage: "arrow.up.right.square") }
                     .font(.ui(.subheadline))
             }

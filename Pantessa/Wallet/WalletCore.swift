@@ -27,13 +27,21 @@ protocol WalletSigner: AnyObject {
     func signMessage(_ text: String) async throws -> String
     /// Signs and broadcasts. Returns the transaction hash. Throws `SendRefusal`
     /// for a chain other than Base or without a permit for exactly this `tx`.
-    func send(_ tx: EvmTx, permit: SendPermit?) async throws -> String
+    /// `nonce` is the transaction number the caller read from Base and wrote in its
+    /// hold marker (security.md M2, 2026-12-01): the transaction carries exactly that
+    /// number, so the marker and the transaction can never disagree.
+    func send(_ tx: EvmTx, permit: SendPermit?, nonce: Int?) async throws -> String
 }
 
 extension WalletSigner {
+    /// Without a number. The real signer refuses this (`SendRefusal.noNonce`).
+    func send(_ tx: EvmTx, permit: SendPermit?) async throws -> String {
+        try await send(tx, permit: permit, nonce: nil)
+    }
+
     /// The contract's spelling. Without a permit it always refuses.
     func send(_ tx: EvmTx) async throws -> String {
-        try await send(tx, permit: nil)
+        try await send(tx, permit: nil, nonce: nil)
     }
 }
 
@@ -49,6 +57,8 @@ enum SendRefusal: Error, Equatable {
     case permitUsed
     /// fix-ios #6: this permit is older than `SendPermit.lifetime`.
     case permitExpired
+    /// security.md M2: the caller named no transaction number. The signer never picks one.
+    case noNonce
 }
 
 /// The floor every signer applies before it signs anything for a send.
@@ -71,6 +81,8 @@ final class MockSigner: WalletSigner {
     var address: String?
     private(set) var signedMessages: [String] = []
     private(set) var sent: [EvmTx] = []
+    /// The number each sent transaction was told to carry, in order.
+    private(set) var sentNonces: [Int?] = []
     /// Set to make `signMessage` throw, for error paths.
     var signError: Error?
 
@@ -84,10 +96,11 @@ final class MockSigner: WalletSigner {
         return MockSigner.signature(for: text)
     }
 
-    func send(_ tx: EvmTx, permit: SendPermit?) async throws -> String {
+    func send(_ tx: EvmTx, permit: SendPermit?, nonce: Int?) async throws -> String {
         try SendFloor.check(tx, permit: permit)
         guard address != nil else { throw SendRefusal.noAccount }
         sent.append(tx)
+        sentNonces.append(nonce)
         return "0x" + String(repeating: "ab", count: 32)
     }
 

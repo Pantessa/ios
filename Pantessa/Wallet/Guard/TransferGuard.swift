@@ -195,6 +195,22 @@ struct TransferGuard {
         return text
     }
 
+    #if DEBUG
+    // Debug only, like the send form that shows it: a Release build carries no words of it.
+    /// True for a payment code (`ethereum:0x…`) that names no network (security.md L12).
+    /// Other wallets mean Ethereum mainnet by that; this app sends on Base, so the form
+    /// says so once. A bare address names no network either, but it is not a code.
+    static func scanNamesNoNetwork(_ payload: String) -> Bool {
+        let text = payload.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard text.lowercased().hasPrefix("ethereum:") else { return false }
+        let rest = text.dropFirst("ethereum:".count)
+        let head = rest.split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false).first ?? ""
+        return !head.contains("@")
+    }
+
+    static let noNetworkNote = "This code names no network. The app sends on Base."
+    #endif
+
     /// "0.25" of a 6-decimal token → "250000": ASCII digits, no leading zeros.
     static func atomDigits(_ human: String, token: PinnedBase.Token) throws -> String {
         let scalars = human.unicodeScalars

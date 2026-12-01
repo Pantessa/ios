@@ -39,7 +39,7 @@ enum SendDemo {
     private final class LostAnswerSigner: WalletSigner {
         let address: String? = SendDemo.wallet
         func signMessage(_ text: String) async throws -> String { throw URLError(.timedOut) }
-        func send(_ tx: EvmTx, permit: SendPermit?) async throws -> String { throw URLError(.timedOut) }
+        func send(_ tx: EvmTx, permit: SendPermit?, nonce: Int?) async throws -> String { throw URLError(.timedOut) }
     }
 
     struct Nonces: NonceSource {
@@ -47,7 +47,8 @@ enum SendDemo {
     }
 
     /// Demo only: there is no real key behind `MockSigner`, so there is nothing to protect.
-    struct DemoAuthenticator: DeviceAuthenticator {
+    /// Private (security.md L7): nothing outside this file can pair it with a real signer.
+    private struct DemoAuthenticator: DeviceAuthenticator {
         func authenticate(reason: String) async throws {}
     }
 

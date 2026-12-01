@@ -345,11 +345,15 @@ private struct FakeBalances: TransferBalanceSource {
         await unconfirmed.confirm()
         #expect(hold.marker?.nonce == 7)
 
+        // Changed on purpose 2026-12-01 (security.md M2): with no node to ask this used to
+        // send and leave a marker with no number. Now nothing is sent and nothing is held.
         hold.marker = nil
         nonces.box.counts = nil
-        let blind = try executor(signer: ThrowAfterBroadcastSigner())
+        let blindSigner = ThrowAfterBroadcastSigner()
+        let blind = try executor(signer: blindSigner)
         await blind.confirm()
-        #expect(hold.marker == SendHoldMarker(address: me, nonce: nil, at: Self.noon))
+        #expect(blindSigner.broadcast.isEmpty)
+        #expect(hold.marker == nil)
     }
 
     @Test func oneConfirmOneSend() async throws {
@@ -432,6 +436,11 @@ private struct FakeBalances: TransferBalanceSource {
         #expect(unconfirmed.what == "We could not confirm what happened.")
         #expect(unconfirmed.hash != nil && !unconfirmed.canRetry)
 
+        // Changed on purpose 2026-12-01 (security.md L2): the three sends here share one
+        // hold, and the unconfirmed one leaves its marker. Confirm now refuses while a
+        // marker for this wallet is there, so the marker is put away between the cases
+        // (on a phone, Review settles it before a new executor exists).
+        hold.marker = nil
         let b = try executor(signer: MockSigner(address: me), receipts: FakeReceipts(succeeded: [false]))
         await b.confirm()
         guard case .failed(let rejected) = b.phase else { Issue.record("phase \(b.phase)"); return }
@@ -440,6 +449,7 @@ private struct FakeBalances: TransferBalanceSource {
 
         var late = FakeReceipts(succeeded: [true])
         late.timeout = true
+        hold.marker = nil
         let c = try executor(signer: MockSigner(address: me), receipts: late)
         await c.confirm()
         guard case .failed(let unseen) = c.phase else { Issue.record("phase \(c.phase)"); return }
@@ -524,12 +534,14 @@ private struct FakeBalances: TransferBalanceSource {
         #expect(verdict(7, 7, after: 120) == .clear)        // never went out
         #expect(verdict(6, 6, after: 300) == .wait)         // a node behind: not proof
         #expect(verdict(6, 6, after: 600) == .clear)
-        // No nonce, or no node: time only.
+        // No nonce: time only.
         let blind = SendHoldMarker(address: me, nonce: nil, at: at)
         #expect(verdict(9, 9, after: 599, blind) == .wait)
         #expect(verdict(9, 9, after: 600, blind) == .clear)
         #expect(SendHold.verdict(marker, counts: nil, now: at + 300) == .wait)
-        #expect(SendHold.verdict(marker, counts: nil, now: at + 600) == .clear)
+        // Changed on purpose 2026-12-01 (security.md M2): this was `.clear`. A marker that
+        // has a number is never dropped while no node can be asked.
+        #expect(SendHold.verdict(marker, counts: nil, now: at + 600) == .wait)
     }
 
     @Test func theMarkerSurvivesARelaunch() throws {

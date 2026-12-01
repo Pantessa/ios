@@ -85,15 +85,24 @@ struct AccountScreen: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 
+    /// Security N1 (squad ios-act): the address is called "Wallet" only when this iPhone
+    /// holds that wallet (signed in to it here, or connected by its own signature). On a
+    /// phone that was paired or signed in on the web it is the account's address, which the
+    /// site named: it says who is connected, not where to send money.
+    private var addressIsThisPhonesWallet: Bool {
+        wallet?.address != nil || account.method == .wallet
+    }
+
     /// The short address, with a copy button. Copying takes the whole address.
     private func addressRow(_ address: String) -> some View {
-        HStack(alignment: .center) {
-            Text("Wallet").kitLabel()
+        let name = addressIsThisPhonesWallet ? "Wallet" : "Account"
+        return HStack(alignment: .center) {
+            Text(name).kitLabel()
             Spacer(minLength: 16)
             Text(WalletAddress.short(address))
                 .font(.mono(.subheadline))
                 .foregroundStyle(Palette.text)
-                .accessibilityLabel("Wallet \(WalletAddress.short(address))")
+                .accessibilityLabel("\(name) \(WalletAddress.short(address))")
             Button {
                 UIPasteboard.general.string = address
                 Haptics.tap()
@@ -109,7 +118,7 @@ struct AccountScreen: View {
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
-            .accessibilityLabel(copied ? "Copied" : "Copy wallet address")
+            .accessibilityLabel(copied ? "Copied" : (addressIsThisPhonesWallet ? "Copy wallet address" : "Copy account address"))
             .accessibilityIdentifier("copy-address")
             .padding(.trailing, -12)
         }

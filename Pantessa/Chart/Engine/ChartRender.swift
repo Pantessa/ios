@@ -130,10 +130,13 @@ enum ChartRender {
 
         // Price labels.
         let labelX = axisX + 6
+        // Lane chart (squad ios-act): a layer's own tags on the axis (kept levels) own their spots too.
+        let layerTags = f.layers.flatMap { ($0 as? ChartAxisDrawing)?.axisTagCenters(viewport: v, fontSize: fs) ?? [] }
         for p in prices {
             let y = v.y(price: p)
             guard y > plot.minY + fs * 0.6, y < plot.maxY - fs * 0.6 else { continue }
             if abs(y - lastY) < fs * 1.3 { continue }   // the last-price tag owns that spot
+            if layerTags.contains(where: { abs(y - $0) < fs * 1.3 }) { continue }
             if let c = f.cross, plot.contains(c.location), abs(y - c.location.y) < fs * 1.3 { continue }
             ctx.draw(Text(ChartAxis.priceLabel(p, step: labelStep)).font(font).foregroundColor(Palette.label),
                      at: CGPoint(x: labelX, y: y), anchor: .leading)
