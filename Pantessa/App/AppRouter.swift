@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import UIKit
 
 // Squad ios-act (2026-12-01): the one way any screen asks for another. A screen never
 // reaches into a different tab's state; it calls the router, and the screen that owns the
@@ -21,6 +22,9 @@ struct AskRequest: Equatable, Identifiable, Sendable {
     let id = UUID()
     var text: String
     var context: AskContext?
+    /// The words did not come from this person's own taps in the app: a link, the Home
+    /// Screen action, an intent. The prompt says so until the person edits them.
+    var fromOutside = false
 }
 
 /// A place on the Wallet tab.
@@ -57,9 +61,9 @@ final class AppRouter {
     }
 
     /// The Ask prompt, with `text` typed in. Only while the wallet switch is on.
-    func openAsk(_ text: String = "", context: AskContext? = nil) {
+    func openAsk(_ text: String = "", context: AskContext? = nil, fromOutside: Bool = false) {
         guard Features.wallet else { return }
-        ask = AskRequest(text: text, context: context)
+        ask = AskRequest(text: text, context: context, fromOutside: fromOutside)
     }
 
     /// The Wallet tab, at a place on it. Only while the wallet switch is on.
@@ -67,5 +71,20 @@ final class AppRouter {
         guard Features.wallet else { return }
         wallet = place
         tab = .wallet
+    }
+}
+
+/// Is a sheet or a full-screen cover up over the app right now?
+@MainActor
+enum Presented {
+    /// True while anything is presented over the app's root (a trade or send sheet, the
+    /// prompt, the account flow). Security N2: a request to open a chart replaces Markets'
+    /// page stack, which would take a chart away from under its own trade sheet with a
+    /// swap in flight; whoever consumes such a request drops it while this is true.
+    static var anything: Bool {
+        UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap(\.windows)
+            .contains { $0.isKeyWindow && $0.rootViewController?.presentedViewController != nil }
     }
 }
