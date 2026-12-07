@@ -4,7 +4,8 @@ A small native app (SwiftUI) with two jobs: **check charts** and **watch link pr
 It reads the JSON routes of https://www.pantessa.com.
 
 - **Switch off** (every Release build, and Debug in a simulator by default): the app cannot sign, trade or
-  move money. Connecting an account gives it a read-only token. A chart's "Trade X on
+  move money. Connecting an account gives it a token that reads, and writes one thing only: a
+  message in a market's open chat (see "Chat"). A chart's "Trade X on
   pantessa.com" hands the trade to the site, where the visitor's own wallet signs.
 - **Switch on** (Debug builds only: the default on a real iPhone, `-wallet YES` in a simulator): a wallet inside the app (Coinbase's
   embedded wallet, `CDPCore`) can sign, and ETH's chart opens a spot-swap sheet (ETH and USDC
@@ -20,6 +21,7 @@ Started 2026-11-19. Version 1.0 (build 1). iPhone only, portrait, iOS 17 and lat
 |---|---|---|
 | **Markets** | Watchlist, Stocks, Crypto, Perps. Search. Live price and day change, refreshed every 20 seconds. | `GET /api/quotes`, `GET /api/markets/viz/sparks` |
 | **Chart** (tap a market) | Candles at 1m, 15m, 1H, 4H, 1D. Scroll sideways. Press and hold to read one candle. Star to watch. Share. "Trade X on pantessa.com" (the hand-off; with the switch on, ETH shows "Trade ETH" instead, the in-app sheet). | `GET /api/charts/candles` |
+| **Chat** (the speech-bubble icon in a chart's bar) | That market's open room, the same one as `pantessa.com/t/<SYMBOL>?tab=chat`. Anyone reads it, logged in or not. A connected account writes one line of up to 500 characters and can take its own message down. Read again every 2 seconds while open. | `GET /api/symbol-chat`, `POST` and `DELETE /api/app/chat` |
 | **Wallet** (switch on only) | The total in dollars, Send and Receive, and every holding on every chain the site covers, richest first. Small balances and the activity list are one tap away. Send: ETH or USDC on Base to an address, checked by the app and confirmed with Face ID. | `GET /api/wallet`, Base RPC |
 | **Ask** (switch on only; an icon at the top right of Markets and Wallet) | One typed sentence. "Swap $1.32 worth of ETH to USDC on base" opens the trade sheet on its review; "send 5 USDC to 0x…" opens the send sheet on its review; anything else opens pantessa.com with the words typed in. | `GET /api/quotes` |
 | **Links** | Signed out: the public board, and the door to connect (sign in, or pair with a computer). Connected: earnings, the funnel across all links (opened, connected, built, signed, settled), signed volume by week, and each link's own progress. | `GET /api/links/board`, `GET /api/intent-links`, `GET /api/intent-links/handle`, `/api/app/token`, `/api/app/me` |
@@ -229,6 +231,7 @@ Start with `-onboarding off -skipLaunch YES -chart ETH` (any symbol), then add:
 | `-levelsKeepAt p` | 1.5 s after the chart settles, keep a level at p (to watch it draw in) |
 | `-measure i0,p0,i1,p1`, `-crossPrice p` | a measure; a fake crossing |
 | `-chartExpand YES` | full screen |
+| `-chartChat YES`, `-chatDemo sample\|writer\|empty` | open the market's chat sheet; show it on fixed sample messages that talk to nothing (`writer`: as a connected account sees it) |
 | `-chartFPS YES` | frame meter on the chart; half-second lines in `tmp/chart-fps.log`, compose time in `tmp/chart-compose.log` |
 | `-chartSyntheticPan YES` | ten display-link-driven pans (frame study without touch) |
 | `-chartProbes YES` | an invisible accessibility element on a call flag (UI tests) |
@@ -257,6 +260,33 @@ gone; use `-chartCrosshair`.
 Landscape (full screen is an in-app expand); level alerts while the app is closed; more than six
 studies or study settings; comparing two markets; swiping the header between markets; drawing
 tools beyond levels and one measure; one chart type (candles).
+
+## Chat
+
+Added 2026-12-07 (`Pantessa/Chat/`). One open room per market, shared with the site's Chat tab.
+
+- **Where it is.** One icon in the chart's bar (`chart.chat`). Nothing is added to the chart
+  screen itself. It opens a sheet at half height over the chart; typing takes it to full height.
+- **Reading** is public and sends no token: `GET /api/symbol-chat?symbol=`. The room is keyed by
+  the chart's own symbol, so WETH and ETH are one room. A market the site does not chart has none.
+- **"Realtime" is a 2-second poll** (`ChatRules.pollSeconds`), only while the sheet is open and
+  the app is in front. The site's own tab polls every 5 seconds. There is no socket and no push:
+  a message written elsewhere shows up within about two seconds, and nothing arrives with the
+  sheet closed.
+- **Writing** needs a connected account (a login or a pairing, not a pasted access key):
+  `POST /api/app/chat { symbol, body }` with the device token. This is the one write the token
+  can make; the site's route for it takes a phone token only. Return sends. The site's rules
+  apply and are repeated in `ChatRules`: one line, 500 characters, plain text. A message is
+  drawn with `Text(verbatim:)`, so an address or Markdown in it is never a link.
+- **Removing.** Press and hold your own message, then Remove (`DELETE /api/app/chat?id=`).
+- **Limits** are the site's: 120 messages an hour per wallet, 300 per connection. The app says
+  so in one sentence when it hits one.
+- A signed-out person sees the room and "Log in to write", which opens the account flow.
+- If the site answers 401 to a write, this iPhone was removed there: the app signs out, as the
+  Links tab does.
+
+Not built: a link that opens the app on a chat (`?tab=chat` is not read by `MarketLink`), an
+unread mark on the icon, reporting a message, hiding a person, admin removal from the app.
 
 ## The account flow and the wallet switch
 
@@ -685,6 +715,14 @@ Things a reviewer may question, so decide them first:
   Leaving it out of Release needs a project change.
 - The listing copy is in the Drive folder:
   `marketing/app-store/app-store-listing-2026-11-19.md`.
+
+Owed before a build with Chat goes to App Review (it shows what other people wrote):
+
+- [ ] A way to report a message and a way to hide a person, and a contact that answers reports
+      (App Review guideline 1.2). The site can already take a message down (author or admin).
+- [ ] Terms that say what may not be posted, agreed to before the first message.
+- [ ] The privacy answers and `PrivacyInfo.xcprivacy`: a chat message is user content sent to
+      pantessa.com under the account's address. Today both say the app collects nothing.
 
 ## Not in 1.0
 
