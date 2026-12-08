@@ -19,7 +19,14 @@ enum AskApps {
     /// Today the Wallet tab makes its own store, so an app switched on here shows there
     /// after the next launch (asked for in the squad's `requests.md`: one shared store).
     /// This is the one line to change when there is one.
-    static let store: AppsStore = AppsDebug.store()
+    static let store: AppsStore = {
+        #if DEBUG
+        // `-appsDemo` and the stand-in wallets: the sample cards, which talk to nothing.
+        return AppsDebug.store()
+        #else
+        return AppsStore()
+        #endif
+    }()
 }
 
 /// Which of an app's sentences the prompt offers, and in what order.
@@ -63,34 +70,75 @@ enum AskAppSentences {
 // tap opened pantessa.com. Now Go sends it to Pantessa's chat. So the one thing that must
 // never be sent is caught on the phone first: the reader calls it a problem, the line
 // above the field says so before Go, and Go sends nothing.
+//
+// Security L7 (squad ios-seamless): the look is for the thing itself, wherever it sits in
+// the text, not for a text that is nothing else.
+//   A recovery phrase: twelve or more neighbouring words that are all on the standard
+//   list every wallet uses (`AskSecret.phraseWords`). Numbers and marks between them
+//   ("1. legal 2. winner") do not hide it. No real sentence has twelve such words in a row.
+//   A private key: 64 hex characters, alone, or beside a word that names a key. Beside
+//   other words it is read as what it usually is, a transaction, and let through.
 enum AskSecret {
-    static let sentence = "That looks like a recovery phrase or a private key. Pantessa never needs one. Nothing was sent."
+    enum Kind: Equatable, Sendable { case phrase, key }
 
-    /// The lengths a recovery phrase comes in.
-    private static let phraseLengths: Set<Int> = [12, 15, 18, 21, 24]
+    static let phraseSentence = "That looks like a recovery phrase. Pantessa never needs one. Nothing was sent."
+    static let keySentence = "That looks like a private key. Nothing was sent. If it is a transaction, say so first."
 
-    static func looksLike(_ text: String) -> Bool {
-        let words = text.split(whereSeparator: { $0 == " " || $0 == "\n" || $0 == "\t" || $0 == "," })
-        guard !words.isEmpty else { return false }
-        // A private key: 64 hex characters and nothing else, with or without "0x".
-        if words.count == 1 {
-            var word = Substring(words[0])
-            if word.hasPrefix("0x") || word.hasPrefix("0X") { word = word.dropFirst(2) }
-            return word.count == 64 && word.unicodeScalars.allSatisfy(isHex)
+    /// The fewest words a recovery phrase has.
+    static let phraseLength = 12
+    /// Words that, beside 64 hex characters, say they are a key.
+    private static let keyWords: Set<String> = ["key", "keys", "private", "privkey", "secret", "seed", "mnemonic"]
+
+    /// What to say instead of sending these words, or nil when they are fine to send.
+    /// For any field whose words leave the phone.
+    static func sentence(for text: String) -> String? {
+        switch found(in: text) {
+        case .phrase: return phraseSentence
+        case .key: return keySentence
+        case nil: return nil
         }
-        // A recovery phrase: 12 to 24 words, every one 3 to 8 plain letters (every word of
-        // the standard list is). A real sentence that long has an "a", an "is" or a number.
-        guard phraseLengths.contains(words.count) else { return false }
-        return words.allSatisfy { word in
-            (3...8).contains(word.unicodeScalars.count) && word.unicodeScalars.allSatisfy(isLetter)
+    }
+
+    static func looksLike(_ text: String) -> Bool { found(in: text) != nil }
+
+    static func found(in text: String) -> Kind? {
+        // Look-alike letters (fullwidth and the like) fold to their plain forms first.
+        let folded = text.precomposedStringWithCompatibilityMapping.lowercased()
+        if hasPhrase(folded) { return .phrase }
+        if hasKey(folded) { return .key }
+        return nil
+    }
+
+    /// Twelve neighbouring words from the list. A word is a run of letters: digits, dots,
+    /// commas and line breaks only stand between words. A word not on the list ends a run.
+    private static func hasPhrase(_ lower: String) -> Bool {
+        var run = 0
+        for word in lower.unicodeScalars.split(whereSeparator: { !isLetter($0) }) {
+            run = phraseWords.contains(String(String.UnicodeScalarView(word))) ? run + 1 : 0
+            if run >= phraseLength { return true }
         }
+        return false
+    }
+
+    private static func hasKey(_ lower: String) -> Bool {
+        let pieces = lower.split(whereSeparator: { $0 == " " || $0 == "\n" || $0 == "\t" || $0 == "," || $0 == ":" || $0 == "=" })
+        let hex = pieces.filter { piece in
+            // Quotes and a full stop around it do not hide it.
+            let bare = piece.drop(while: { !$0.isLetter && !$0.isNumber }).reversed().drop(while: { !$0.isLetter && !$0.isNumber }).reversed()
+            let plain = String(bare)
+            let body = plain.hasPrefix("0x") ? plain.dropFirst(2) : plain[...]
+            return body.unicodeScalars.count == 64 && body.unicodeScalars.allSatisfy(isHex)
+        }
+        guard !hex.isEmpty else { return false }
+        if pieces.count == hex.count { return true }
+        return pieces.contains { keyWords.contains(String($0)) }
     }
 
     private static func isHex(_ scalar: Unicode.Scalar) -> Bool {
-        (48...57).contains(scalar.value) || (65...70).contains(scalar.value) || (97...102).contains(scalar.value)
+        (48...57).contains(scalar.value) || (97...102).contains(scalar.value)
     }
 
     private static func isLetter(_ scalar: Unicode.Scalar) -> Bool {
-        (65...90).contains(scalar.value) || (97...122).contains(scalar.value)
+        (97...122).contains(scalar.value)
     }
 }

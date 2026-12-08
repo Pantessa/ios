@@ -174,55 +174,98 @@ private let friend = "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed"
 
 @Suite struct AskSecretTests {
     private let phrase12 = "abandon ability able about above absent absorb abstract absurd abuse access accident"
+    /// The standard test phrase every wallet's documentation prints.
+    private let known = "legal winner thank year wave sausage worth useful legal winner thank yellow"
     private let key = "4c0883a69102937d6231471b5dbb6204fe5129617082792ae468d01a3f362318"
 
+    @Test func theListIsTheStandardOne() {
+        #expect(AskSecret.phraseWords.count == 2048)
+        #expect(AskSecret.phraseWords.contains("abandon"))
+        #expect(AskSecret.phraseWords.contains("zoo"))
+        #expect(AskSecret.phraseWords.allSatisfy { (3...8).contains($0.count) && $0 == $0.lowercased() })
+        #expect(!AskSecret.phraseWords.contains("the"))
+        #expect(!AskSecret.phraseWords.contains("usdc"))
+    }
+
     @Test func aRecoveryPhraseIsCaught() {
-        #expect(AskSecret.looksLike(phrase12))
-        #expect(AskSecret.looksLike(phrase12 + " " + phrase12))
-        #expect(AskSecret.looksLike("Abandon Ability Able About Above Absent Absorb Abstract Absurd Abuse Access Accident"))
-        #expect(AskSecret.looksLike(phrase12.replacingOccurrences(of: " ", with: "\n")))
-        #expect(AskSecret.looksLike(phrase12.replacingOccurrences(of: " ", with: ", ")))
+        for text in [
+            phrase12, known, phrase12 + " " + known,
+            "Abandon Ability Able About Above Absent Absorb Abstract Absurd Abuse Access Accident",
+            phrase12.replacingOccurrences(of: " ", with: "\n"),
+            phrase12.replacingOccurrences(of: " ", with: ", "),
+            // Security L7: it is caught wherever it sits, and however it is dressed.
+            "my seed is " + known,
+            "is this right? " + known + " thanks",
+            "1. legal 2. winner 3. thank 4. year 5. wave 6. sausage 7. worth 8. useful 9. legal 10. winner 11. thank 12. yellow",
+            "import wallet: " + known.replacingOccurrences(of: " ", with: "  "),
+            String(repeating: "why ", count: 80) + known,
+        ] {
+            #expect(AskSecret.found(in: text) == .phrase, "\(text)")
+            #expect(AskSecret.sentence(for: text) == AskSecret.phraseSentence)
+        }
     }
 
-    @Test func aPrivateKeyAloneIsCaught() {
-        #expect(AskSecret.looksLike(key))
-        #expect(AskSecret.looksLike("0x" + key))
-        #expect(AskSecret.looksLike("  0X" + key.uppercased() + " "))
+    @Test func aPrivateKeyIsCaught() {
+        for text in [key, "0x" + key, "  0X" + key.uppercased() + " ", "\"" + key + "\".",
+                     "import 0x" + key + " as my private key", "my key is " + key, "seed: " + key] {
+            #expect(AskSecret.found(in: text) == .key, "\(text)")
+            #expect(AskSecret.sentence(for: text) == AskSecret.keySentence)
+        }
     }
 
-    /// Ordinary sentences are not caught: they have a short word, a number, a mark, or
-    /// are not the length a phrase comes in.
+    /// Ordinary sentences are not caught, however long: a real sentence does not have
+    /// twelve neighbouring words from the list. 64 hex characters beside other words are
+    /// read as what they usually are, a transaction.
     @Test func realSentencesAreNot() {
         for text in [
             "what is the best yield on USDC?", "Buy $10 of AAPL", "show me BTC", "hello", "swap", "",
             "abandon ability able about", "Buy $10 of AAPL abandon ability able about",
+            "what are the best supply rates for stable coins across every lending market today please",
             "how do i move my usdc from base to arbitrum and what does it cost",
             "compare lending rates for stablecoins across every market that pantessa knows about today",
+            // Eleven words from the list are not a phrase.
+            "abandon ability able about above absent absorb abstract absurd abuse access",
+            // A word that is not on the list ends the run.
+            "abandon ability able about above absent pantessa absorb abstract absurd abuse access accident",
             "send 5 USDC to \(friend)", friend,
-            "what happened in transaction 0x" + key,
+            "what happened in transaction 0x" + key, "tx " + key, "explain 0x" + key,
             String(key.dropLast()), key + "0",
         ] {
-            #expect(!AskSecret.looksLike(text), "\(text)")
+            #expect(AskSecret.found(in: text) == nil, "\(text)")
+            #expect(!AskSecret.looksLike(text))
         }
     }
 
     /// The reader calls it a problem, so the line above the field says so BEFORE Go, the
-    /// runner returns the same sentence, and nothing is handed to the chat.
+    /// runner returns the same sentence, nothing is handed to the chat, and it is not kept.
     @MainActor @Test func itIsAProblemBeforeGoAndAfter() async {
-        for secret in [phrase12, key, "0x" + key] {
-            #expect(AskReader.read(secret) == .problem(AskSecret.sentence))
-            #expect(AskReading.of(secret) == AskReading(kind: .problem, line: AskSecret.sentence, detail: nil))
+        for (secret, sentence) in [(phrase12, AskSecret.phraseSentence), ("my seed is " + known, AskSecret.phraseSentence),
+                                   (key, AskSecret.keySentence), ("0x" + key, AskSecret.keySentence)] {
+            #expect(AskReader.read(secret) == .problem(sentence))
+            #expect(AskReading.of(secret) == AskReading(kind: .problem, line: sentence, detail: nil))
             var runner = AskRunner(wallet: nil)
             runner.sleep = { _ in }
-            guard case .problem(AskSecret.sentence) = await runner.run(secret) else { Issue.record("it ran"); return }
-            // A request cannot submit it into the chat either: it is run, and running it is the problem.
-            #expect(!AskRecents.keepableHandOff(secret))
+            guard case .problem(sentence) = await runner.run(secret) else { Issue.record("it ran"); return }
+            #expect(AskRecents.adding(secret, to: [], handedOff: true).isEmpty)
         }
+        // Too long for the reader, which hands long words to the chat unread: still caught.
+        let long = String(repeating: "why ", count: 80) + known
+        #expect(long.count > AskReader.maxLength)
+        #expect(AskReader.read(long) == .problem(AskSecret.phraseSentence))
     }
 
-    @Test func theSentenceIsPlain() {
-        #expect(AskSecret.sentence == "That looks like a recovery phrase or a private key. Pantessa never needs one. Nothing was sent.")
-        #expect(!AskSecret.sentence.contains("\u{2014}"))
+    /// A request cannot carry one into the chat either: submitted words are run, and
+    /// running them is the problem. Nothing opens on an answer.
+    @MainActor @Test func aSubmittedSecretIsNotSent() {
+        let request = AskRequest(text: known, context: nil, submit: true)
+        #expect(AskSubmit.runs(request))
+        #expect(AskReader.read(AskButton.Prompt(answering: request, on: nil).text) != .handOff)
+    }
+
+    @Test func theSentencesArePlain() {
+        #expect(AskSecret.phraseSentence == "That looks like a recovery phrase. Pantessa never needs one. Nothing was sent.")
+        #expect(AskSecret.keySentence == "That looks like a private key. Nothing was sent. If it is a transaction, say so first.")
+        for sentence in [AskSecret.phraseSentence, AskSecret.keySentence] { #expect(!sentence.contains("\u{2014}")) }
     }
 }
 
@@ -234,12 +277,19 @@ private let friend = "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed"
         #expect(AskReading.of("show me BTC")?.detail == nil)
         #expect(AskReading.of("wallet")?.detail == nil)
         #expect(AskReading.of("what is the best yield on USDC?")?.detail == AskReading.talkDetail)
+        // Security L8: with a wallet connected its address goes with the question, and the
+        // line says so. Nothing else changes with a wallet.
+        let question = AskReading.of("what is the best yield on USDC?")
+        #expect(question?.detail(connected: false) == "Go sends your words to Pantessa. Nothing is signed.")
+        #expect(question?.detail(connected: true) == "Go sends your words and your wallet address to Pantessa. Nothing is signed.")
+        #expect(AskReading.of("buy $5 of ETH")?.detail(connected: true) == AskReading.reviewDetail)
+        #expect(AskReading.of("show me BTC")?.detail(connected: true) == nil)
         #expect(AskReading.of("send 5 usdc")?.detail == nil)
     }
 
     /// Our own words: no former name, no em dash, no promise.
     @Test func theCopyIsPlain() {
-        for line in [AskReading.talkLine, AskReading.talkDetail, AskReading.reviewDetail, AskSheet.placeholder,
+        for line in [AskReading.talkLine, AskReading.talkDetail, AskReading.talkDetailConnected, AskReading.reviewDetail, AskSheet.placeholder,
                      AskSheet.outsideSentence, AskSheet.logInSentence] {
             #expect(!line.lowercased().contains("yeetful"))
             #expect(!line.contains("\u{2014}"))

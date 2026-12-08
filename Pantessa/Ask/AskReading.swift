@@ -38,6 +38,15 @@ struct AskReading: Equatable, Sendable {
     /// the answer is shown in the app; the phone signs nothing an answer asks for.
     static let talkLine = "Pantessa answers this here."
     static let talkDetail = "Go sends your words to Pantessa. Nothing is signed."
+    /// With a wallet connected the chat is told whose question it is, so the line says so
+    /// (security L8, squad ios-seamless): the sentence must not promise less than is sent.
+    static let talkDetailConnected = "Go sends your words and your wallet address to Pantessa. Nothing is signed."
+
+    /// The second line as this person should read it: `connected` when a wallet's address
+    /// goes with a question.
+    func detail(connected: Bool) -> String? {
+        kind == .talk && connected ? Self.talkDetailConnected : detail
+    }
 
     /// What Go would do with these words right now. Nil when nothing is typed.
     static func of(_ text: String, markets: AskMarkets = .bundled) -> AskReading? {

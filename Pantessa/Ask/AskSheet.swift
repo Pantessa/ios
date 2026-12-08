@@ -489,7 +489,13 @@ struct AskQuestion: Hashable, Identifiable {
 ///   one line that reads the sentence back (only once something is typed)
 ///   sentences to try: about the screen it was opened from, the recent ones, or a picked
 ///   app's own. They sit on the field and only ever fill it.
+///   at the top, the sheet's name and the way out.
 /// Nothing else is on the sheet at rest.
+///
+/// A question the phone does not run itself is answered on the same sheet: `TalkScreen`
+/// (lane talk) takes the sheet over, with its own head, conversation and field. The head
+/// here is drawn to the same measure as Talk's, and both fields sit on the keyboard, so
+/// the way out and the field stay where they were when the answer arrives.
 struct AskSheet: View {
     let runner: AskRunner
     /// Where the prompt was opened from: its examples are about that market or holding.
@@ -508,7 +514,6 @@ struct AskSheet: View {
     static let outsideSentence = "These words came from a link. Read them before you press Go."
 
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.openURL) private var openURL
     /// At the largest text sizes the second line pushed the field off the screen (lane
     /// qa, squad ios-act): there, the one line that reads the sentence back is enough.
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -521,8 +526,8 @@ struct AskSheet: View {
     /// The app whose sentences are showing.
     @State private var picked: WalletApp?
     @State private var picking = false
-    /// The question being answered in the app, if one is: `TalkScreen` is pushed for it.
-    @State private var answers: [AskQuestion]
+    /// The question being answered in the app, if one is: `TalkScreen` has the sheet.
+    @State private var answering: AskQuestion?
     @FocusState private var focused: Bool
 
     /// `text` is typed into the field. It is never run from here unless `runAtOnce` says
@@ -539,8 +544,11 @@ struct AskSheet: View {
         self.leave = leave
         _text = State(initialValue: cleaned)
         // A submitted question opens on its answer, with no prompt flashing by first.
-        _answers = State(initialValue: runs && AskReader.read(cleaned) == .handOff ? [AskQuestion(text: cleaned)] : [])
+        _answering = State(initialValue: runs && AskReader.read(cleaned) == .handOff ? AskQuestion(text: cleaned) : nil)
+        #if DEBUG
+        // `-askApp uniswap`: that app picked when the prompt opens.
         _picked = State(initialValue: AskDebug.pickedApp)
+        #endif
     }
 
     enum Outcome: Equatable {
@@ -559,32 +567,24 @@ struct AskSheet: View {
     private var trimmed: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
-        NavigationStack(path: $answers) {
-            ScrollView {
-                offered
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 16)
-                    .padding(.top, 16)
-                    .padding(.bottom, 8)
+        ZStack {
+            if let answering {
+                // The answer: the site's chat, in the app. It closes the sheet itself, and
+                // offers pantessa.com itself where an answer needs a signature. Its words
+                // were submitted by the person (Go, or Return in the app's own bar).
+                TalkScreen(question: answering.text, apps: apps.on, context: context)
+                    .id(answering.id)
+                    .transition(.opacity)
+            } else {
+                prompt.transition(.opacity)
             }
-            // The sentences sit on the field, where the thumb is, not under the title.
-            .defaultScrollAnchor(.bottom)
-            .scrollDismissesKeyboard(.interactively)
-            .safeAreaInset(edge: .bottom, spacing: 0) { bar }
-            .background(Palette.background)
-            .toolbarBackground(Palette.background, for: .navigationBar)
-            .toolbarBackground(.visible, for: .navigationBar)
-            .navigationTitle("Ask")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }
-            }
-            .navigationDestination(for: AskQuestion.self) { answer($0) }
         }
+        .background(Palette.background.ignoresSafeArea())
+        .animation(Motion.reduce ? nil : .easeOut(duration: 0.18), value: answering)
         .sheet(isPresented: $picking) {
             AppPicker(store: apps).tint(Palette.violet)
         }
-        .onAppear { if answers.isEmpty { focused = true } }
+        .onAppear { if answering == nil { focused = true } }
         // Return on the keyboard, at the end of the words, runs the sentence (a tall field
         // would add a line instead). A line break from a paste never runs anything.
         .onChange(of: text) { old, new in
@@ -611,15 +611,61 @@ struct AskSheet: View {
         .task {
             if runAtOnce {
                 // Already on its answer (see `init`): only the keeping is left to do.
-                if answers.isEmpty { go() } else { recents.remember(text, handedOff: true) }
+                if answering == nil { go() } else { recents.remember(text, handedOff: true) }
             }
+            #if DEBUG
             // `-askPaste "<text>"`: one second in, the field gets that text in ONE change,
             // as a paste does.
             if let pasted = DebugLaunch.askPaste {
                 try? await Task.sleep(for: .seconds(1))
                 text = pasted
             }
+            #endif
         }
+    }
+
+    // MARK: The prompt
+
+    private var prompt: some View {
+        VStack(spacing: 0) {
+            head
+            Hairline()
+            ScrollView {
+                offered
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 16)
+                    .padding(.bottom, 8)
+            }
+            // The sentences sit on the field, where the thumb is, not under the head.
+            .defaultScrollAnchor(.bottom)
+            .scrollDismissesKeyboard(.interactively)
+            bar
+        }
+    }
+
+    /// The sheet's name and the way out, to the measure of Talk's head: the answer takes
+    /// the sheet over without the way out moving.
+    private var head: some View {
+        HStack(spacing: 6) {
+            Text("Ask")
+                .font(.ui(.headline))
+                .foregroundStyle(Palette.text)
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 8)
+            Button { dismiss() } label: {
+                Image(systemName: "xmark")
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(Palette.muted)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel("Close")
+            .accessibilityIdentifier("ask.close")
+        }
+        .padding(.leading, 16)
+        .padding(.trailing, 4)
+        .frame(minHeight: 48)
     }
 
     // MARK: The bar
@@ -641,7 +687,7 @@ struct AskSheet: View {
                     .focused($focused)
                     .disabled(working)
                     .accessibilityIdentifier("ask.field")
-                    .padding(.horizontal, 14)
+                    .padding(.horizontal, 12)
                     .padding(.vertical, 11)
                     .frame(minHeight: 44)
                     .background(Palette.surface, in: CutCorner(cut: 9))
@@ -654,9 +700,8 @@ struct AskSheet: View {
         }
         .padding(.horizontal, 16)
         .padding(.top, 10)
-        .padding(.bottom, 8)
+        .padding(.bottom, 6)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Palette.background)
         .overlay(alignment: .top) { Hairline() }
     }
 
@@ -695,7 +740,7 @@ struct AskSheet: View {
                 .foregroundStyle(reading.kind == .problem ? Palette.muted : Palette.text)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("ask.reading")
-            if let detail = reading.detail, !typeSize.isAccessibilitySize {
+            if let detail = reading.detail(connected: address != nil), !typeSize.isAccessibilitySize {
                 Text(detail)
                     .font(.ui(.footnote))
                     .foregroundStyle(Palette.muted)
@@ -741,8 +786,9 @@ struct AskSheet: View {
         }
     }
 
+    /// The strip gives the tap's haptic itself. The picked mark pressed again puts its
+    /// sentences away.
     private func pick(_ app: WalletApp) {
-        Haptics.tap()
         picked = picked == app ? nil : app
     }
 
@@ -852,41 +898,11 @@ struct AskSheet: View {
             // they are kept only under the stricter rule for words the app did not read.
             case .handOff:
                 recents.remember(asked, handedOff: true)
-                answers = [AskQuestion(text: asked)]
+                answering = AskQuestion(text: asked)
             case .logIn: outcome = .logIn
             case .nothing: outcome = .none
             }
         }
-    }
-
-    // MARK: The answer
-
-    /// A question answered in the app (`TalkScreen`, lane talk), on the prompt's own
-    /// stack: the sheet stays where it is and the conversation takes it over. The prompt
-    /// was the door, so there is no way back to it, only Close.
-    ///
-    /// The old hand-off stays one tap away as the second choice: the ONE place Ask opens
-    /// pantessa.com, this button, under a tap, with the first question typed in there.
-    private func answer(_ question: AskQuestion) -> some View {
-        TalkScreen(question: question.text, apps: apps.on, context: context)
-            .navigationBarBackButtonHidden()
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(Palette.background, for: .navigationBar)
-            .toolbarBackground(.visible, for: .navigationBar)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Close") { dismiss() }.accessibilityIdentifier("ask.answer.close")
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { openURL(Site.ask(question.text)) } label: {
-                        // Words, not an arrow alone: a bar shows a label's icon only.
-                        Text("pantessa.com").font(.ui(.subheadline, weight: .medium))
-                    }
-                    .accessibilityLabel("Open this on pantessa.com")
-                    .accessibilityHint("Opens the site with your words typed in. You sign there, in your own wallet.")
-                    .accessibilityIdentifier("ask.site")
-                }
-            }
     }
 }
 

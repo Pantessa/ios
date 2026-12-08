@@ -142,7 +142,7 @@ enum AskReader {
         guard !trimmed.isEmpty else { return .empty }
         // Squad ios-seamless: what the phone does not run is now SENT to Pantessa's chat on
         // Go. A recovery phrase or a private key pasted here by mistake is caught first.
-        if AskSecret.looksLike(trimmed) { return .problem(AskSecret.sentence) }
+        if let secret = AskSecret.sentence(for: trimmed) { return .problem(secret) }
         guard trimmed.count <= maxLength else { return .handOff }
         var words = tokens(trimmed)
         // A sentence that only goes somewhere. Read as typed first, so a ticker that is
