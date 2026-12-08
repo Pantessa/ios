@@ -594,7 +594,10 @@ struct AskSheet: View {
                 // The answer: the site's chat, in the app. It closes the sheet itself, and
                 // offers pantessa.com itself where an answer needs a signature. Its words
                 // were submitted by the person (Go, or Return in the app's own bar).
-                TalkScreen(question: answering.text, apps: apps.on, context: context)
+                // "Open the chart" in an answer leaves the way "chart ETH" does: the sheet
+                // closes, then the router opens that chart.
+                TalkScreen(question: answering.text, apps: apps.on, context: context,
+                           onOpenChart: { leave(.place(.chart($0))) })
                     .id(answering.id)
                     .transition(.opacity)
             } else {

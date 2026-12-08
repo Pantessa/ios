@@ -340,7 +340,19 @@ final class AskUITests: XCTestCase {
         XCTAssertEqual(app.state, .runningForeground)
     }
 
-    /// A submitted sentence that only goes somewhere goes there, with no prompt on the way.
+    /// "Open the chart" in an answer closes the sheet and opens that chart in the app.
+    func testAnAnswersChartOpensInTheApp() {
+        let arguments = wallet.filter { $0 != "-talkFixture" && $0 != "reply" }
+        app.launchForTest(arguments + ["-talkFixture", "chart", "-askRoute", "how is ETH doing today?", "-askSubmit", "YES"])
+        XCTAssertTrue(answer.waitForExistence(timeout: 15))
+        let chart = app.buttons["talk.chart"]
+        XCTAssertTrue(chart.waitForExistence(timeout: 10))
+        chart.tap()
+        XCTAssertTrue(app.buttons["chart.expand"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.staticTexts["ETH"].exists || app.navigationBars["ETH"].exists)
+        XCTAssertFalse(answer.exists)
+    }
+
     func testASubmittedPlaceGoesStraightThere() {
         app.launchForTest(wallet + ["-tab", "wallet", "-askRoute", "show me BTC", "-askSubmit", "YES"])
         XCTAssertTrue(app.buttons["chart.expand"].waitForExistence(timeout: 20))
