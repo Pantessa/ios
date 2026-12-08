@@ -31,6 +31,8 @@ struct AskRequest: Equatable, Identifiable, Sendable {
 enum WalletPlace: Equatable, Sendable {
     case receive
     case activity
+    /// The apps this wallet uses (Aave, CoW Swap, Uniswap and the rest).
+    case apps
     /// The send sheet, on a token if one is named ("ETH" or "USDC").
     case send(symbol: String?)
     /// One holding's own page: `WalletHoldingRow.id`.

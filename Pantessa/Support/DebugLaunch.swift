@@ -319,7 +319,7 @@ enum DebugLaunch {
     // END lane reach
 
     // BEGIN lane wallet (squad ios-act)
-    /// `-walletPlace receive|activity|send|send:ETH|holding:<row id>` (with `-tab wallet`): ask the
+    /// `-walletPlace receive|activity|apps|send|send:ETH|holding:<row id>` (with `-tab wallet`): ask the
     /// router for that place on the Wallet tab, as another screen would. A row id is
     /// `<chain id>:<token address>:<symbol>`, e.g. `holding:8453:0x0000000000000000000000000000000000000000:ETH`.
     static var walletPlace: WalletPlace? {
@@ -328,11 +328,21 @@ enum DebugLaunch {
         switch (parts.first?.lowercased(), parts.count > 1 ? parts[1] : nil) {
         case ("receive", nil): return .receive
         case ("activity", nil): return .activity
+        case ("apps", nil): return .apps
         case ("send", let symbol): return .send(symbol: symbol)
         case ("holding", let id?): return .holding(id: id)
         default: return nil
         }
     }
+    /// `-appsDemo sample|empty|error`: the Apps screen's read without the network.
+    static var appsDemo: String? { defaults.string(forKey: "appsDemo")?.lowercased() }
+    /// `-appsOn uniswap,aave` (with `-appsDemo`): which apps are on, by id. `none` for no app.
+    static var appsOn: [String]? {
+        guard let raw = defaults.string(forKey: "appsOn")?.lowercased() else { return nil }
+        return raw == "none" ? [] : raw.split(separator: ",").map(String.init)
+    }
+    /// `-appsOpen aave` (with `-walletPlace apps`): the Apps screen opens on that app's page.
+    static var appsOpen: String? { defaults.string(forKey: "appsOpen")?.lowercased() }
     /// `-walletSent YES` (with `-walletBalances sample`): the Wallet tab as it is right after a
     /// send of 5 USDC, before the site's activity list has it. Nothing is sent.
     static var walletSent: Bool { defaults.bool(forKey: "walletSent") }
