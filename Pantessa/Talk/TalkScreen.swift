@@ -58,7 +58,6 @@ struct TalkScreen: View {
     var body: some View {
         VStack(spacing: 0) {
             header
-            Hairline()
             conversation
             Hairline()
             composer
@@ -84,10 +83,12 @@ struct TalkScreen: View {
         .onDisappear { store.stop() }
     }
 
-    // MARK: The head: the apps behind the answer, and the way out
+    // MARK: The head: the prompt's own, with the apps behind the answer beside its name
 
+    /// The same head the prompt wears (`SheetHead`): "Ask" and the way out stay where they
+    /// were when the answer takes the sheet over. The apps that are on sit beside the name.
     private var header: some View {
-        HStack(spacing: 6) {
+        SheetHead(title: "Ask", closeId: "talk.close") { dismiss() } beside: {
             if !store.apps.isEmpty {
                 HStack(spacing: 6) {
                     ForEach(store.apps.prefix(6)) { app in AppMark(app: app, size: 24) }
@@ -101,22 +102,7 @@ struct TalkScreen: View {
                 .accessibilityLabel("Apps on: " + store.apps.map(\.name).joined(separator: ", "))
                 .accessibilityIdentifier("talk.apps")
             }
-            Spacer(minLength: 8)
-            Button { dismiss() } label: {
-                Image(systemName: "xmark")
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(Palette.muted)
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
-            }
-            .accessibilityLabel("Close")
-            .accessibilityIdentifier("talk.close")
         }
-        .padding(.leading, 16)
-        .padding(.trailing, 4)
-        .frame(minHeight: 48)
-        // The head is marks and one icon in fixed squares: they stop growing where they fit.
-        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
 
     // MARK: The conversation
@@ -192,6 +178,8 @@ struct TalkScreen: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
+        // As the prompt's bar: past this size the field and Go no longer share a line well.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility3)
     }
 
     private var field: some View {
@@ -202,13 +190,19 @@ struct TalkScreen: View {
                 .font(.ui(.body))
                 .foregroundStyle(Palette.text)
                 .tint(Palette.violet)
-                .submitLabel(.send)
+                // The prompt's own field: the same keyboard, the same key, the same edge.
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .keyboardType(.asciiCapable)
+                .submitLabel(.go)
                 .focused($typing)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 11)
                 .frame(minHeight: 44)
                 .background(Palette.surface, in: CutCorner(cut: 9))
-                .overlay(CutCorner(cut: 9).strokeBorder(Palette.hairline, lineWidth: 1))
+                .overlay(CutCorner(cut: 9).strokeBorder(typing ? Palette.line : Palette.hairline, lineWidth: 1))
+                .contentShape(Rectangle())
+                .onTapGesture { typing = true }
                 .accessibilityIdentifier("talk.field")
                 // The prompt's own rule (security M4 of 2026-12-01, M2 of this squad): Return
                 // typed at the end of the words sends them. A line break that arrives any
@@ -224,18 +218,12 @@ struct TalkScreen: View {
                         draft = flat
                     }
                 }
-            Button(action: send) {
-                Image(systemName: "arrow.up")
-                    .font(.body.weight(.bold))
-                    .foregroundStyle(ready == nil ? Palette.muted : Palette.onFill)
-                    .frame(width: 44, height: 44)
-                    .background(ready == nil ? Palette.surfaceRaised : Palette.violet, in: CutCorner(cut: 9))
-                    .contentShape(Rectangle())
-            }
-            .disabled(ready == nil)
-            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-            .accessibilityLabel("Send")
-            .accessibilityIdentifier("talk.send")
+            // One word for "run these words" in the app: Go, the prompt's own button.
+            Button(action: send) { Text("Go") }
+                .buttonStyle(CutButtonStyle(.primary))
+                .disabled(ready == nil)
+                .dynamicTypeSize(...DynamicTypeSize.accessibility3)
+                .accessibilityIdentifier("talk.send")
         }
     }
 

@@ -598,28 +598,6 @@ extension View {
     }
 }
 
-/// The one account button, in the same place (top left) on Markets and Links.
-struct AccountButton: View {
-    @Environment(Account.self) private var account
-    @State private var show = false
-
-    private var reason: AccountFlow.Reason {
-        account.notice.map { .reconnect($0) } ?? .manual
-    }
-
-    var body: some View {
-        Button { show = true } label: {
-            Image(systemName: account.isConnected ? "person.crop.circle.fill" : "person.crop.circle")
-                .frame(minWidth: 44, minHeight: 44)
-                .contentShape(Rectangle())
-        }
-        .accessibilityLabel("Account")
-        .accessibilityValue(account.isConnected ? "Connected" : "Not logged in")
-        .accessibilityIdentifier("account-button")
-        .accountFlow(isPresented: $show, reason: reason)
-    }
-}
-
 /// A problem with the in-app sign-in: one plain sentence, the raw words under
 /// "Details" (so an allow-list or attestation refusal can be read off the phone),
 /// and "Try again".

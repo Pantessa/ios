@@ -149,3 +149,78 @@ struct Delta: View {
         return (percent > 0 ? "Up " : "Down ") + body
     }
 }
+
+// MARK: - Squad ios-seamless, lane polish: one head and one sentence for every sheet
+
+/// The head of a sheet of our own (the prompt, an answer, the apps picker): its name at
+/// the left, whatever belongs beside the name, and the way out at the right. One measure
+/// everywhere, so a sheet that changes what it shows keeps its name and its way out where
+/// they were. A hairline closes it.
+struct SheetHead<Beside: View>: View {
+    let title: String
+    /// The identifier of the way out, for UI tests.
+    var closeId = "sheet.close"
+    let close: () -> Void
+    @ViewBuilder var beside: Beside
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                Text(title)
+                    .font(.ui(.headline))
+                    .foregroundStyle(Palette.text)
+                    .lineLimit(1)
+                    .accessibilityAddTraits(.isHeader)
+                beside
+                Spacer(minLength: 8)
+                Button(action: close) {
+                    Image(systemName: "xmark")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(Palette.muted)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel("Close")
+                .accessibilityIdentifier(closeId)
+            }
+            .padding(.leading, 16)
+            .padding(.trailing, 4)
+            .frame(minHeight: 48)
+            // A head is one line at every text size, like the system's own bars.
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+            Hairline()
+        }
+    }
+}
+
+extension SheetHead where Beside == EmptyView {
+    init(title: String, closeId: String = "sheet.close", close: @escaping () -> Void) {
+        self.init(title: title, closeId: closeId, close: close) { EmptyView() }
+    }
+}
+
+/// A sentence the app offers: pressed, it is typed into a field and never run. The kit's
+/// quiet button on the text column, the same in the prompt, behind the bar and on an
+/// app's page.
+struct SentenceButton: View {
+    let shown: String
+    let action: () -> Void
+
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    init(_ shown: String, action: @escaping () -> Void) {
+        self.shown = shown
+        self.action = action
+    }
+
+    var body: some View {
+        Button(action: action) {
+            // At the largest text sizes two lines cut a sentence short.
+            Text(shown)
+                .lineLimit(typeSize.isAccessibilitySize ? 4 : 2)
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .buttonStyle(CutButtonStyle(.quiet, flush: true))
+    }
+}

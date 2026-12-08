@@ -10,9 +10,9 @@ struct MenuButton: View {
 
     var body: some View {
         Button { router?.openMenu() } label: {
+            // The glyph alone: the bar gives one icon its round 44 point button, the same
+            // one it gives Back, so the top left is one shape on every screen.
             Image(systemName: "line.3.horizontal")
-                .frame(minWidth: 44, minHeight: 44)
-                .contentShape(Rectangle())
         }
         .accessibilityLabel("Menu")
         .accessibilityIdentifier("menu-button")

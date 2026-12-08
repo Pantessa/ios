@@ -121,10 +121,11 @@ struct ShellBackButton: View {
     var body: some View {
         if let close {
             Button { close() } label: {
+                // The system's own Back, as on a chart or the Apps list: the same glyph,
+                // weight and colour in the same round button the bar draws for one icon.
                 Image(systemName: "chevron.backward")
                     .fontWeight(.semibold)
-                    .frame(minWidth: 44, minHeight: 44)
-                    .contentShape(Rectangle())
+                    .foregroundStyle(Palette.text)
             }
             .accessibilityLabel("Back")
             .accessibilityIdentifier("shell-back")

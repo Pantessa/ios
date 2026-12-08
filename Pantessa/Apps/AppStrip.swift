@@ -141,7 +141,7 @@ struct AppStrip: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(AppStripPress())
-        .accessibilityLabel(alone ? "Add apps" : "Choose apps")
+        .accessibilityLabel(alone ? "Add apps" : "Add or remove apps")
         .accessibilityIdentifier(Self.addId)
     }
 }

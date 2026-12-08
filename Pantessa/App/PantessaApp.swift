@@ -99,6 +99,15 @@ struct PantessaApp: App {
                 }
                 #endif
                 // END lane history
+                // BEGIN lane talk (squad ios-seamless): `-talk "<question>"` covers the app with the
+                // Talk screen alone (debug only). This line is the harness's one way up: the
+                // launch hook it replaced (`Talk/TalkBoot.m`) is deleted.
+                #if DEBUG
+                .overlay {
+                    if let question = DebugLaunch.talk { TalkHarness(question: question) }
+                }
+                #endif
+                // END lane talk
         }
     }
 }
@@ -216,6 +225,11 @@ struct RootView: View {
                     .tag(Tab.wallet)
             }
         }
+        // The prompt's one presenter (squad ios-seamless): every `router.openAsk`, from the
+        // bar's Return, an app's sentence, a link or the Home Screen action, is answered
+        // here, over whatever is on screen (a tab, a chart, the menu, Links or About).
+        // No screen needs an Ask icon for the prompt to open on it.
+        .answersAsk()
         // MARK: Onboarding (lane onboarding) ---------------------------------
         // `pantessa://t/ETH` or `pantessa://x/<handle>/ETH`: straight to that chart.
         // Everything else as before: `pantessa://pair?code=…` from the Camera app,

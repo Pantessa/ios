@@ -89,8 +89,12 @@ final class AppsUITests: XCTestCase {
     func testAFailedReadStillLeavesAnAppSomethingToAsk() {
         let app = XCUIApplication()
         app.launchForTest(wallet.dropLast(2) + ["-appsDemo", "error", "-walletPlace", "apps", "-appsOpen", "cow"])
-        XCTAssertTrue(app.staticTexts["app-nothing"].waitForExistence(timeout: 10))
-        XCTAssertEqual(app.buttons.matching(identifier: "app-ask").count, 2)
+        // A cold launch into a pushed page under load (qa saw this fail once with three
+        // simulators running): wait longer, and for the sentences themselves, before counting.
+        XCTAssertTrue(app.staticTexts["app-nothing"].waitForExistence(timeout: 25))
+        let asks = app.buttons.matching(identifier: "app-ask")
+        XCTAssertTrue(asks.element(boundBy: 1).waitForExistence(timeout: 10))
+        XCTAssertEqual(asks.count, 2)
     }
 
     // MARK: - The strip (in its debug gallery: the prompt and the bar place it)
@@ -159,7 +163,7 @@ final class AppsUITests: XCTestCase {
         app.launchForTest(wallet + ["-walletPlace", "apps", "-appsGallery", "strip"])
         let add = app.buttons.matching(identifier: "app-strip-edit").firstMatch
         XCTAssertTrue(add.waitForExistence(timeout: 10))
-        XCTAssertEqual(add.label, "Choose apps")
+        XCTAssertEqual(add.label, "Add or remove apps")
         add.tap()
         XCTAssertTrue(app.staticTexts["Add pressed 1"].waitForExistence(timeout: 3))
     }

@@ -82,6 +82,7 @@ enum TabBarLook {
         if let title = UIFont(name: KitFonts.uiSemibold, size: 17) {
             UINavigationBar.appearance().titleTextAttributes = [.font: UIFontMetrics(forTextStyle: .headline).scaledFont(for: title)]
         }
+        applyBarField()
         guard let font = UIFont(name: KitFonts.uiMedium, size: 10) else { return }
         let appearance = UITabBarAppearance()
         appearance.configureWithDefaultBackground()
@@ -91,5 +92,35 @@ enum TabBarLook {
         }
         UITabBar.appearance().standardAppearance = appearance
         UITabBar.appearance().scrollEdgeAppearance = appearance
+    }
+}
+
+// Squad ios-seamless, lane polish. The one bar on Markets is the system's search field
+// (its Cancel, its clear button, its focus, scroll to dismiss and VoiceOver all stay); it
+// only wears the kit's field, the one the prompt and an answer type into: a flat surface,
+// a hairline, the cut corners. A person types the same sentence into all three.
+extension TabBarLook {
+    static func applyBarField() {
+        // One stretchable image per appearance (an image asset's variants lose their caps).
+        for style in [UIUserInterfaceStyle.dark, .light] {
+            let traits = UITraitCollection(userInterfaceStyle: style)
+            let bar = UISearchBar.appearance(for: traits)
+            bar.setSearchFieldBackgroundImage(fieldImage(traits), for: .normal)
+            bar.searchTextPositionAdjustment = UIOffset(horizontal: 4, vertical: 0)
+        }
+    }
+
+    /// The kit's field (`CutCorner(cut: 9)`, surface, hairline) as a stretchable image.
+    private static func fieldImage(_ traits: UITraitCollection) -> UIImage {
+        let size = CGSize(width: 40, height: 44)
+        let image = UIGraphicsImageRenderer(size: size).image { _ in
+            let shape = TabGlyph.cut(CGRect(origin: .zero, size: size).insetBy(dx: 0.5, dy: 0.5), cut: 9)
+            UIColor(Palette.surface).resolvedColor(with: traits).setFill()
+            shape.fill()
+            UIColor(Palette.hairline).resolvedColor(with: traits).setStroke()
+            shape.lineWidth = 1
+            shape.stroke()
+        }
+        return image.resizableImage(withCapInsets: UIEdgeInsets(top: 14, left: 14, bottom: 14, right: 14), resizingMode: .stretch)
     }
 }

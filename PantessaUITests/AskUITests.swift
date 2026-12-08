@@ -433,4 +433,19 @@ final class AskUITests: XCTestCase {
         XCTAssertEqual(app.staticTexts["ask.problem"].label, sentence)
         XCTAssertFalse(answer.exists)
     }
+
+    /// A word that names a key still names one with punctuation on it ("key;"): the line
+    /// says so before Go, and Go sends nothing to the chat. (Security L7, round 2. The 64
+    /// characters are a made-up pattern, nobody's key.)
+    func testAKeyNamedWithPunctuationIsNeverSent() {
+        let made = String(repeating: "0123456789abcdef", count: 4)
+        app.launchForTest(wallet + ["-ask", "here is the key; \(made)"])
+        waitForPrompt()
+        let sentence = "That looks like a private key. Nothing was sent. If it is a transaction, say so first."
+        XCTAssertEqual(app.staticTexts["ask.reading"].label, sentence)
+        app.buttons["ask.go"].tap()
+        XCTAssertTrue(app.staticTexts["ask.problem"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.staticTexts["ask.problem"].label, sentence)
+        XCTAssertFalse(answer.exists)
+    }
 }

@@ -67,10 +67,6 @@ struct AppsScreen: View {
         .background(Palette.background)
         .navigationTitle("Apps")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            // The icon is also what presents the prompt when a sentence is pressed.
-            ToolbarItem(placement: .topBarTrailing) { AskButton() }
-        }
         .refreshable { await store.load(address, fresh: true) }
         // Again when the list of apps changes (the picker here, or the prompt's).
         .task(id: Reading(address: address, on: store.on.map(\.id))) { await store.load(address) }
@@ -151,7 +147,7 @@ struct AppsScreen: View {
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("apps-none")
             Button { picking = true } label: {
-                Text("Add an app").frame(maxWidth: .infinity)
+                Text("Add apps").frame(maxWidth: .infinity)
             }
             .buttonStyle(CutButtonStyle(.primary))
             .accessibilityIdentifier("apps-edit")
@@ -243,8 +239,6 @@ struct AppPage: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1).accessibilityHidden(true) }
-            // The icon is also what presents the prompt when a sentence is pressed.
-            ToolbarItem(placement: .topBarTrailing) { AskButton() }
         }
         // The page reads for itself: the list's own read stops when this page covers it.
         .refreshable { await store.load(address, fresh: true) }
@@ -321,28 +315,17 @@ struct AppPage: View {
             .lineLimit(1)
     }
 
-    /// What to ask this app. Each row puts its sentence in the prompt's field: the arrow
-    /// is the system's own for "fill this in", not a chevron, because nothing is opened
-    /// and nothing runs.
+    /// What to ask this app. Each one puts its sentence in the prompt's field, and looks
+    /// as a sentence does in the prompt and behind the bar (`SentenceButton`): nothing is
+    /// opened and nothing runs.
     private var sentences: some View {
-        VStack(spacing: 0) {
+        VStack(alignment: .leading, spacing: 0) {
             // Rows above end on a hairline of their own: one line between, not two.
-            if cards.last?.rows.isEmpty ?? true { Hairline() }
+            if cards.last?.rows.isEmpty ?? true { Hairline().padding(.bottom, 8) }
             ForEach(asks) { ask in
-                Button { type(ask) } label: {
-                    HStack(spacing: 8) {
-                        Text(ask.label).font(.ui(.body)).foregroundStyle(Palette.violet)
-                            .lineLimit(2).multilineTextAlignment(.leading)
-                        Spacer(minLength: 8)
-                        Image(systemName: "arrow.up.left").font(.footnote).foregroundStyle(Palette.muted)
-                            .accessibilityHidden(true)
-                    }
-                    .frame(minHeight: 48)
-                }
-                .buttonStyle(WalletRowButtonStyle())
-                .accessibilityHint("Types this into Ask")
-                .accessibilityIdentifier("app-ask")
-                Hairline()
+                SentenceButton(ask.label) { type(ask) }
+                    .accessibilityHint("Types this into Ask")
+                    .accessibilityIdentifier("app-ask")
             }
         }
     }
@@ -360,16 +343,18 @@ struct AppPage: View {
 
 // MARK: - The picker
 
-/// Every app, each with a switch. Opened from the Apps list and from the strip's plus.
+/// Every app, each with a switch. Opened from the Apps list and from the strip's plus
+/// (in the prompt and behind the bar). A sheet of our own, with the prompt's head: its
+/// name at the left, the way out at the right.
 struct AppPicker: View {
     let store: AppsStore
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        NavigationStack {
+        VStack(spacing: 0) {
+            SheetHead(title: "Apps", closeId: "apps-done") { dismiss() }
             ScrollView {
                 VStack(spacing: 0) {
-                    Hairline()
                     ForEach(AppCatalog.all) { app in
                         Toggle(isOn: Binding(
                             get: { store.isOn(app) },
@@ -395,22 +380,10 @@ struct AppPicker: View {
                     }
                 }
                 .padding(.horizontal, 16)
-                .padding(.top, 8)
                 .padding(.bottom, 24)
             }
-            .background(Palette.background)
-            .navigationTitle("Apps")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Done") { dismiss() }
-                        .font(.ui(.body, weight: .medium))
-                        .tint(Palette.violet)
-                        .accessibilityIdentifier("apps-done")
-                }
-            }
         }
-        .presentationDragIndicator(.visible)
+        .background(Palette.background.ignoresSafeArea())
     }
 }
 

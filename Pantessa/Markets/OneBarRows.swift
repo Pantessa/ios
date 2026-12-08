@@ -53,44 +53,27 @@ struct OneBarAskRow: View {
     }
 }
 
-/// The person's apps behind the empty, focused bar: one strip of marks and nothing else,
-/// as under the prompt's field. Pick one (the strip says its name) and its starter
-/// sentences show; a sentence pressed is typed into the bar, never run.
+/// The person's apps behind the empty, focused bar: the prompt's own strip of marks (the
+/// same object, plus included) and nothing else. Pick one (the strip says its name) and
+/// its starter sentences show; a sentence pressed is typed into the bar, never run.
 struct OneBarApps: View {
     let apps: [WalletApp]
     @Binding var picked: WalletApp?
+    /// The strip's plus was pressed: open the apps picker.
+    let edit: () -> Void
     /// A sentence was pressed: type it into the bar.
     let type: (String) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            // Inside a list row a plain system button would fire with every tap on the row.
-            AppStrip(apps: apps, picked: picked, onPick: pick, onEdit: nil)
-                .buttonStyle(.plain)
+            AppStrip(apps: apps, picked: picked, onPick: pick, onEdit: edit)
             if let app = picked {
+                // The prompt's own sentences, in the prompt's own look.
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(AppStarters.asks(for: app)) { ask in
-                        Button { type(ask.prompt) } label: {
-                            HStack(spacing: 8) {
-                                Text(ask.label)
-                                    .font(.ui(.body))
-                                    .foregroundStyle(Palette.violet)
-                                    .lineLimit(2)
-                                    .multilineTextAlignment(.leading)
-                                Spacer(minLength: 8)
-                                // The system's own sign for "put this in the field".
-                                Image(systemName: "arrow.up.left")
-                                    .font(.footnote)
-                                    .foregroundStyle(Palette.muted)
-                                    .accessibilityHidden(true)
-                            }
-                            .frame(minHeight: 44)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(WalletRowButtonStyle())
-                        .accessibilityHint("Types this into the bar")
-                        .accessibilityIdentifier("one-bar-starter")
-                        Hairline()
+                        SentenceButton(ask.label) { type(ask.prompt) }
+                            .accessibilityHint("Types this into the bar")
+                            .accessibilityIdentifier("one-bar-starter")
                     }
                 }
             }

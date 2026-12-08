@@ -32,9 +32,12 @@ struct MarketsView: View {
     @State private var live = LiveSearch()
     /// The one bar is focused (the keyboard is up, Cancel is showing).
     @State private var searching = false
-    /// The person's apps, read when the bar gains focus, and the one picked in the strip.
-    @State private var apps: [WalletApp] = []
+    /// The app's one list of apps (the same store the prompt and Wallet read), and the one
+    /// picked in the strip.
+    @State private var apps = AppsStore.shared
     @State private var pickedApp: WalletApp?
+    /// The strip's plus was pressed: the apps picker is up.
+    @State private var pickingApps = false
     /// Return was pressed while the site was still being asked about this symbol: the
     /// answer opens the chart, or asks, if it lands while the person is still here
     /// (`OneBar.WaitingReturn`, security L1).
@@ -88,7 +91,8 @@ struct MarketsView: View {
     }
 
     /// The bar is focused with nothing typed: the one place it shows what it can do.
-    private var showsApps: Bool { searching && !isSearching && !apps.isEmpty }
+    /// With every app off the strip is its plus alone ("Add apps"), never nothing.
+    private var showsApps: Bool { searching && !isSearching }
 
     private var markets: [Market] {
         if isSearching { return bar.markets }
@@ -111,7 +115,7 @@ struct MarketsView: View {
         NavigationStack(path: $path) {
             List {
                 if showsApps {
-                    OneBarApps(apps: apps, picked: $pickedApp) { sentence in
+                    OneBarApps(apps: apps.on, picked: $pickedApp, edit: { pickingApps = true }) { sentence in
                         // Typed, never run: the person reads it in the bar and presses Return.
                         search = sentence
                     }
@@ -160,16 +164,6 @@ struct MarketsView: View {
                         .listRowBackground(Palette.background)
                 }
             }
-            // The Ask icon left Markets: the bar asks. Its prompt still opens from here, so
-            // one answerer stays behind the list, unseen and untouchable: it is what opens
-            // the prompt for the bar's Return, a link, the Home Screen action or an app's
-            // sentence (`AppRouter.ask`).
-            .background {
-                AskButton()
-                    .accessibilityRepresentation { EmptyView() }
-                    .opacity(0)
-                    .allowsHitTesting(false)
-            }
             .debugScrollBottom()
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
@@ -189,7 +183,14 @@ struct MarketsView: View {
             .textInputAutocapitalization(.never)
             .onSubmit(of: .search) { pressReturn() }
             .onChange(of: searching) { _, focused in
-                if focused { apps = AppPicks.read() } else { pickedApp = nil }
+                if !focused { pickedApp = nil }
+            }
+            .onChange(of: apps.on) { _, on in
+                if let pickedApp, !on.contains(pickedApp) { self.pickedApp = nil }
+            }
+            // The strip's plus, as in the prompt: the same picker over the same list.
+            .sheet(isPresented: $pickingApps) {
+                AppPicker(store: apps).tint(Palette.violet)
             }
             .onChange(of: search) { _, text in
                 // A question longer than the prompt takes would arrive there as nothing.
@@ -370,16 +371,13 @@ struct MarketsView: View {
         path = [store.market(for: symbol)]
     }
 
-    /// A request to open the Ask prompt is answered by the Ask icon on screen. Links and
-    /// About have none, so a request made there is brought to Markets, whose answerer
-    /// (behind the list, no icon) opens it. One nobody answered in five seconds is
+    /// A request to open the Ask prompt is answered at the app's root (`answersAsk` in
+    /// `RootView`), over whatever screen is up, so nothing here moves the person to find
+    /// an answerer. One nobody answered in five seconds (a sheet was up the whole time) is
     /// forgotten, so a prompt never opens later, by surprise, with words from a link.
     private func tidyAsk() async {
         guard let router, let request = router.ask else { return }
-        try? await Task.sleep(for: .milliseconds(600))
-        guard router.ask?.id == request.id else { return }
-        if router.tab == .links || router.tab == .about { router.tab = .markets }
-        try? await Task.sleep(for: .seconds(4.4))
+        try? await Task.sleep(for: .seconds(5))
         guard router.ask?.id == request.id else { return }
         router.ask = nil
     }
