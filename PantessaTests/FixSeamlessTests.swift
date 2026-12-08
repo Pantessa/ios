@@ -250,20 +250,10 @@ struct FixWhatGoSendsTests {
 @Suite("Fix L10: the Talk harness has no Objective-C hook")
 struct FixTalkBootTests {
     /// `TalkBoot.m` registered a class at load time in every unoptimised build, and found
-    /// its Swift half by name at run time. Both are gone: the harness is started from
-    /// Swift, inside `#if DEBUG`, and only when the launch has `-talk`.
+    /// its Swift half by name at run time. Both are gone: the root view shows the harness
+    /// in one `#if DEBUG` overlay, only when the launch has `-talk`.
     @Test func nothingIsLoadedOrFoundByName() {
         #expect(NSClassFromString("TalkBootLoader") == nil)
         #expect(NSClassFromString("TalkBoot") == nil)
     }
-
-    #if DEBUG
-    /// A launch without `-talk` (this test process) arms nothing.
-    @MainActor @Test func aLaunchWithoutTheArgumentArmsNothing() {
-        #expect(DebugLaunch.talk == nil)
-        TalkBoot.arm()
-        _ = AppRouter()
-        #expect(TalkBoot.armed == false)
-    }
-    #endif
 }

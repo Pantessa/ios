@@ -46,7 +46,7 @@ final class FixSeamlessUITests: XCTestCase {
     }
 
     /// Security L10. `TalkBoot.m` is gone; `-talk` still shows the Talk screen alone, once,
-    /// answering from a fixture.
+    /// answering from a fixture. (The one line that shows it is in the root view.)
     func testTheTalkHarnessComesUpWithoutTheObjectiveCHook() {
         app.launchForTest(["-walletPreview", "ready", "-talkDelay", "0.3", "-talk", "What does Lido do with my ETH?", "-talkFixture", "reply"])
         XCTAssertTrue(app.staticTexts["talk.asked"].waitForExistence(timeout: 15))

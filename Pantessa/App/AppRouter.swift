@@ -59,11 +59,6 @@ final class AppRouter {
 
     init(tab: RootView.Tab = .markets) {
         self.tab = tab
-        #if DEBUG
-        // `-talk "<question>"`: the Talk harness over the app (`TalkBoot`, Talk/TalkDemo.swift).
-        // Nothing without that launch argument, and not in a Release build.
-        TalkBoot.arm()
-        #endif
     }
 
     /// Markets, on that market's chart.

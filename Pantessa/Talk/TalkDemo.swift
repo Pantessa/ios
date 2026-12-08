@@ -127,12 +127,12 @@ final class TalkProbe {
 }
 
 /// `-talk "<question>"`: `TalkScreen` alone, over the app, as the prompt will present it.
+/// The app's root view shows it in one `#if DEBUG` overlay (`PantessaApp.swift`). Security
+/// L10 (squad ios-seamless, round 2): the Objective-C `+load` hook that used to put it up
+/// (`TalkBoot.m`) and its Swift half are deleted; nothing is looked up by name at run time.
 struct TalkHarness: View {
     let question: String
     private let probe = TalkProbe.shared
-
-    /// A harness is on screen (whoever put it there), so `TalkBoot` makes no second one.
-    @MainActor static var shown = false
 
     static var apps: [WalletApp] {
         guard let ids = DebugLaunch.talkApps else { return AppPicks.on(stored: nil) }
@@ -146,7 +146,6 @@ struct TalkHarness: View {
                 probe.opened = url.absoluteString
                 return .handled
             })
-            .onAppear { Self.shown = true }
             .overlay(alignment: .top) {
                 // Invisible: read by UI tests.
                 VStack {
@@ -159,51 +158,6 @@ struct TalkHarness: View {
                 .opacity(0.01)
                 .allowsHitTesting(false)
             }
-    }
-}
-
-/// Puts the harness over the app in its own window when the app was launched with
-/// `-talk`, for as long as the root view has no overlay line for it (`talk.md`,
-/// "Requests").
-///
-/// Security L10 (squad ios-seamless, round 2): this used to be started by an Objective-C
-/// `+load` hook (`TalkBoot.m`) that looked this type up by name at run time and was kept
-/// out of Release by two compiler settings. That file is gone. The start is plain Swift,
-/// inside this file's `#if DEBUG`, armed from `AppRouter.init` (the one object every
-/// launch makes), and it does nothing unless the launch has `-talk`.
-///
-/// When the root view shows `TalkHarness` itself, nothing here makes a second one: a
-/// harness that is already on screen is seen (`TalkHarness.shown`) and the window is not
-/// made. Then `arm()`'s one call and this type can be deleted.
-@MainActor
-enum TalkBoot {
-    private static var window: UIWindow?
-    private(set) static var armed = false
-
-    /// Wait for the app to become active, once, and only for a `-talk` launch.
-    static func arm() {
-        guard !armed, DebugLaunch.talk != nil else { return }
-        armed = true
-        NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
-            Task { @MainActor in
-                // One beat, so a harness the root view shows is on screen first.
-                try? await Task.sleep(for: .milliseconds(150))
-                start()
-            }
-        }
-    }
-
-    static func start() {
-        guard window == nil, !TalkHarness.shown, let question = DebugLaunch.talk,
-              let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first
-        else { return }
-        let host = UIHostingController(rootView: TalkHarness(question: question))
-        host.view.backgroundColor = UIColor(Palette.background)
-        let window = UIWindow(windowScene: scene)
-        window.rootViewController = host
-        window.windowLevel = .normal + 1
-        window.makeKeyAndVisible()
-        self.window = window
     }
 }
 #endif
