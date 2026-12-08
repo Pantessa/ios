@@ -1,7 +1,3 @@
-#if DEBUG
-// Lane chart (squad ios-act, 2026-12-01): "the chart knows what is yours". Compiled into
-// Debug builds only and shown only while `Features.wallet` is on, like every screen that
-// reads the wallet. A Release build has none of this.
 import SwiftUI
 
 /// What the wallet holds of the market on screen, in one line. Pure, so the tests pin it.
@@ -81,4 +77,3 @@ struct ChartHoldingRow: View {
         .accessibilityIdentifier("chart.holding")
     }
 }
-#endif

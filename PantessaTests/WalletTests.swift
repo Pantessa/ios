@@ -367,9 +367,11 @@ extension WalletNetworked { @MainActor @Suite struct AppWalletTests {
         #expect(w.signer == nil)
     }
 
-    @Test func theRealWalletWithTheSwitchOffCreatesNoCDPClient() async {
-        // The test host runs with no `-wallet` argument and no `features.wallet` default.
-        #expect(Features.wallet == false)
+    /// Was `theRealWalletWithTheSwitchOffCreatesNoCDPClient`. The switch is gone; what is
+    /// pinned now is that a simulator launched without `-wallet YES` (as the test host is)
+    /// never makes the real Coinbase client, even when something asks `AppWallet.shared`.
+    @Test func inASimulatorTheRealWalletCreatesNoCDPClient() async {
+        #expect(Features.realWalletClient == false)
         let before = WalletStarter.started
         let w = AppWallet() // the real CDP factory
         _ = AppWallet.shared

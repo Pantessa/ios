@@ -1,4 +1,3 @@
-#if DEBUG
 import AppIntents
 import Foundation
 
@@ -10,8 +9,6 @@ import Foundation
 // Neither reads a sentence, builds a trade, signs or sends. Each leaves one typed request
 // in the inbox (`ReachRequest`), and the router shows the screen: the same `router.open`
 // an ask link goes through, and the same `router.openChart` a tap on a market leads to.
-//
-// The whole file is inside `#if DEBUG`: no Release build declares an intent.
 
 /// What an intent says when it cannot open what was asked for.
 enum ReachIntentError: Error, Equatable, CustomLocalizedStringResourceConvertible {
@@ -98,4 +95,3 @@ struct ReachShortcuts: AppShortcutsProvider {
         )
     }
 }
-#endif

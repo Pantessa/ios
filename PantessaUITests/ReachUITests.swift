@@ -12,14 +12,16 @@ final class ReachUITests: XCTestCase {
     private let app = XCUIApplication()
     private let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
     private let shortcuts = XCUIApplication(bundleIdentifier: "com.apple.shortcuts")
-    /// The switch on and a stand-in wallet.
+    /// A stand-in wallet.
     private let plain = ["-wallet", "YES", "-walletPreview", "ready", "-demoLinks", "YES", "-walletBalances", "sample",
                          "-reachProbe", "YES"]
     /// The same, with the demo trade sheet standing by as a tripwire: if a link ever RAN a
     /// sentence, the sheet with the "Demo, nothing is sent" band would open. (On a chart
     /// `-tradeDemo` opens that sheet by itself, so the chart tests use `plain`.)
     private var on: [String] { plain + ["-tradeDemo", "entry"] }
-    private let off = ["-wallet", "NO", "-features.wallet", "NO", "-reachProbe", "YES"]
+    /// No stand-in asked for, and `-wallet NO`, which hides nothing any more (one app,
+    /// 2026-12-08). In a simulator this runs on the stand-in wallet, signed out.
+    private let bare = ["-wallet", "NO", "-reachProbe", "YES", "-askRecents", "none"]
 
     override func setUpWithError() throws { continueAfterFailure = false }
 
@@ -112,16 +114,15 @@ final class ReachUITests: XCTestCase {
         }
     }
 
-    /// Switch off: the link does nothing at all.
-    func testSwitchOffAnAskLinkDoesNothing() {
-        app.launchForTest(off)
-        XCTAssertTrue(app.buttons["account-button"].waitForExistence(timeout: 15))
+    /// Was `testSwitchOffAnAskLinkDoesNothing`. There is no switch: with no stand-in asked
+    /// for and `-wallet NO`, an ask link still types its words into the prompt. Never run.
+    func testWithNoWalletArgumentAnAskLinkStillTypesTheWords() {
+        app.launchForTest(bare)
+        XCTAssertTrue(app.buttons["ask-button"].waitForExistence(timeout: 15))
         app.open(URL(string: "pantessa://ask?q=buy%20%245%20of%20ETH")!)
-        RunLoop.current.run(until: Date().addingTimeInterval(3))
-        XCTAssertEqual(probe.label, "ask=nil")
-        XCTAssertFalse(app.buttons["ask-button"].exists)
-        XCTAssertFalse(field.exists)
-        XCTAssertTrue(app.tabBars.buttons["Markets"].isSelected)
+        XCTAssertTrue(asked("buy $5 of ETH"), "the router was asked: \(probe.exists ? probe.label : "no probe")")
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        XCTAssertFalse(app.buttons["trade.continue"].exists, "nothing ran")
     }
 
     /// A chart link still opens its chart (the routing around the new branch is unchanged).
@@ -160,17 +161,15 @@ final class ReachUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["Demo, nothing is sent"].exists)
     }
 
-    /// Switch off: the menu has no line of ours, even right after a launch that had one.
-    func testSwitchOffTheHomeScreenMenuHasNoAsk() {
-        app.launchForTest(on)
+    /// Was `testSwitchOffTheHomeScreenMenuHasNoAsk`. There is no switch: the menu keeps its
+    /// one line with no stand-in asked for and `-wallet NO`.
+    func testWithNoWalletArgumentTheHomeScreenMenuStillHasAsk() {
+        app.launchForTest(bare)
         XCTAssertTrue(app.buttons["ask-button"].waitForExistence(timeout: 15))
-        app.terminate()
-        app.launchForTest(off)
-        XCTAssertTrue(app.buttons["account-button"].waitForExistence(timeout: 15))
         openTheIconMenu()
         XCTAssertTrue(springboard.buttons["Remove App"].waitForExistence(timeout: 5), "the icon's menu is open")
-        XCTAssertFalse(springboard.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Ask")).firstMatch.exists)
-        shot("home-screen-switch-off-dark")
+        XCTAssertTrue(springboard.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Ask")).firstMatch.waitForExistence(timeout: 5))
+        shot("home-screen-no-wallet-argument-dark")
         XCUIDevice.shared.press(.home)
     }
 

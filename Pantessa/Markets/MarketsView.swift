@@ -126,12 +126,8 @@ struct MarketsView: View {
                 if tab == .watchlist, !isSearching, !showsAccountList, !store.watched.isEmpty {
                     ToolbarItem(placement: .topBarTrailing) { EditButton() }
                 }
-                // Ask: the prompt, opposite the account button. Switch on only.
-                #if DEBUG
-                if Features.wallet {
+                // Ask: the prompt, opposite the account button.
                     ToolbarItem(placement: .topBarTrailing) { AskButton() }
-                }
-                #endif
             }
             .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search stocks and crypto")
             .autocorrectionDisabled()
@@ -163,14 +159,12 @@ struct MarketsView: View {
             guard !Presented.anything else { return }
             openChart(symbol)
         }
-        #if DEBUG
         // Not `.task(id:)`: that sleeps while another tab is picked, which is exactly
         // when this is needed.
         .onChange(of: router?.ask?.id, initial: true) { _, request in
             guard request != nil else { return }
             Task { await tidyAsk() }
         }
-        #endif
     }
 
     /// That market's chart on top of Markets, replacing whatever page was open (a
@@ -181,7 +175,6 @@ struct MarketsView: View {
         path = [store.market(for: symbol)]
     }
 
-    #if DEBUG
     /// A request to open the Ask prompt is answered by the Ask icon on screen. Links and
     /// About have none, so a request made there is brought to Markets, whose icon answers
     /// it. One nobody answered in five seconds is forgotten, so a prompt never opens
@@ -195,7 +188,6 @@ struct MarketsView: View {
         guard router.ask?.id == request.id else { return }
         router.ask = nil
     }
-    #endif
 
     @ViewBuilder
     private var rows: some View {
