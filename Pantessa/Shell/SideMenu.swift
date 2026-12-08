@@ -74,12 +74,14 @@ struct SideMenu: View {
                             .font(who.detail == nil ? .mono(.body) : .ui(.title3, weight: .medium))
                             .foregroundStyle(Palette.text)
                             .lineLimit(1)
+                            .minimumScaleFactor(0.5)
                             .truncationMode(.middle)
                         if let detail = who.detail {
                             Text(detail)
                                 .font(.mono(.footnote))
                                 .foregroundStyle(Palette.muted)
                                 .lineLimit(1)
+                                .minimumScaleFactor(0.5)
                         }
                     }
                     Spacer(minLength: 8)
@@ -90,7 +92,6 @@ struct SideMenu: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(MenuRowStyle())
-            .accessibilityElement(children: .ignore)
             .accessibilityLabel("Account, \(who.name)")
             .accessibilityValue("Connected")
             .accessibilityHint("Opens your account")
@@ -187,6 +188,7 @@ struct SideMenu: View {
                     .font(.ui(.subheadline))
                     .foregroundStyle(Palette.text)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.6)
                 Image(systemName: "arrow.up.forward")
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(Palette.muted)
