@@ -36,8 +36,9 @@ struct MarketsView: View {
     @State private var apps: [WalletApp] = []
     @State private var pickedApp: WalletApp?
     /// Return was pressed while the site was still being asked about this symbol: the
-    /// answer opens the chart, or asks.
-    @State private var returnWaits: String?
+    /// answer opens the chart, or asks, if it lands while the person is still here
+    /// (`OneBar.WaitingReturn`, security L1).
+    @State private var returnWaits: OneBar.WaitingReturn?
     @State private var memo = BarMemo()
     @State private var calledRoute: PlottedRow? = {
         #if DEBUG
@@ -250,16 +251,23 @@ struct MarketsView: View {
         switch bar.leading {
         case .nothing: break
         case .market(let market): open(market)
-        case .wait(let symbol): returnWaits = symbol
+        case .wait(let symbol): returnWaits = OneBar.WaitingReturn(symbol)
         case .ask(let text): ask(text)
         }
     }
 
     /// Return was pressed before the site had said whether it charts the symbol. When the
-    /// answer lands, do what Return would have done; anything typed meanwhile cancels it.
+    /// answer lands, do what Return would have done; anything typed meanwhile cancels it,
+    /// and so does moving on: a late answer never fires from another screen, from under a
+    /// sheet, or more than a few seconds after the press (security L1).
     private func answerWaitingReturn(_ leading: OneBar.Leading) {
         guard let waited = returnWaits else { return }
-        switch OneBar.afterWaiting(for: waited, leading: leading) {
+        let standing = OneBar.Standing(
+            barOpen: searching,
+            onMarketsList: (router?.tab ?? .markets) == .markets && path.isEmpty,
+            covered: Presented.anything
+        )
+        switch OneBar.afterWaiting(for: waited, leading: leading, standing: standing) {
         case .keepWaiting:
             return
         case .open(let market):

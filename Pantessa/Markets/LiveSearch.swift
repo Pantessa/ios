@@ -57,9 +57,10 @@ final class LiveSearch {
     /// Call from `.task(id: text)`: SwiftUI cancels the previous run when the
     /// text changes, which cancels the pause and any request in flight.
     ///
-    /// The one bar: text that reads as a question is never looked up (`OneBar.lookup`
-    /// leaves out a first word such as "why" or "buy"; anything with a space or a "?" is
-    /// not a ticker).
+    /// The one bar: `OneBar.lookup` says exactly which typed text is sent, and it is the
+    /// only gate. One ticker-shaped word the bundled list lacks is asked about; a first
+    /// word such as "why" or "buy", the start of an address ("0x…"), digits alone, and
+    /// anything with a space or a "?" are not.
     func update(text: String, catalog: MarketCatalog) async {
         guard let symbol = OneBar.lookup(text, catalog: catalog) else {
             subject = nil

@@ -275,6 +275,14 @@ struct ShellFrame<Tabs: View>: View {
     private func tabAsked(_ tab: RootView.Tab) {
         if let target = Shell.page(for: tab) {
             guard page != target else { return }
+            // Security L3: a page never slides in under an open sheet (a pair link
+            // followed while a trade or send is on its review). The screen stays as it
+            // is; what asked is not lost (a pair code is offered when the person next
+            // opens Links themselves). `menuAsked` and `edgeAllowed` refuse the same way.
+            guard AppRouter.pageMayOpen(sheetUp: Presented.anything) else {
+                router.tab = AppRouter.tabToKeep(page: page?.tab, bar: barTab)
+                return
+            }
             state.pageDepth = 0
             withAnimation(motion) {
                 page = target

@@ -59,6 +59,11 @@ final class AppRouter {
 
     init(tab: RootView.Tab = .markets) {
         self.tab = tab
+        #if DEBUG
+        // `-talk "<question>"`: the Talk harness over the app (`TalkBoot`, Talk/TalkDemo.swift).
+        // Nothing without that launch argument, and not in a Release build.
+        TalkBoot.arm()
+        #endif
     }
 
     /// Markets, on that market's chart.
@@ -83,6 +88,18 @@ final class AppRouter {
         wallet = place
         tab = .wallet
     }
+
+    // MARK: A page asked for while a sheet is up (security L3, squad ios-seamless)
+
+    /// May a page (Links, About) slide in over the app right now? Not while a sheet or a
+    /// cover is up: a link followed from outside (`pantessa://pair?code=…`) would move the
+    /// screen under a trade or send on its review, and the person would close the sheet
+    /// onto a screen somebody else chose. Pass `Presented.anything`.
+    nonisolated static func pageMayOpen(sheetUp: Bool) -> Bool { !sheetUp }
+
+    /// What `tab` goes back to when a page was refused: the page already open, if there
+    /// is one, else the tab in the bar. So a refused request changes nothing on screen.
+    nonisolated static func tabToKeep(page: RootView.Tab?, bar: RootView.Tab) -> RootView.Tab { page ?? bar }
 }
 
 /// Is a sheet or a full-screen cover up over the app right now?
