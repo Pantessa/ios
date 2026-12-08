@@ -32,7 +32,7 @@ struct ChartHeader: View {
     /// the day's change and the session. Narrow phones drop the session badge, then the dollar change, never the percent.
     private var market: some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Text(quote.map { Format.price($0.last) } ?? "–")
+            Text(quote.map { Format.price($0.last, symbol: symbol) } ?? "–")
                 .font(.mono(.title2, weight: .medium))
                 .monospacedDigit()
                 .foregroundStyle(Palette.text)
@@ -63,7 +63,7 @@ struct ChartHeader: View {
     }
 
     private func dollars(_ quote: Quote) -> some View {
-        Text(Format.signedPrice(quote.chg, beside: quote.last))
+        Text(Format.signedPrice(quote.chg, beside: quote.last, symbol: symbol))
             .font(.mono(.subheadline))
             .monospacedDigit()
             .foregroundStyle(Palette.change(quote.chg))
@@ -98,10 +98,10 @@ struct ChartHeader: View {
             }
             if let held {
                 HStack(spacing: 6) {
-                    ReadoutCell(label: "O", value: Format.price(held.o))
-                    ReadoutCell(label: "H", value: Format.price(held.h))
-                    ReadoutCell(label: "L", value: Format.price(held.l))
-                    ReadoutCell(label: "C", value: Format.price(held.c), color: held.isUp ? Palette.up : Palette.down)
+                    ReadoutCell(label: "O", value: Format.price(held.o, symbol: symbol))
+                    ReadoutCell(label: "H", value: Format.price(held.h, symbol: symbol))
+                    ReadoutCell(label: "L", value: Format.price(held.l, symbol: symbol))
+                    ReadoutCell(label: "C", value: Format.price(held.c, symbol: symbol), color: held.isUp ? Palette.up : Palette.down)
                 }
             }
         }

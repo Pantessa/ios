@@ -215,7 +215,8 @@ struct ChartScreen: View {
         .refreshable { await store?.reload(timeframe: timeframe) }
         .task(id: RunKey(timeframe: timeframe, active: scenePhase == .active)) {
             guard scenePhase == .active else { return }
-            let store = self.store ?? ChartStore(symbol: market.symbol, quote: markets.quotes[market.symbol])
+            let store = self.store ?? ChartStore(symbol: market.symbol, quote: markets.quotes[market.symbol],
+                                                 live: LiveFeed.forCharts)
             self.store = store
             await store.run(timeframe: timeframe)
         }
@@ -393,9 +394,9 @@ struct ChartScreen: View {
     @ViewBuilder
     private func stats(_ quote: Quote) -> some View {
         let rows: [(String, String)] = [
-            quote.dayHigh.map { ("Day high", Format.price($0)) },
-            quote.dayLow.map { ("Day low", Format.price($0)) },
-            quote.prevClose.map { ("Previous close", Format.price($0)) },
+            quote.dayHigh.map { ("Day high", Format.price($0, symbol: market.symbol)) },
+            quote.dayLow.map { ("Day low", Format.price($0, symbol: market.symbol)) },
+            quote.prevClose.map { ("Previous close", Format.price($0, symbol: market.symbol)) },
             quote.feed.isEmpty ? nil : ("Price feed", quote.feed.capitalized),
             ("Updated", Format.clock(quote.asOfDate)),
         ].compactMap { $0 }

@@ -222,6 +222,10 @@ enum DebugLaunch {
     /// `ensureHistory` on every viewport write), the engine canvas, studies and call pins, and the
     /// left-edge indicator. `-chart AAPL -historyTf 1d` pick the market (default ETH 1h).
     static var historyDemo: Bool { defaults.bool(forKey: "historyDemo") }
+    /// `-liveTicks NO`: a chart does not open the venue's trade stream (`Chart/Live`); its
+    /// price moves on the 20-second poll only, as before 2026-12-08. For screenshots that
+    /// must not change between two runs. On unless told otherwise, in every build.
+    static var liveTicks: Bool { defaults.object(forKey: "liveTicks") == nil || defaults.bool(forKey: "liveTicks") }
     static var historyTimeframe: Timeframe { defaults.string(forKey: "historyTf").flatMap(Timeframe.init(rawValue:)) ?? .h1 }
     // END lane history
 
