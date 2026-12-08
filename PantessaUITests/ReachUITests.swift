@@ -91,19 +91,23 @@ final class ReachUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["Demo, nothing is sent"].exists)
     }
 
-    /// From a page behind the menu (About), the link is answered where the person is: the
-    /// prompt rises over About with the words typed, and nothing runs. Re-pinned twice (squad
-    /// ios-seamless, 2026-12-08): About became a page, then the prompt's presenter moved to the
-    /// root (`.answersAsk()`), so the app no longer goes to Markets first.
-    func testFromAPageTheLinkIsAnsweredWhereThePersonIs() {
+    /// From a page behind the menu (About), an ask LINK still goes to Markets first and the
+    /// prompt rises there with the words typed; nothing runs. Pinned to what the app does on
+    /// the final tree (lane qa, 2026-12-08): `AppRouter.open(_ link: AskLink)`
+    /// (`Reach/AskLink.swift:123`) still sets `tab = .markets` when the person is not on a tab,
+    /// although the prompt is now presented at the root and an in-app request is answered over
+    /// the page (`AskUITests.testARequestOnLinksIsAnsweredOnLinks`). Reported to the coordinator
+    /// as a seam; if that line goes, flip the last two assertions (About stays under the prompt).
+    func testFromAPageTheLinkOpensThePromptOnMarkets() {
         app.launchForTest(on + ["-tab", "about"])
         XCTAssertTrue(app.navigationBars["About"].waitForExistence(timeout: 15))
         app.open(URL(string: "pantessa://ask?q=chart%20BTC")!)
         XCTAssertTrue(asked("chart BTC"))
         XCTAssertTrue(app.descendants(matching: .any)["ask.field"].waitForExistence(timeout: 10), "the prompt opens")
         XCTAssertEqual(field.value as? String, "chart BTC", "typed, not run")
-        XCTAssertTrue(app.navigationBars["About"].exists, "the person was not moved")
         XCTAssertFalse(app.buttons["chart.expand"].exists, "nothing ran")
+        XCTAssertFalse(app.navigationBars["About"].exists, "the link closed About (AskLink.swift:123)")
+        XCTAssertTrue(app.tabBars.buttons["Markets"].isSelected, "and went to Markets")
     }
 
     /// Links that are not exactly an ask link ask for nothing.

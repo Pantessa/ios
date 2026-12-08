@@ -126,6 +126,8 @@ and the Shortcuts app, which are slow on a simulator that was just made.
 Debug launch runs on a stand-in wallet that talks to nothing (signed out; `-walletPreview
 ready|mfa|signedout` picks one). The one argument that lets the real client start in a
 simulator is `-wallet YES`; `launchForTest` (`PantessaUITests/TestLaunch.swift`) refuses it.
+Every `launchForTest` also passes `-liveTicks NO`, so a chart in a test never opens the
+venue's trade stream (Coinbase, Hyperliquid) and reads only pantessa.com.
 Talk answers from a fixture in any stand-in launch (`-talkFixture`; `-talkLive YES` is the one
 way a simulator asks the real site, never in a test). Skipped, each with its reason in the
 test: `WalletSpikeUITests.testBadEmailIsRefusedWithReadableError` (needs the real client) and
