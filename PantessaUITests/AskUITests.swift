@@ -40,12 +40,20 @@ final class AskUITests: XCTestCase {
         XCTAssertTrue(app.buttons["ask-button"].waitForExistence(timeout: 5))
     }
 
-    /// A sentence the app cannot run itself goes to pantessa.com, with the words in the link.
-    func testWhatTheAppCannotRunIsHandedToTheSite() {
+    /// A sentence the phone cannot run itself is answered in the app (squad ios-seamless):
+    /// the prompt's sheet becomes the answer, with pantessa.com one tap away as the second
+    /// choice. The site is not opened by itself.
+    func testWhatThePhoneCannotRunIsAnsweredInTheApp() {
         app.launchForTest(wallet + ["-ask", "Buy $10 of AAPL", "-askGo", "YES"])
-        XCTAssertTrue(app.staticTexts["This one runs on pantessa.com."].waitForExistence(timeout: 15))
-        XCTAssertTrue(app.descendants(matching: .any)["ask.handoff"].exists)
+        XCTAssertTrue(app.buttons["ask.site"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["ask.answer.close"].exists)
         XCTAssertFalse(app.buttons["ask.go"].exists)
+        XCTAssertFalse(field.exists)
+        sleep(2)
+        XCTAssertEqual(app.state, .runningForeground)
+        app.buttons["ask.answer.close"].tap()
+        XCTAssertTrue(app.buttons["ask-button"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["ask.site"].exists)
     }
 
     /// A swap sentence opens the trade sheet already on its review (the demo, behind the band).
@@ -79,12 +87,13 @@ final class AskUITests: XCTestCase {
         app.launchForTest(wallet + ["-ask", "swap $1.32 worth of ETH to USDC on base", "-tradeDemo", "entry"])
         waitForPrompt()
         XCTAssertEqual(app.staticTexts["ask.reading"].label, "Sell $1.32 of ETH for USDC on Base.")
-        XCTAssertEqual(app.staticTexts["ask.reading.detail"].label, "In the app. You review it before anything is signed.")
+        XCTAssertEqual(app.staticTexts["ask.reading.detail"].label, "You review it before anything is signed.")
         // Nothing ran: the prompt is still open and no trade sheet is.
         XCTAssertFalse(app.staticTexts["trade.demoBand"].waitForExistence(timeout: 2))
         XCTAssertTrue(app.buttons["ask.go"].isEnabled)
         field.typeText(" on arbitrum")
-        XCTAssertEqual(app.staticTexts["ask.reading"].label, "This one runs on pantessa.com.")
+        XCTAssertEqual(app.staticTexts["ask.reading"].label, "Pantessa answers this here.")
+        XCTAssertEqual(app.staticTexts["ask.reading.detail"].label, "Go sends your words to Pantessa. Nothing is signed.")
     }
 
     /// With nothing typed there is no line, and an example only fills the field.
@@ -97,7 +106,8 @@ final class AskUITests: XCTestCase {
         app.buttons["Show me BTC"].tap()
         XCTAssertTrue(app.staticTexts["ask.reading"].waitForExistence(timeout: 3))
         XCTAssertEqual(app.staticTexts["ask.reading"].label, "Opens the BTC chart.")
-        XCTAssertEqual(app.staticTexts["ask.reading.detail"].label, "In the app.")
+        // A screen of the app needs no second line (squad ios-seamless).
+        XCTAssertFalse(app.staticTexts["ask.reading.detail"].exists)
         XCTAssertTrue(app.buttons["ask.go"].exists, "the example did not run")
     }
 
@@ -171,7 +181,7 @@ final class AskUITests: XCTestCase {
         XCTAssertFalse(app.buttons["Swap $5 of ETH to USDC"].exists)
         app.buttons["Sell $10 of AAPL"].tap()
         XCTAssertTrue(app.staticTexts["ask.reading"].waitForExistence(timeout: 3))
-        XCTAssertEqual(app.staticTexts["ask.reading"].label, "This one runs on pantessa.com.")
+        XCTAssertEqual(app.staticTexts["ask.reading"].label, "Pantessa answers this here.")
     }
 
     func testTheExamplesFitTheHolding() {
@@ -237,8 +247,8 @@ final class AskUITests: XCTestCase {
         XCTAssertEqual(field.value as? String, "Buy $10 of AAPL abandon ability able about")
         sleep(2)
         XCTAssertTrue(app.buttons["ask.go"].exists, "the prompt still waits for Go")
-        XCTAssertFalse(app.descendants(matching: .any)["ask.handoff"].exists)
-        XCTAssertEqual(app.staticTexts["ask.reading"].label, "This one runs on pantessa.com.")
+        XCTAssertFalse(app.buttons["ask.site"].exists, "nothing was sent to the chat")
+        XCTAssertEqual(app.staticTexts["ask.reading"].label, "Pantessa answers this here.")
         XCTAssertEqual(app.state, .runningForeground)
     }
 
@@ -254,22 +264,133 @@ final class AskUITests: XCTestCase {
         XCTAssertEqual(app.staticTexts["ask.reading"].label, "Send 5 USDC to 0x5aAe\u{2026}eAed on Base.")
     }
 
-    /// Go on a sentence the app does not run only SHOWS the way to pantessa.com. Nothing
-    /// leaves the app until the person taps that button.
+    /// Go on a sentence the phone does not run answers it IN the app. pantessa.com is
+    /// never opened by Go: only by the one button on the answer, under a tap.
     func testGoNeverLeavesTheAppByItself() {
         app.launchForTest(wallet + ["-ask", "Buy $10 of AAPL"])
         waitForPrompt()
         app.buttons["ask.go"].tap()
-        XCTAssertTrue(app.descendants(matching: .any)["ask.handoff"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["ask.site"].waitForExistence(timeout: 5))
         sleep(3)
         XCTAssertEqual(app.state, .runningForeground)
-        XCTAssertTrue(app.descendants(matching: .any)["ask.handoff"].exists)
-        // Not kept either: it was never handed off.
-        app.buttons["Close"].tap()
+        XCTAssertTrue(app.buttons["ask.site"].exists)
+        // The person pressed Go on it, so it is kept (it is short, with no address in it).
+        app.buttons["ask.answer.close"].tap()
+        XCTAssertTrue(app.buttons["ask-button"].waitForExistence(timeout: 5))
         app.buttons["ask-button"].tap()
         waitForPrompt(5)
-        XCTAssertTrue(app.buttons["Swap $5 of ETH to USDC"].exists)
-        XCTAssertFalse(app.buttons["Buy $10 of NVDA"].exists)
-        XCTAssertFalse(app.staticTexts["ask.recents"].exists)
+        XCTAssertTrue(app.descendants(matching: .any)["ask.recents"].exists)
+        XCTAssertTrue(app.buttons["Buy $10 of AAPL"].exists)
+        XCTAssertFalse(app.buttons["Swap $5 of ETH to USDC"].exists)
+    }
+
+    // MARK: Squad ios-seamless (2026-12-08)
+
+    private let friend = "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed"
+
+    /// Words the person submitted in the app's own bar are run as if Go were pressed. A
+    /// swap still stops on its review: nothing is signed without Continue and Face ID.
+    func testASubmittedSwapStopsOnItsReview() {
+        app.launchForTest(wallet + ["-askRoute", "buy $5 of ETH", "-askSubmit", "YES", "-tradeDemo", "entry"])
+        XCTAssertTrue(app.staticTexts["trade.demoBand"].waitForExistence(timeout: 25))
+        XCTAssertTrue(app.staticTexts["Allow the Uniswap router to take exactly 5 USDC"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["trade.continue"].exists)
+    }
+
+    /// A submitted question opens on its answer: no prompt to press Go on again.
+    func testASubmittedQuestionOpensOnItsAnswer() {
+        app.launchForTest(wallet + ["-askRoute", "what is the best yield on USDC?", "-askSubmit", "YES"])
+        XCTAssertTrue(app.buttons["ask.site"].waitForExistence(timeout: 15))
+        XCTAssertFalse(app.buttons["ask.go"].exists)
+        XCTAssertFalse(field.exists)
+        XCTAssertEqual(app.state, .runningForeground)
+    }
+
+    /// A submitted sentence that only goes somewhere goes there, with no prompt on the way.
+    func testASubmittedPlaceGoesStraightThere() {
+        app.launchForTest(wallet + ["-tab", "wallet", "-askRoute", "show me BTC", "-askSubmit", "YES"])
+        XCTAssertTrue(app.buttons["chart.expand"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.staticTexts["BTC"].exists || app.navigationBars["BTC"].exists)
+        XCTAssertFalse(field.exists)
+    }
+
+    /// Words from outside the app are TYPED, never run, even when a request says both
+    /// "from outside" and "submit" (put on the router past `openAsk`'s own refusal): the
+    /// send sentence sits in the field under its warning, and no send sheet opens.
+    func testWordsFromOutsideAreTypedAndNeverRun() {
+        app.launchForTest(wallet + ["-askRoute", "send 5 USDC to \(friend)", "-askOutside", "YES", "-askSubmit", "YES",
+                                    "-sendDemo", "entry"])
+        waitForPrompt()
+        XCTAssertEqual(field.value as? String, "send 5 USDC to \(friend)")
+        XCTAssertTrue(app.staticTexts["ask.outside"].exists)
+        XCTAssertFalse(app.staticTexts["send.demoBand"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.buttons["ask.go"].isEnabled, "the prompt still waits for Go")
+        XCTAssertEqual(app.staticTexts["ask.reading"].label, "Send 5 USDC to 0x5aAe\u{2026}eAed on Base.")
+    }
+
+    /// The same for a question from outside: it is not sent to the chat by itself.
+    func testAQuestionFromOutsideIsNotSentByItself() {
+        app.launchForTest(wallet + ["-askRoute", "what is the best yield on USDC?", "-askOutside", "YES", "-askSubmit", "YES"])
+        waitForPrompt()
+        XCTAssertTrue(app.staticTexts["ask.outside"].exists)
+        XCTAssertFalse(app.buttons["ask.site"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["ask.go"].isEnabled)
+    }
+
+    /// The person's apps are under the field as marks. A mark picked shows that app's
+    /// sentences where the examples were; a sentence pressed is typed in and never run.
+    func testTheAppsAreUnderTheFieldAndTheirSentencesAreTyped() {
+        app.launchForTest(wallet)
+        XCTAssertTrue(app.buttons["ask-button"].waitForExistence(timeout: 15))
+        app.buttons["ask-button"].tap()
+        waitForPrompt(5)
+        for id in ["uniswap", "cow", "aave", "edit"] {
+            XCTAssertTrue(app.buttons["app-strip-\(id)"].exists, id)
+        }
+        XCTAssertTrue(app.buttons["Show me BTC"].exists)
+        app.buttons["app-strip-aave"].tap()
+        XCTAssertTrue(app.buttons["Supply 10 USDC"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Show me BTC"].exists, "the app's sentences replace the examples")
+        app.buttons["Supply 10 USDC"].tap()
+        XCTAssertEqual(field.value as? String, "Supply 10 USDC to Aave on Ethereum")
+        XCTAssertEqual(app.staticTexts["ask.reading"].label, "Pantessa answers this here.")
+        XCTAssertTrue(app.buttons["ask.go"].isEnabled, "the sentence was typed, not run")
+        XCTAssertFalse(app.buttons["ask.site"].exists)
+        // The same mark again puts the sentences away.
+        app.buttons["app-strip-aave"].tap()
+        XCTAssertTrue(app.buttons["Supply 10 USDC"].waitForExistence(timeout: 3))
+        app.buttons["app-strip-aave"].tap()
+        XCTAssertFalse(app.buttons["Supply 10 USDC"].exists)
+    }
+
+    /// The add control opens the apps picker over the prompt; an app switched on there is
+    /// in the strip when the picker closes.
+    func testTheAddControlOpensThePicker() {
+        app.launchForTest(wallet)
+        XCTAssertTrue(app.buttons["ask-button"].waitForExistence(timeout: 15))
+        app.buttons["ask-button"].tap()
+        waitForPrompt(5)
+        XCTAssertFalse(app.buttons["app-strip-lido"].exists)
+        app.buttons["app-strip-edit"].tap()
+        let lido = app.switches["apps-toggle-lido"]
+        XCTAssertTrue(lido.waitForExistence(timeout: 5))
+        lido.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        XCTAssertEqual(lido.value as? String, "1")
+        app.buttons["apps-done"].tap()
+        XCTAssertTrue(app.buttons["app-strip-lido"].waitForExistence(timeout: 5))
+        XCTAssertTrue(field.exists, "the prompt is still there")
+    }
+
+    /// A recovery phrase pasted by mistake is caught on the phone: the line says so before
+    /// Go, and Go sends nothing to the chat.
+    func testARecoveryPhraseIsNeverSent() {
+        app.launchForTest(wallet + ["-ask", "abandon ability able about above absent absorb abstract absurd abuse access accident"])
+        waitForPrompt()
+        let sentence = "That looks like a recovery phrase or a private key. Pantessa never needs one. Nothing was sent."
+        XCTAssertEqual(app.staticTexts["ask.reading"].label, sentence)
+        app.buttons["ask.go"].tap()
+        XCTAssertTrue(app.staticTexts["ask.problem"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.staticTexts["ask.problem"].label, sentence)
+        XCTAssertFalse(app.buttons["ask.site"].exists)
     }
 }

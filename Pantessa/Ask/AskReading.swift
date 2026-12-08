@@ -2,20 +2,26 @@
 // Ask, squad ios-act (2026-12-01). Debug builds only, like the prompt it serves.
 import Foundation
 
-// The line under the prompt's field: the sentence read back, and what Go will do with
+// The line above the prompt's field: the sentence read back, and what Go will do with
 // it, BEFORE Go is pressed. It is the reader's own answer put into words, so the line
 // and the outcome can never disagree: both come from `AskReader.read`.
 //
 // Pure, no network. Every character of an amount is the person's own (nothing is
 // rounded or priced here); an address is shown by its first six and last four
 // characters, as the send review's headline shows it, and in full on that review.
+//
+// Squad ios-seamless (2026-12-08): a sentence the phone does not run itself is no longer
+// handed to the browser. Pantessa's chat answers it in the app (`TalkScreen`), so the
+// line says so, and says the one thing that changed for the person: Go now sends those
+// words to Pantessa. The second line is kept only where it carries something the first
+// cannot: the review before a signature, and what leaves the phone.
 
 struct AskReading: Equatable, Sendable {
     enum Kind: Equatable, Sendable {
         /// The app does it: a review sheet, or a screen.
         case app
-        /// pantessa.com reads it.
-        case site
+        /// Pantessa's chat answers it, in the app. The phone itself does not run it.
+        case talk
         /// Understood, but something has to change before it can run.
         case problem
     }
@@ -23,15 +29,15 @@ struct AskReading: Equatable, Sendable {
     let kind: Kind
     /// The sentence read back, or the problem.
     let line: String
-    /// Where it happens and what stands between Go and a signature. Nil for a problem.
+    /// What stands between Go and a signature, or what Go sends. Nil for a screen of the
+    /// app (the line says it all) and for a problem.
     let detail: String?
 
-    static let reviewDetail = "In the app. You review it before anything is signed."
-    static let placeDetail = "In the app."
-    /// The same sentence before Go and after it. Go does not open the site: it shows
-    /// the button that does (security M4: nothing leaves the app without that tap).
-    static let siteLine = "This one runs on pantessa.com."
-    static let siteDetail = "Not in the app. Go shows the link, with your words typed in."
+    static let reviewDetail = "You review it before anything is signed."
+    /// A sentence the phone does not run itself. Go sends the words to Pantessa's chat and
+    /// the answer is shown in the app; the phone signs nothing an answer asks for.
+    static let talkLine = "Pantessa answers this here."
+    static let talkDetail = "Go sends your words to Pantessa. Nothing is signed."
 
     /// What Go would do with these words right now. Nil when nothing is typed.
     static func of(_ text: String, markets: AskMarkets = .bundled) -> AskReading? {
@@ -43,7 +49,7 @@ struct AskReading: Equatable, Sendable {
         case .empty:
             return nil
         case .handOff:
-            return AskReading(kind: .site, line: siteLine, detail: siteDetail)
+            return AskReading(kind: .talk, line: talkLine, detail: talkDetail)
         case .problem(let sentence):
             return AskReading(kind: .problem, line: sentence, detail: nil)
         case .trade(let trade):
@@ -51,7 +57,7 @@ struct AskReading: Equatable, Sendable {
         case .send(let send):
             return AskReading(kind: .app, line: line(send), detail: reviewDetail)
         case .go(let place):
-            return AskReading(kind: .app, line: line(place), detail: placeDetail)
+            return AskReading(kind: .app, line: line(place), detail: nil)
         }
     }
 

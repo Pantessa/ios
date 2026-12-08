@@ -15,6 +15,12 @@ import UIKit
 // pressed (`AskReading`); the prompt opens through `AppRouter.ask` with words typed in
 // (never run); its examples fit the screen it was opened from (`AskExamples`); and the
 // last sentences that led somewhere replace "Try" (`AskRecents`, never an address).
+//
+// Squad ios-seamless (2026-12-08): the prompt is the app's chat bar. The field sits on the
+// keyboard with Go beside it and the person's apps under it (`AppStrip`); a sentence the
+// phone does not run itself is answered in the app (`TalkScreen`) instead of being handed
+// to the browser; and a request the person submitted in the app's own bar is run at once
+// (`AskRequest.submit`). Words from outside the app are still typed and never run.
 
 // MARK: - From a sentence to a sheet
 
@@ -227,7 +233,9 @@ struct AskButton: View {
         var context: AskContext?
         /// The words came from a link, the Home Screen action or an intent.
         var fromOutside = false
-        /// Only the `-ask … -askGo YES` launch arguments set this. Never the router.
+        /// Run the words as soon as the prompt is open, as if Go were pressed: the
+        /// `-ask … -askGo YES` launch arguments, and a request the person submitted in the
+        /// app's own bar (`AskRequest.submit`). Never words from outside the app.
         var runAtOnce = false
     }
 
@@ -266,7 +274,7 @@ struct AskButton: View {
         // The prompt closes first; what it led to opens once it is gone.
         .sheet(item: $prompt, onDismiss: present) { prompt in
             AskSheet(runner: runner, text: prompt.text, context: prompt.context, runAtOnce: prompt.runAtOnce,
-                     fromOutside: prompt.fromOutside) { destination in
+                     fromOutside: prompt.fromOutside, address: wallet?.address ?? account.address) { destination in
                 next = destination
                 self.prompt = nil
             }
@@ -305,25 +313,43 @@ struct AskButton: View {
                 let router = router
                 Task { @MainActor in
                     try? await Task.sleep(for: .seconds(DebugLaunch.askRouteAfter))
-                    router?.openAsk(request.text, context: request.context)
+                    if request.fromOutside, request.submit {
+                        // `-askOutside YES -askSubmit YES`: the pair `openAsk` refuses, put
+                        // on the router as it is. The prompt must refuse it by itself.
+                        router?.ask = request
+                    } else {
+                        router?.openAsk(request.text, context: request.context, fromOutside: request.fromOutside,
+                                        submit: request.submit)
+                    }
                 }
             }
         }
         .task(id: Waiting(request: router?.ask?.id, arrivals: arrivals)) { await answerRouter() }
     }
 
-    /// `AppRouter.ask`: the words are TYPED into the prompt and nothing more. Only the
-    /// icon on screen answers, and only once nothing is over it: a request that arrives
-    /// while a sheet is closing waits for it; one that arrives over a trade or send
-    /// sheet never interrupts it (`MarketsView` forgets a request nobody answered).
+    /// `AppRouter.ask`: the words are TYPED into the prompt. Only the icon on screen
+    /// answers, and only once nothing is over it: a request that arrives while a sheet is
+    /// closing waits for it; one that arrives over a trade or send sheet never interrupts
+    /// it (`MarketsView` forgets a request nobody answered).
+    ///
+    /// A request the person SUBMITTED in the app's own bar is then run as if Go were
+    /// pressed (`AskSubmit.runs`): a swap or a send still stops on its review, a question
+    /// opens on its answer, and a sentence that only goes somewhere goes there with no
+    /// prompt flashing by. Words from outside the app are never run.
     private func answerRouter() async {
         guard let router, let request = router.ask else { return }
         for _ in 0..<24 {
             guard !Task.isCancelled, router.ask?.id == request.id else { return }
             if probe.isFront, prompt == nil, open == nil, next == nil, !showLogIn, !showWalletLogIn {
                 router.ask = nil
-                prompt = Prompt(text: AskSeed.clean(request.text), context: request.context ?? context,
-                                fromOutside: request.fromOutside)
+                let asked = Prompt(answering: request, on: context)
+                if asked.runAtOnce, case .go(let place) = AskReader.read(asked.text) {
+                    AskRecentsStore.shared.remember(asked.text)
+                    next = .place(place)
+                    present()
+                } else {
+                    prompt = asked
+                }
                 return
             }
             try? await Task.sleep(for: .milliseconds(125))
@@ -380,6 +406,29 @@ struct AskButton: View {
     }
 }
 
+// MARK: - Submitted words
+
+/// May a request's words be run with no further tap?
+///
+/// Only when the person typed them in the app's own bar and pressed Return there
+/// (`AskRequest.submit`), and never when they came from outside the app: a link, the Home
+/// Screen action, an intent. `AppRouter.openAsk` already drops `submit` for those; this
+/// is the prompt's own refusal, for a request that was put on the router any other way.
+/// Words too long for the reader, or empty once cleaned, are not run either.
+enum AskSubmit {
+    static func runs(_ request: AskRequest) -> Bool {
+        request.submit && !request.fromOutside && !AskSeed.clean(request.text).isEmpty
+    }
+}
+
+extension AskButton.Prompt {
+    /// The prompt a router request opens, on the screen whose icon answered it.
+    init(answering request: AskRequest, on context: AskContext?) {
+        self.init(text: AskSeed.clean(request.text), context: request.context ?? context,
+                  fromOutside: request.fromOutside, runAtOnce: AskSubmit.runs(request))
+    }
+}
+
 // MARK: - Is this icon the one on screen?
 
 /// Holds the small UIKit view behind an Ask icon. Tabs that are not picked and pages
@@ -427,12 +476,29 @@ private struct AskProbeView: UIViewRepresentable {
 
 // MARK: - The prompt
 
+/// One question on its way to an answer in the app.
+struct AskQuestion: Hashable, Identifiable {
+    let id = UUID()
+    let text: String
+}
+
+/// The prompt, as the app's chat bar. Bottom to top, the way a thumb meets it:
+///   the keyboard
+///   the person's apps, as marks
+///   the field, with Go beside it
+///   one line that reads the sentence back (only once something is typed)
+///   sentences to try: about the screen it was opened from, the recent ones, or a picked
+///   app's own. They sit on the field and only ever fill it.
+/// Nothing else is on the sheet at rest.
 struct AskSheet: View {
     let runner: AskRunner
     /// Where the prompt was opened from: its examples are about that market or holding.
     let context: AskContext?
-    /// Only the `-askGo YES` launch argument: run the launch sentence once the prompt is open.
+    /// Run the opening words once the prompt is open: the `-askGo YES` launch argument, or
+    /// a request the person submitted in the app's own bar. Never words from outside.
     let runAtOnce: Bool
+    /// The connected wallet, if any: the sentences its apps offer are read for it.
+    let address: String?
     /// Called when a sentence leads somewhere else: the prompt then closes.
     let leave: (AskButton.Destination) -> Void
     /// The words the prompt opened with when they came from outside the app (a link, the
@@ -443,77 +509,68 @@ struct AskSheet: View {
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
-    /// At the largest text sizes the second line under the field pushed Go under the
-    /// keyboard (lane qa): there, the one line that reads the sentence back is enough.
+    /// At the largest text sizes the second line pushed the field off the screen (lane
+    /// qa, squad ios-act): there, the one line that reads the sentence back is enough.
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var text: String
     @State private var outcome: Outcome = .none
     @State private var working = false
     @State private var recents = AskRecentsStore.shared
+    /// The apps that are on. Read by the strip; sent along with a question.
+    @State private var apps = AskApps.store
+    /// The app whose sentences are showing.
+    @State private var picked: WalletApp?
+    @State private var picking = false
+    /// The question being answered in the app, if one is: `TalkScreen` is pushed for it.
+    @State private var answers: [AskQuestion]
     @FocusState private var focused: Bool
 
-    /// `text` is typed into the field. It is never run from here: only Go, Return, or
-    /// the debug launch argument runs a sentence.
+    /// `text` is typed into the field. It is never run from here unless `runAtOnce` says
+    /// so, and `runAtOnce` is refused for words from outside the app whoever passed it.
     init(runner: AskRunner, text: String = "", context: AskContext? = nil, runAtOnce: Bool = false,
-         fromOutside: Bool = false, leave: @escaping (AskButton.Destination) -> Void) {
+         fromOutside: Bool = false, address: String? = nil, leave: @escaping (AskButton.Destination) -> Void) {
         let cleaned = AskSeed.clean(text)
+        let runs = runAtOnce && !fromOutside && !cleaned.isEmpty
         self.outsideWords = fromOutside && !cleaned.isEmpty ? cleaned : nil
         self.runner = runner
         self.context = context
-        self.runAtOnce = runAtOnce
+        self.runAtOnce = runs
+        self.address = address
         self.leave = leave
-        _text = State(initialValue: AskSeed.clean(text))
+        _text = State(initialValue: cleaned)
+        // A submitted question opens on its answer, with no prompt flashing by first.
+        _answers = State(initialValue: runs && AskReader.read(cleaned) == .handOff ? [AskQuestion(text: cleaned)] : [])
+        _picked = State(initialValue: AskDebug.pickedApp)
     }
 
     enum Outcome: Equatable {
         case none
         case problem(String)
-        /// The sentence that was handed off, as typed.
-        case handOff(String)
         case logIn
     }
 
-    static let handOffSentence = AskReading.siteLine
-    static let handOffDetail = "It opens with your words typed in. You sign there, in your own wallet."
+    static let placeholder = "Ask anything"
     static let logInSentence = "Log in to your wallet to send from this iPhone."
 
     /// What Go would do with the words in the field right now. The reader is pure and
     /// instant, so this is read on every keystroke.
     private var reading: AskReading? { AskReading.of(text) }
 
+    private var trimmed: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
+
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $answers) {
             ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    VStack(alignment: .leading, spacing: 10) {
-                        TextField("What do you want to do?", text: $text, axis: .vertical)
-                            .font(.ui(.title3))
-                            .foregroundStyle(Palette.text)
-                            .lineLimit(1...5)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                            .keyboardType(.asciiCapable)
-                            .submitLabel(.go)
-                            .focused($focused)
-                            .disabled(working)
-                            .accessibilityIdentifier("ask.field")
-                        Hairline()
-                        if let outsideWords, text == outsideWords {
-                            Text(Self.outsideSentence)
-                                .font(.ui(.footnote, weight: .medium))
-                                .foregroundStyle(Palette.magenta)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .accessibilityIdentifier("ask.outside")
-                        }
-                        if outcome == .none, let reading {
-                            readingLine(reading)
-                        }
-                    }
-                    result
-                }
-                .padding(.horizontal, 20)
-                .padding(.vertical, 16)
+                offered
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 16)
+                    .padding(.bottom, 8)
             }
+            // The sentences sit on the field, where the thumb is, not under the title.
+            .defaultScrollAnchor(.bottom)
+            .scrollDismissesKeyboard(.interactively)
+            .safeAreaInset(edge: .bottom, spacing: 0) { bar }
             .background(Palette.background)
             .toolbarBackground(Palette.background, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
@@ -522,8 +579,12 @@ struct AskSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }
             }
+            .navigationDestination(for: AskQuestion.self) { answer($0) }
         }
-        .onAppear { focused = true }
+        .sheet(isPresented: $picking) {
+            AppPicker(store: apps).tint(Palette.violet)
+        }
+        .onAppear { if answers.isEmpty { focused = true } }
         // Return on the keyboard, at the end of the words, runs the sentence (a tall field
         // would add a line instead). A line break from a paste never runs anything.
         .onChange(of: text) { old, new in
@@ -535,10 +596,23 @@ struct AskSheet: View {
                 text = words
             case .typed:
                 if outcome != .none, !working { outcome = .none }
+                // The words changed: the app's sentences have done their work.
+                if picked != nil { picked = nil }
             }
         }
+        .onChange(of: apps.on) { _, on in
+            if let picked, !on.contains(picked) { self.picked = nil }
+        }
+        // The sentences the site offers this wallet for the picked app. A public read,
+        // made only once a person picks an app. Nothing is read for a wallet not connected.
+        .task(id: picked) {
+            if picked != nil, let address { await apps.load(address) }
+        }
         .task {
-            if runAtOnce, !text.isEmpty { go() }
+            if runAtOnce {
+                // Already on its answer (see `init`): only the keeping is left to do.
+                if answers.isEmpty { go() } else { recents.remember(text, handedOff: true) }
+            }
             // `-askPaste "<text>"`: one second in, the field gets that text in ONE change,
             // as a paste does.
             if let pasted = DebugLaunch.askPaste {
@@ -548,8 +622,72 @@ struct AskSheet: View {
         }
     }
 
-    /// The sentence read back, and where it happens. One quiet block under the field's
-    /// hairline; it is the only thing on the sheet that changes as the person types.
+    // MARK: The bar
+
+    /// The field on the keyboard, Go beside it, the apps under it, and above it the one
+    /// line that says what Go will do.
+    private var bar: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            said
+            HStack(alignment: .bottom, spacing: 8) {
+                TextField(Self.placeholder, text: $text, axis: .vertical)
+                    .font(.ui(.body))
+                    .foregroundStyle(Palette.text)
+                    .lineLimit(1...4)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .keyboardType(.asciiCapable)
+                    .submitLabel(.go)
+                    .focused($focused)
+                    .disabled(working)
+                    .accessibilityIdentifier("ask.field")
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 11)
+                    .frame(minHeight: 44)
+                    .background(Palette.surface, in: CutCorner(cut: 9))
+                    .overlay(CutCorner(cut: 9).strokeBorder(focused ? Palette.line : Palette.hairline, lineWidth: 1))
+                    .contentShape(Rectangle())
+                    .onTapGesture { focused = true }
+                action
+            }
+            AppStrip(apps: apps.on, picked: picked, onPick: pick, onEdit: { picking = true })
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 10)
+        .padding(.bottom, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Palette.background)
+        .overlay(alignment: .top) { Hairline() }
+    }
+
+    /// Above the field: where the words came from, then the sentence read back, or what
+    /// has to change. With nothing typed there is nothing here.
+    @ViewBuilder private var said: some View {
+        if let outsideWords, text == outsideWords {
+            Text(Self.outsideSentence)
+                .font(.ui(.footnote, weight: .medium))
+                .foregroundStyle(Palette.magenta)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("ask.outside")
+        }
+        switch outcome {
+        case .problem(let sentence):
+            Text(sentence)
+                .font(.ui(.subheadline, weight: .medium)).foregroundStyle(Palette.magenta)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("ask.problem")
+        case .logIn:
+            Text(Self.logInSentence)
+                .font(.ui(.subheadline, weight: .medium)).foregroundStyle(Palette.text)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("ask.login.sentence")
+        case .none:
+            if let reading { readingLine(reading) }
+        }
+    }
+
+    /// The sentence read back, and what stands between Go and a signature. It is the only
+    /// thing on the sheet that changes as the person types.
     private func readingLine(_ reading: AskReading) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(reading.line)
@@ -566,53 +704,73 @@ struct AskSheet: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.top, 2)
         .accessibilityElement(children: .contain)
     }
 
-    @ViewBuilder private var result: some View {
-        switch outcome {
-        case .handOff(let asked):
-            VStack(alignment: .leading, spacing: 12) {
-                Text(Self.handOffSentence)
-                    .font(.ui(.body, weight: .semibold)).foregroundStyle(Palette.text)
-                Text(Self.handOffDetail)
-                    .font(.ui(.subheadline)).foregroundStyle(Palette.muted)
-                    .fixedSize(horizontal: false, vertical: true)
-                Button {
-                    // The ONE place Ask opens pantessa.com: this button, under a tap. The
-                    // words are kept only now, and only if they pass the stricter rule
-                    // for words the app itself did not understand.
-                    recents.remember(asked, handedOff: true)
-                    openURL(Site.ask(asked))
-                } label: {
-                    Label("Continue on pantessa.com", systemImage: "arrow.up.right").frame(maxWidth: .infinity)
-                }
-                .buttonStyle(CutButtonStyle(.primary))
-                .accessibilityIdentifier("ask.handoff")
-            }
-            .accessibilityElement(children: .contain)
-        case .logIn:
-            Text(Self.logInSentence)
-                .font(.ui(.body)).foregroundStyle(Palette.text)
-                .fixedSize(horizontal: false, vertical: true)
-            Button { leave(.logIn) } label: { Text("Log in").frame(maxWidth: .infinity) }
+    /// The one filled button, beside the field: Go, or Log in when that is what is left to do.
+    @ViewBuilder private var action: some View {
+        if outcome == .logIn {
+            Button { leave(.logIn) } label: { Text("Log in") }
                 .buttonStyle(CutButtonStyle(.primary))
                 .accessibilityIdentifier("ask.login")
-        case .problem(let sentence):
-            Text(sentence)
-                .font(.ui(.subheadline, weight: .medium)).foregroundStyle(Palette.magenta)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityIdentifier("ask.problem")
-            goButton
-        case .none:
-            goButton
-            if text.isEmpty { suggestions }
+        } else {
+            Button { go() } label: {
+                ZStack {
+                    Text("Go").opacity(working ? 0 : 1)
+                    if working { MosaicLoader(size: 20) }
+                }
+            }
+            .buttonStyle(CutButtonStyle(.primary))
+            .disabled(working || trimmed.isEmpty)
+            .accessibilityLabel(working ? "Working" : "Go")
+            .accessibilityIdentifier("ask.go")
         }
     }
 
-    /// Before anything is typed: sentences about the screen the prompt was opened from,
-    /// else the last sentences that led somewhere, else three or four to try.
+    // MARK: What is offered
+
+    /// A picked app's sentences; else, before anything is typed, sentences about the
+    /// screen the prompt was opened from, the last ones that led somewhere, or a few to try.
+    @ViewBuilder private var offered: some View {
+        if outcome == .none {
+            if let picked {
+                sentences(of: picked)
+            } else if text.isEmpty {
+                suggestions
+            }
+        }
+    }
+
+    private func pick(_ app: WalletApp) {
+        Haptics.tap()
+        picked = picked == app ? nil : app
+    }
+
+    /// The app's name, and what it offers: the sentences about this wallet when they have
+    /// arrived, then the site's starters. With none, the one line that says what it does.
+    private func sentences(of app: WalletApp) -> some View {
+        let asks = AskAppSentences.list(live: AskAppSentences.live(app, in: apps, address: address),
+                                        starters: AppStarters.asks(for: app))
+        return VStack(alignment: .leading, spacing: 0) {
+            Text(app.name).kitLabel().padding(.bottom, 4)
+            if asks.isEmpty {
+                Text(app.does)
+                    .font(.ui(.body))
+                    .foregroundStyle(Palette.muted)
+                    .frame(minHeight: 44, alignment: .leading)
+                    .accessibilityIdentifier("ask.app.does")
+            } else {
+                ForEach(asks) { ask in
+                    suggestion(ask.label, types: ask.prompt)
+                        .accessibilityHint("Types this into the field")
+                        .accessibilityIdentifier("ask.app.sentence")
+                }
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("ask.app")
+    }
+
     @ViewBuilder private var suggestions: some View {
         if context == nil, !recents.list.isEmpty {
             VStack(alignment: .leading, spacing: 0) {
@@ -631,11 +789,11 @@ struct AskSheet: View {
                     .buttonStyle(.plain)
                     .padding(.vertical, -14)
                     .accessibilityLabel("Clear recent sentences")
-                        .accessibilityIdentifier("ask.recents.clear")
+                    .accessibilityIdentifier("ask.recents.clear")
                 }
                 .padding(.bottom, 4)
                 ForEach(recents.list, id: \.self) { sentence in
-                    suggestion(sentence)
+                    suggestion(sentence, types: sentence)
                 }
             }
             .accessibilityElement(children: .contain)
@@ -645,19 +803,20 @@ struct AskSheet: View {
             VStack(alignment: .leading, spacing: 0) {
                 Text(list.title).kitLabel().padding(.bottom, 4)
                 ForEach(list.sentences, id: \.self) { sentence in
-                    suggestion(sentence)
+                    // One that ends in a space is waiting for an address.
+                    suggestion(sentence.hasSuffix(" ") ? sentence + "0x\u{2026}" : sentence, types: sentence)
                 }
             }
         }
     }
 
     /// A sentence that fills the field when tapped. It never runs.
-    private func suggestion(_ sentence: String) -> some View {
+    private func suggestion(_ shown: String, types sentence: String) -> some View {
         Button {
             text = sentence
             focused = true
         } label: {
-            Text(sentence.hasSuffix(" ") ? sentence + "0x\u{2026}" : sentence)
+            Text(shown)
                 .lineLimit(2)
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -665,20 +824,10 @@ struct AskSheet: View {
         .buttonStyle(CutButtonStyle(.quiet, flush: true))
     }
 
-    private var goButton: some View {
-        Button { go() } label: {
-            Group {
-                if working { BusyLabel(text: "Working", tint: Palette.onFill) } else { Text("Go") }
-            }
-            .frame(maxWidth: .infinity)
-        }
-        .buttonStyle(CutButtonStyle(.primary))
-        .disabled(working || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-        .accessibilityIdentifier("ask.go")
-    }
+    // MARK: Go
 
     private func go() {
-        let asked = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let asked = trimmed
         guard !working, !asked.isEmpty else { return }
         working = true
         focused = false
@@ -698,13 +847,46 @@ struct AskSheet: View {
             case .problem(let sentence):
                 outcome = .problem(sentence)
                 focused = true
-            // Security M4: Go only SHOWS the way to pantessa.com. Nothing is opened and
-            // nothing is kept until the person taps that button (`result`, `.handOff`).
-            case .handOff: outcome = .handOff(asked)
+            // The phone does not run this one: Pantessa's chat answers it, in the app. The
+            // words leave the phone on this Go (the line above the field said so), and
+            // they are kept only under the stricter rule for words the app did not read.
+            case .handOff:
+                recents.remember(asked, handedOff: true)
+                answers = [AskQuestion(text: asked)]
             case .logIn: outcome = .logIn
             case .nothing: outcome = .none
             }
         }
+    }
+
+    // MARK: The answer
+
+    /// A question answered in the app (`TalkScreen`, lane talk), on the prompt's own
+    /// stack: the sheet stays where it is and the conversation takes it over. The prompt
+    /// was the door, so there is no way back to it, only Close.
+    ///
+    /// The old hand-off stays one tap away as the second choice: the ONE place Ask opens
+    /// pantessa.com, this button, under a tap, with the first question typed in there.
+    private func answer(_ question: AskQuestion) -> some View {
+        TalkScreen(question: question.text, apps: apps.on, context: context)
+            .navigationBarBackButtonHidden()
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(Palette.background, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Close") { dismiss() }.accessibilityIdentifier("ask.answer.close")
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { openURL(Site.ask(question.text)) } label: {
+                        // Words, not an arrow alone: a bar shows a label's icon only.
+                        Text("pantessa.com").font(.ui(.subheadline, weight: .medium))
+                    }
+                    .accessibilityLabel("Open this on pantessa.com")
+                    .accessibilityHint("Opens the site with your words typed in. You sign there, in your own wallet.")
+                    .accessibilityIdentifier("ask.site")
+                }
+            }
     }
 }
 
@@ -732,8 +914,12 @@ enum AskDebug {
     @MainActor static func takeRouteRequest() -> AskRequest? {
         guard !routed, DebugLaunch.askRoute != nil || DebugLaunch.askContext != nil else { return nil }
         routed = true
-        return AskRequest(text: DebugLaunch.askRoute ?? "", context: DebugLaunch.askContext.flatMap(context))
+        return AskRequest(text: DebugLaunch.askRoute ?? "", context: DebugLaunch.askContext.flatMap(context),
+                          fromOutside: DebugLaunch.askOutside, submit: DebugLaunch.askSubmit)
     }
+
+    /// `-askApp uniswap`: the app picked in the prompt's strip when it opens.
+    static var pickedApp: WalletApp? { DebugLaunch.askApp.flatMap { AppCatalog.app($0) } }
 
     /// "market:AAPL" · "holding:USDC:42161". Nil for anything else.
     static func context(_ raw: String) -> AskContext? {

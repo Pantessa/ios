@@ -347,5 +347,17 @@ enum DebugLaunch {
     /// send of 5 USDC, before the site's activity list has it. Nothing is sent.
     static var walletSent: Bool { defaults.bool(forKey: "walletSent") }
     // END lane wallet
+
+    // BEGIN lane ask (squad ios-seamless)
+    /// `-askSubmit YES` (with `-askRoute "<sentence>"`): the request asks for the words to be
+    /// RUN as if Go were pressed, as the Markets bar does when Return is pressed on them.
+    static var askSubmit: Bool { defaults.bool(forKey: "askSubmit") }
+    /// `-askOutside YES` (with `-askRoute`): the request says its words came from outside the
+    /// app (a link). With `-askSubmit YES` too, the request is put on the router as it is,
+    /// past `AppRouter.openAsk`'s own refusal, so a test sees the prompt refuse it by itself.
+    static var askOutside: Bool { defaults.bool(forKey: "askOutside") }
+    /// `-askApp uniswap`: the prompt opens with that app picked in its strip.
+    static var askApp: String? { defaults.string(forKey: "askApp")?.lowercased() }
+    // END lane ask
 }
 #endif
