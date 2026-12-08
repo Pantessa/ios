@@ -508,7 +508,8 @@ before Apple and Google can come back to the app.
 
 ETH's chart shows "Trade ETH", which opens this sheet. The sheet (`Pantessa/Trade/`) does
 one thing: a spot swap between two of five tokens on Base (see "The pair" below), through
-Uniswap, at a 0.2% fee. Every
+Uniswap, at a 0.2% fee. Since 2026-12-08 bitcoin's chart reaches it too, for cbBTC against
+USDC (see "The asset page's trade", slice 2). Every
 other market, every other chain, perps, tokenized stocks, bridges, and creator-link trades
 (the 0.5% fee with a creator's share) are still signed on pantessa.com; every other market's
 chart shows where and how first, in the app (see "The asset page's trade"). The sheet
@@ -541,7 +542,8 @@ many dollars at the app's ETH price.
   token off the static list (the site's long list from Uniswap's and Coingecko's token lists):
   the app trusts no address a server sends it.
 - **Not widened:** the wallet's holding rows still offer "Swap" on ETH and USDC only, the chart
-  still offers the sheet on ETH only, a trade from a creator's link is still refused, and
+  still offers the sheet on ETH only (bitcoin's reaches it through its own sheet, for cbBTC
+  and USDC, since slice 2 of the asset page's trade), a trade from a creator's link is still refused, and
   nothing here touches the device token (the build route takes none).
 - **Tests.** `PantessaTests/PairFixtures.swift` holds eight REAL builds from the site's own
   builder (run on a Mac with stand-in balances; nothing funded, signed or sent).
@@ -985,10 +987,10 @@ Added 2026-12-08, slice 1. A chart's "Trade BTC" button used to open pantessa.co
 It now opens a sheet in the app. Code: `Pantessa/Intent/` (`IntentWish`, `IntentFunds`,
 `IntentWays`, `IntentClient`, `IntentSheet`, and the Debug-only `IntentDemo`).
 
-**This slice reads. It builds nothing, signs nothing and sends nothing**, and it adds no new
-way to the trade sheet. The last step of every way is still pantessa.com, one tap away, with
-one sentence typed in. Signing in the app comes venue by venue, each after its own security
-review.
+**Slice 1 reads. It builds nothing, signs nothing and sends nothing.** The last step of a way
+is pantessa.com, one tap away, with one sentence typed in. Signing in the app comes venue by
+venue, each after its own security review. **Slice 2 (below) is the first: bitcoin through
+Uniswap on Base.**
 
 1. **What do you want.** Buy or Sell, and a size in dollars ($1 to $100,000, to the cent; the
    site's route table is sized in dollars and reads anything outside that range as $50, so the
@@ -1026,9 +1028,65 @@ the chain; the site's sentence is used only for a row that brings money from ano
 and only when `AppAskRule.carried` keeps it and it names this market. Estimates are one
 cleaned line each, never a link. A row with a fee above 1%, or none, is dropped.
 
-Not yet: signing any of this in the app; a size in the token; limit orders; ETH on this flow.
-The funding rows have been read against the site's code and a made-up table only: a real
-answer needs a real wallet's address, and no agent has one.
+Not yet: signing any way but bitcoin's on Base in the app (slice 2); a size in the token;
+limit orders; ETH on this flow. The funding rows have been read against the site's code and a
+made-up table only: a real answer needs a real wallet's address, and no agent has one.
+
+### Slice 2: bitcoin on Base, signed in the app (2026-12-08)
+
+**It changes the guard and the trade sheet, so it needs a fresh security review before it
+ships.** No agent signed or sent anything; every run was on stand-ins.
+
+On bitcoin's sheet the row "Uniswap on Base" is tagged "In the app". Opened, its first button
+is **"Review in the app"**; "Or continue on pantessa.com" stays under it. The button opens the
+trade sheet over this one, on Buy or Sell with the dollars carried in, and nothing else: the
+row decides nothing about what is signed. From there it is the trade sheet as ETH has it:
+build (`POST /api/swap/build`), check (`TradeGuard`), review, Face ID, send.
+
+- **What is traded is cbBTC**, Coinbase's wrapped bitcoin on Base, for USDC and back. The
+  sheet says so before the review, the review says so, and so does the row. It is not
+  bitcoin on the Bitcoin network.
+- **The token is compiled in** (`PinnedBase.marketTokens`): address
+  `0xcbb7c0000ab88b473b1f5afd9ef808440eed33bf`, 8 decimals. The site has no static entry
+  for it on Base (it resolves the symbol through Uniswap's token list), so the figures come
+  from two public lists that agree (tokens.uniswap.org, CoinGecko's Base list) and from what
+  the site's own builder answered for the symbol. **Nate: please check that address
+  yourself before the first real trade** (basescan, "Coinbase Wrapped BTC").
+- **The phone asks for "CBBTC", never "BTC".** On Base's open token lists the ticker "BTC" is
+  somebody else's token. The guard then checks the address the site answers against the one
+  compiled in, in the `expect` object and again in the swap's own bytes.
+- **Narrow on purpose.** cbBTC trades against USDC only. It is in no picker, Ask does not read
+  it, it cannot be sent, and the five-token swap list is exactly what it was
+  (`BitcoinPinnedTests`).
+- **The price.** The guard prices a token only at its own market's figure
+  (`PinnedBase.market(of:)`, `TradeIntent.referenceMarket`): cbBTC at the app's own BTC quote
+  (`GET /api/quotes`, under five minutes old), one cbBTC counted as one bitcoin, within the
+  same 2%. ETH's price can never stand in for bitcoin's or the other way round. If cbBTC ever
+  leaves bitcoin's price by more than 2%, honest trades are refused too: the guard stops.
+- **One change to the price check, for every pair.** The site writes "You get about" cut to
+  six places. A dollar of cbBTC (eight places) reads "0.000021" for about 0.00002146: 2.1%
+  low, which alone would be refused. The swap's own minimum, read from its bytes, is exact and
+  enforced by the router, so the check now counts what comes back as at least that minimum,
+  by no more than the one unit of the sixth place the cut can hide. A token of six decimals
+  or fewer (USDC, USDbC) is not affected at all, and for ETH and DAI one unit is a millionth
+  of a token. `theRoundingAllowanceIsOneUnitAndNoMore`.
+- **Sizes.** Dollars, as on ETH's sheet: cbBTC to all eight places, rounded down. **Max** on a
+  sale sells all of it exactly (no dust). ETH still has no Max, and WETH is as it was.
+- **Hand-off sentences name the wrapped token** on every chain ("Buy $50 of cbBTC on Base",
+  "... on Ethereum", "... on Arbitrum"; WBTC on Optimism), from the phone's own table
+  (`IntentChain.token`). A sale counts bitcoin the wallet holds as cbBTC or WBTC.
+- **Demo.** On a fixture or a stand-in wallet the button opens the sheet from real builds
+  (`TradeDemo.market`, behind the "Demo, nothing is sent" band): $25 fits the buy, Max fits
+  the sale.
+
+Tests: `PantessaTests/BitcoinFixtures.swift` (three REAL builds from the site's own builder,
+run on a Mac with stand-in balances; nothing funded, signed or sent), `BitcoinSwapTests.swift`
+("Bitcoin on Base: ..." suites), "Intent: the one way signed on this iPhone" in
+`IntentTests.swift`, and three flows in `IntentUITests`.
+
+```sh
+Scripts/shot.sh out.png $W -chart BTC -chartIntent YES -intentAmount 25 -intentGo YES -intentOpen spot:uniswap:8453   # "Review in the app"
+```
 
 Tests: the "Intent: …" suites in `PantessaTests/IntentTests.swift` (three saved answers from
 the live route, `PantessaTests/Fixtures/intent-routes-*.json`), `IntentUITests`.
@@ -1124,6 +1182,20 @@ The checklist from lane fix-ios (2026-11-30). Do it in this order; stop at any s
 9. **Do not tap any link that opens Pantessa while a trade or sign-in is open.**
 10. Then buy ETH for $5 with USDC (two steps: approval `approve(0x2626…e481, 5000000)`, then
     the swap). On basescan the router's USDC allowance should be 0 after.
+
+**The first bitcoin trade** (after slice 2 of the asset page's trade has had its security
+review, and after steps 1 to 10 above):
+
+1. On basescan, open `0xcbb7c0000ab88b473b1f5afd9ef808440eed33bf` on Base. It must read
+   "Coinbase Wrapped BTC (cbBTC)", 8 decimals. Anything else: stop, and tell whoever
+   compiled it in.
+2. Markets → BTC → Trade BTC → Buy, **$5** → See how → Uniswap on Base → Review in the app.
+3. On the review: an approval for exactly 5 USDC, then one swap "for at least ... cbBTC, to
+   your wallet". The line under the rows names the app's own BTC price. A red sentence: stop.
+4. Confirm twice with Face ID. On basescan the swap's `to` is 0x2626…e481, cbBTC arrives at
+   YOUR address, the fee goes to 0x9cc0…892a.
+5. Then sell it back: Sell → Review in the app → **Max** → Review. The small line reads
+   "Exactly ... cbBTC" and the approval is for exactly that amount.
 
 ## How Links signs in
 

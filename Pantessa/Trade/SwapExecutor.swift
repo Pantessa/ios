@@ -363,7 +363,7 @@ final class SwapExecutor {
 
     /// True when `new` is below `old` (same symbol), read exactly in the token's atoms.
     nonisolated static func lower(_ new: SwapAmount, than old: SwapAmount) -> Bool {
-        guard let token = PinnedBase.swapToken(old.symbol), new.symbol.uppercased() == token.symbol,
+        guard let token = PinnedBase.tradeToken(old.symbol), new.symbol.uppercased() == token.symbol,
               let a = Atoms.fromHuman(new.amount, decimals: token.decimals),
               let b = Atoms.fromHuman(old.amount, decimals: token.decimals) else { return true }
         return a < b

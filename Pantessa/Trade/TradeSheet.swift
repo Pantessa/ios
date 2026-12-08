@@ -139,8 +139,8 @@ private struct AmountEntry: View {
                         .accessibilityIdentifier("trade.amount")
                 }
                 Rectangle().fill(Palette.hairline).frame(height: 1)
-                if model.spendIsEth, let eth = model.amountHuman {
-                    Text((model.exactSell != nil ? "Exactly " : "About ") + "\(eth) \(PinnedBase.label(model.spend.symbol))")
+                if model.spendIsCoin, let coin = model.amountHuman {
+                    Text((model.exactSell != nil ? "Exactly " : "About ") + "\(coin) \(PinnedBase.label(model.spend.symbol))")
                         .font(.mono(.footnote)).foregroundStyle(Palette.muted)
                         .accessibilityIdentifier("trade.eth-amount")
                 }
@@ -189,13 +189,20 @@ private struct AmountEntry: View {
             }
             Text("Spot swaps on Base through Uniswap. Pantessa never holds your money.")
                 .font(.ui(.footnote)).foregroundStyle(Palette.muted)
+            // A market token is not the coin itself: say what it is before anything is reviewed.
+            if let note = TradeReview.tokenNote(model.symbol) {
+                Text(note)
+                    .font(.ui(.footnote)).foregroundStyle(Palette.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("trade.token-note")
+            }
         }
     }
 
-    /// Dollars of a dollar token are that token; ETH is sized in dollars.
+    /// Dollars of a dollar token are that token; a coin is sized in dollars.
     private var amountTitle: String {
         let verb = model.side == .buy ? "Spend" : "Sell"
-        return model.spendIsEth ? "\(verb), in dollars" : "\(verb), in \(PinnedBase.label(model.spend.symbol))"
+        return model.spendIsCoin ? "\(verb), in dollars" : "\(verb), in \(PinnedBase.label(model.spend.symbol))"
     }
 }
 
@@ -261,11 +268,13 @@ struct TradeReview: View {
 
     private func summary(_ build: SwapBuild) -> some View {
         let minimum = model.readings.last { $0.kind == .swap }?.minimumAtoms
-        let buy = PinnedBase.swapToken(build.quote.buyMin.symbol)
+        let buy = PinnedBase.tradeToken(build.quote.buyMin.symbol)
         // fix-ios #4: the app's own decoded figure, with how far it sits under "You get about".
         let below = minimum.flatMap { m in buy.flatMap { TradeGuard.percentBelow(minimum: m, expectedHuman: build.quote.buyExpected.amount, decimals: $0.decimals) } }
-        let belowText = below.map { " (" + String(format: "%.1f", NSDecimalNumber(decimal: $0).doubleValue) + "% less)" } ?? ""
-        let atLeast = (minimum.flatMap { m in buy.map { Atoms.human(m, decimals: $0.decimals) + " " + PinnedBase.label($0.symbol) } } ?? "—") + belowText
+        // The site cuts "You get about" to six places. Of a small amount of cbBTC (eight
+        // places) that can read under the exact minimum: then no "% less" is claimed.
+        let belowText = below.flatMap { $0 >= 0 ? " (" + String(format: "%.1f", NSDecimalNumber(decimal: $0).doubleValue) + "% less)" : nil } ?? ""
+        let atLeast = (minimum.flatMap { m in buy.map { Atoms.human(m, decimals: $0.decimals, places: PinnedBase.places($0)) + " " + PinnedBase.label($0.symbol) } } ?? "—") + belowText
         let pct = String(format: "%.1f%%", Double(build.fee.bps) / 100)
         var rows: [(String, String)] = [
             ("You pay", "\(build.quote.sell.amount) \(PinnedBase.label(build.quote.sell.symbol))"),
@@ -293,13 +302,25 @@ struct TradeReview: View {
         }
     }
 
+    /// What a chart's own market token is, in one line. Nil for the swap list's tokens.
+    static func tokenNote(_ symbol: String) -> String? {
+        guard let token = PinnedBase.tradeToken(symbol), PinnedBase.isMarketToken(token),
+              let market = PinnedBase.market(of: token) else { return nil }
+        return market == "BTC"
+            ? "cbBTC is Coinbase’s wrapped bitcoin on Base, not bitcoin on the Bitcoin network. The app counts one cbBTC as one bitcoin when it checks the price."
+            : "\(PinnedBase.label(token.symbol)) is the token for \(market) on Base."
+    }
+
     /// What the guard checked the price against, said for this pair. With ETH in the pair
-    /// it is the app's own ETH price; the dollar tokens are counted as a dollar each.
+    /// it is the app's own ETH price; the dollar tokens are counted as a dollar each. With
+    /// cbBTC it is the app's own BTC price, one cbBTC counted as one bitcoin.
     static func priceChecked(sell: String, buy: String) -> String {
-        let tokens = [sell, buy].compactMap(PinnedBase.swapToken)
+        let tokens = [sell, buy].compactMap(PinnedBase.tradeToken)
         let dollars = tokens.filter(PinnedBase.isDollar).map { PinnedBase.label($0.symbol) }
         let against: String
-        if dollars.count == 2 {
+        if let market = tokens.first(where: PinnedBase.isMarketToken), let name = PinnedBase.market(of: market) {
+            against = "This app checked the price against its own \(name) price, counting one \(PinnedBase.label(market.symbol)) as one \(name == "BTC" ? "bitcoin" : name): it is within 2%."
+        } else if dollars.count == 2 {
             against = "This app counted \(dollars[0]) and \(dollars[1]) as one dollar each and checked the price: it is within 2%."
         } else if dollars == ["USDC"] || dollars.isEmpty {
             against = "This app checked the price against its own ETH price: it is within 2%."
@@ -460,14 +481,14 @@ private struct SigningView: View {
     }
 
     private func minText(_ atoms: Decimal?) -> String {
-        guard let atoms, let t = model.build.flatMap({ PinnedBase.swapToken($0.quote.buyMin.symbol) }) else { return "—" }
-        return Atoms.human(atoms, decimals: t.decimals, places: t.decimals == 18 ? 9 : 6) + " " + PinnedBase.label(t.symbol)
+        guard let atoms, let t = model.build.flatMap({ PinnedBase.tradeToken($0.quote.buyMin.symbol) }) else { return "—" }
+        return Atoms.human(atoms, decimals: t.decimals, places: t.decimals == 18 ? 9 : PinnedBase.places(t)) + " " + PinnedBase.label(t.symbol)
     }
 
     private func minimumText(_ b: SwapBuild) -> String {
         guard let m = executor.readings.last(where: { $0.kind == .swap })?.minimumAtoms,
-              let t = PinnedBase.swapToken(b.quote.buyMin.symbol) else { return b.quote.buyMin.amount + " " + b.quote.buyMin.symbol }
-        return Atoms.human(m, decimals: t.decimals) + " " + PinnedBase.label(t.symbol)
+              let t = PinnedBase.tradeToken(b.quote.buyMin.symbol) else { return b.quote.buyMin.amount + " " + b.quote.buyMin.symbol }
+        return Atoms.human(m, decimals: t.decimals, places: PinnedBase.places(t)) + " " + PinnedBase.label(t.symbol)
     }
 
     private func failed(_ failure: TradeFailure) -> some View {

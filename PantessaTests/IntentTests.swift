@@ -237,7 +237,8 @@ struct IntentWaysTests {
         #expect(ways.ways.map(\.id) == ["spot:uniswap:8453", "spot:uniswap:1", "spot:uniswap:42161", "perp:hyperliquid:1337"])
         #expect(ways.ways.map(\.title) == ["Uniswap on Base", "Uniswap on Ethereum", "Uniswap on Arbitrum", "Long on Hyperliquid"])
         // The sentences are the phone's own, built from what was typed.
-        #expect(ways.ways.map(\.sentence) == ["Buy $50 of BTC on Base", "Buy $50 of BTC on Ethereum", "Buy $50 of BTC on Arbitrum", "Long $50 of BTC on Hyperliquid"])
+        // Slice 2: a swap names the token that IS bitcoin on that chain, never the bare ticker.
+        #expect(ways.ways.map(\.sentence) == ["Buy $50 of cbBTC on Base", "Buy $50 of cbBTC on Ethereum", "Buy $50 of cbBTC on Arbitrum", "Long $50 of BTC on Hyperliquid"])
         let base = ways.ways[0]
         #expect(base.best)
         #expect(base.out == "0.001050 BTC")
@@ -257,9 +258,9 @@ struct IntentWaysTests {
     @Test func aSellReadsTheSellRows() throws {
         let sell = try made("BTC", .sell, "50")
         let ways = try #require(IntentWays.read(try saved("intent-routes-btc"), wish: sell))
-        #expect(ways.ways.map(\.sentence) == ["Sell $50 of BTC on Base", "Sell $50 of BTC on Ethereum", "Sell $50 of BTC on Arbitrum", "Short $50 of BTC on Hyperliquid"])
+        #expect(ways.ways.map(\.sentence) == ["Sell $50 of cbBTC on Base", "Sell $50 of cbBTC on Ethereum", "Sell $50 of cbBTC on Arbitrum", "Short $50 of BTC on Hyperliquid"])
         #expect(ways.ways[0].out == "≈ $49.90 USDC")
-        #expect(ways.ways[0].spends == "BTC")
+        #expect(ways.ways[0].spends == "cbBTC")
         #expect(ways.ways[3].title == "Short on Hyperliquid")
         #expect(!ways.ways.contains { $0.best })
     }
@@ -303,7 +304,7 @@ struct IntentWaysTests {
         let base = ways.ways[0]
         // The site's label and sentence are never used for a swap.
         #expect(base.title == "Uniswap on Base")
-        #expect(base.sentence == "Buy $50 of BTC on Base")
+        #expect(base.sentence == "Buy $50 of cbBTC on Base")
         // A link is not shown, in any field.
         #expect(base.out == nil)
         // One line, no direction marks, cut to length.
@@ -492,17 +493,21 @@ struct IntentPlacedTests {
     }
 
     @Test func aSellCountsOnlyTheMarketItselfOnThatChain() throws {
-        let rows = sampleRows + [row("BTC", "Base", 8453, "0.001000", 47.0)]
+        // Slice 2: on Base, bitcoin IS cbBTC. A way stands on that token, by that name.
+        let rows = sampleRows + [row("cbBTC", "Base", 8453, "0.001000", 47.0)]
         let (table, wish) = try ways("BTC", .sell, "25", last: 47_000)
         let placed = table.placed(with: rows, bring: [], wish: wish, price: 47_000)
         #expect(placed[0].id == "spot:uniswap:8453")
         #expect(placed[0].standing == .covered(held: "0.001000"))
-        #expect(placed[0].standingText(need: 25) == "You hold 0.001000 BTC here")
-        #expect(placed[1].standingText(need: 25) == "No BTC on Ethereum yet")
+        #expect(placed[0].standingText(need: 25) == "You hold 0.001000 cbBTC here")
+        #expect(placed[1].standingText(need: 25) == "No cbBTC on Ethereum yet")
         // A token that only shares the ticker (its value is nowhere near the chart's price)
         // is not counted as the market.
-        let lookalike = sampleRows + [row("BTC", "Base", 8453, "500", 3.0)]
+        let lookalike = sampleRows + [row("cbBTC", "Base", 8453, "500", 3.0)]
         #expect(table.placed(with: lookalike, bring: [], wish: wish, price: 47_000)[0].standing == .missing)
+        // A token named plain "BTC" on Base is not what the way on Base sells, whatever it is worth.
+        let bare = sampleRows + [row("BTC", "Base", 8453, "0.001000", 47.0)]
+        #expect(table.placed(with: bare, bring: [], wish: wish, price: 47_000)[0].standing == .missing)
     }
 
     @Test func aStockBuySpendsTheDollarTokenOnRobinhoodChain() throws {
@@ -747,7 +752,7 @@ struct IntentStoreTests {
         await settle(store)
         #expect(store.phase == .ready)
         #expect(store.wish == sell)
-        #expect(store.ways.ways.first?.sentence == "Sell $25 of BTC on Base")
+        #expect(store.ways.ways.first?.sentence == "Sell $25 of cbBTC on Base")
     }
 }
 
@@ -770,5 +775,97 @@ struct IntentHandOffTests {
         let empty = try #require(IntentWays.read(table("BTC", 10, last: 47_000, fixture: "empty"), wish: try made("BTC", .buy, "10")))
         #expect(empty.ways.isEmpty)
         #expect(empty.notes == ["BTC is here to read. Nothing listed here trades it."])
+    }
+}
+
+// MARK: - Slice 2: the way this iPhone signs itself
+
+@Suite("Intent: the one way signed on this iPhone")
+struct IntentInAppTests {
+    /// Bitcoin is not a token on these chains. The phone names the wrapped form itself, so
+    /// no sentence it composes carries the bare ticker to a chain where "BTC" is another token.
+    @Test func bitcoinIsNamedByItsWrappedFormOnEachChain() {
+        #expect(IntentChain.token("BTC", on: 8453) == "cbBTC")
+        #expect(IntentChain.token("BTC", on: 1) == "cbBTC")
+        #expect(IntentChain.token("BTC", on: 42161) == "cbBTC")
+        #expect(IntentChain.token("BTC", on: 10) == "WBTC")
+        // Every other market is its own ticker, on every chain.
+        for market in ["ETH", "SOL", "UNI", "AAPL", "CBBTC", "WBTC"] {
+            for chain in [1, 10, 8453, 42161, 4663] { #expect(IntentChain.token(market, on: chain) == market) }
+        }
+        #expect(IntentChain.forms("BTC") == ["BTC", "CBBTC", "WBTC"])
+        #expect(IntentChain.forms("ETH") == ["ETH"])
+    }
+
+    @Test func onlyUniswapOnBaseForAPinnedMarketIsSignedHere() throws {
+        for side in IntentWish.Side.allCases {
+            let wish = try made("BTC", side, "25")
+            let ways = try #require(IntentWays.read(try saved("intent-routes-btc"), wish: wish))
+            #expect(ways.ways.map(\.inApp) == ["CBBTC", nil, nil, nil])
+            #expect(ways.ways.map(\.tag) == ["In the app", nil, nil, "Perp"])
+        }
+        // A market the phone has no token for: nothing is signed here, on any chain.
+        for (symbol, fixture) in [("SOL", "intent-routes-sol"), ("AAPL", "intent-routes-aapl")] {
+            let ways = try #require(IntentWays.read(try saved(fixture), wish: try made(symbol, .buy, "50")))
+            #expect(ways.ways.allSatisfy { $0.inApp == nil })
+        }
+        for symbol in ["UNI", "SOL", "AAPL", "DOGE"] {
+            let ways = IntentWays.read(table(symbol, 50, last: 100), wish: try made(symbol, .buy, "50"))
+            #expect(ways?.ways.allSatisfy { $0.inApp == nil } == true, "\(symbol)")
+        }
+    }
+
+    /// The row decides nothing about WHAT is signed: the token comes from the phone's own
+    /// table for the market on screen, whatever the site's row says.
+    @Test func aRowCannotNameTheTokenThatIsSigned() throws {
+        let wish = try made("BTC", .buy, "25")
+        var row: [String: Any] = ["kind": "spot", "venue": "uniswap", "chainId": 8453, "side": "buy", "feeBps": 20,
+                                  "label": "Buy SCAM", "ask": "Buy $25 of SCAM on Base", "token": "0x35c8afb7d3ad01b154a5e8e0f92f31181d101a3d"]
+        #expect(IntentWays.way(row, wish: wish)?.inApp == "CBBTC")
+        #expect(IntentWays.way(row, wish: wish)?.sentence == "Buy $25 of cbBTC on Base")
+        // CoW on Base, Uniswap anywhere else: not signed here.
+        row["venue"] = "cow"
+        #expect(IntentWays.way(row, wish: wish)?.inApp == nil)
+        row["venue"] = "uniswap"
+        for chain in [1, 10, 42161] {
+            row["chainId"] = chain
+            #expect(IntentWays.way(row, wish: wish)?.inApp == nil)
+        }
+    }
+
+    @Test func everySentenceStillPassesTheAppsOwnRule() throws {
+        for side in IntentWish.Side.allCases {
+            let wish = try made("BTC", side, "25")
+            let ways = try #require(IntentWays.read(try saved("intent-routes-btc"), wish: wish))
+            for way in ways.ways {
+                #expect(AppAskRule.carried(way.sentence) == way.sentence, "\(way.sentence)")
+                #expect(AskSecret.sentence(for: way.sentence) == nil)
+            }
+        }
+    }
+
+    @Test func aSellCountsBitcoinHeldUnderItsWrappedName() throws {
+        let rows = sampleRows + [row("cbBTC", "Base", 8453, "0.00027", 12.6), row("WBTC", "Ethereum", 1, "0.001", 46.7)]
+        let wish = try made("BTC", .sell, "10")
+        let funds = IntentFunds.of(rows, wish: wish, price: 46_685.58)
+        #expect(funds.lines.map(\.name) == ["WBTC on Ethereum", "cbBTC on Base"])
+        #expect(funds.lines.map(\.covers) == [true, true])
+        // The way on Base stands on the cbBTC held there.
+        let ways = try #require(IntentWays.read(try saved("intent-routes-btc"), wish: wish))
+        let placed = ways.placed(with: rows, bring: [], wish: wish, price: 46_685.58)
+        #expect(placed.first?.id == "spot:uniswap:8453")
+        #expect(placed.first?.standingText(need: 10) == "You hold 0.00027 cbBTC here")
+        // A token that only wears the name (its value disagrees with the chart) is not counted.
+        let fake = sampleRows + [row("cbBTC", "Base", 8453, "5", 0.4)]
+        #expect(IntentFunds.of(fake, wish: wish, price: 46_685.58).verdict == .nothing)
+        // A buy is not paid for with the market itself, under any of its names.
+        let buy = IntentFunds.of(rows, wish: try made("BTC", .buy, "10"), price: 46_685.58)
+        #expect(!buy.lines.contains { $0.symbol == "cbBTC" || $0.symbol == "WBTC" })
+    }
+
+    @Test func theReviewNoteSaysWhatArrives() {
+        #expect(IntentWayRowText.note(token: "CBBTC", side: .buy).hasPrefix("You pay USDC on Base and get cbBTC (Coinbase’s wrapped bitcoin)."))
+        #expect(IntentWayRowText.note(token: "CBBTC", side: .sell).hasPrefix("You sell cbBTC (Coinbase’s wrapped bitcoin) on Base and get USDC."))
+        #expect(IntentWayRowText.note(token: "CBBTC", side: .buy).hasSuffix("Nothing is signed until you confirm."))
     }
 }

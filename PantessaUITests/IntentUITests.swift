@@ -72,13 +72,14 @@ final class IntentUITests: XCTestCase {
         base.tap()
         let on = app.buttons["intent.continue"]
         XCTAssertTrue(on.waitForExistence(timeout: 5))
-        XCTAssertTrue(any("intent.continue.sentence").label.contains("\u{201C}Buy $10 of BTC on Base\u{201D}"), any("intent.continue.sentence").label)
+        // Slice 2: the sentence names the token that IS bitcoin on Base, never the bare ticker.
+        XCTAssertTrue(any("intent.continue.sentence").label.contains("\u{201C}Buy $10 of cbBTC on Base\u{201D}"), any("intent.continue.sentence").label)
         XCTAssertEqual(probe("opened"), "opened=nil", "nothing opens by itself")
         shot("intent-way-open")
         on.tap()
         let opened = probe("opened")
         XCTAssertTrue(opened.hasPrefix("opened=https://www.pantessa.com/chat?prompt=Buy"), opened)
-        XCTAssertTrue(opened.hasSuffix("of%20BTC%20on%20Base"), opened)
+        XCTAssertTrue(opened.hasSuffix("of%20cbBTC%20on%20Base"), opened)
         XCTAssertFalse(opened.contains("0x"), "the hand-off carries the sentence and nothing else")
     }
 
@@ -146,7 +147,7 @@ final class IntentUITests: XCTestCase {
     func testNothingAHostileAnswerCarriesIsOnTheScreen() {
         openHow(extra: ["-intentFixture", "hostile", "-intentOpen", "spot:uniswap:8453"] + wallet)
         XCTAssertTrue(app.buttons["intent.continue"].waitForExistence(timeout: 10))
-        XCTAssertTrue(any("intent.continue.sentence").label.contains("\u{201C}Buy $10 of BTC on Base\u{201D}"))
+        XCTAssertTrue(any("intent.continue.sentence").label.contains("\u{201C}Buy $10 of cbBTC on Base\u{201D}"))
         XCTAssertFalse(app.buttons["intent.way.bring:near:1"].exists, "a funding row that carries a send is dropped")
         XCTAssertFalse(app.buttons["intent.way.spot:uniswap:1"].exists, "a row with a fee no venue charges is dropped")
         for bad in ["0x5aAeb", "FREE MONEY", "example.com", "Elsewhere", "evilswap", "send 500"] {
@@ -155,6 +156,100 @@ final class IntentUITests: XCTestCase {
         }
         XCTAssertTrue(app.links.count == 0, "nothing in the sheet is a link")
         shot("intent-hostile")
+    }
+
+    // MARK: Slice 2: bitcoin on Base, signed in the app
+
+    /// The one way this iPhone signs itself. From the wish to "Done" on the demo: the real
+    /// builds the site's builder answered (`TradeDemo.usdcToCbbtc`), a stand-in signer, a
+    /// stub site. Nothing reaches the site and nothing is sent.
+    func testBitcoinOnBaseIsReviewedAndConfirmedInTheApp() {
+        openHow(amount: "25", extra: ["-intentOpen", "spot:uniswap:8453"] + wallet)
+        let base = app.buttons["intent.way.spot:uniswap:8453"]
+        XCTAssertTrue(base.waitForExistence(timeout: 10))
+        XCTAssertTrue(base.label.contains("In the app"), base.label)
+        let review = app.buttons["intent.review"]
+        XCTAssertTrue(review.waitForExistence(timeout: 10))
+        XCTAssertTrue(any("intent.review.note").label.hasPrefix("You pay USDC on Base and get cbBTC (Coinbase\u{2019}s wrapped bitcoin)."), any("intent.review.note").label)
+        XCTAssertTrue(any("intent.review.note").label.hasSuffix("Nothing is signed until you confirm."))
+        XCTAssertFalse(app.staticTexts["trade.demoBand"].exists, "the trade sheet is behind the button")
+        shot("intent-inapp-way")
+        for _ in 0..<3 where !any("intent.continue.sentence").isHittable { app.swipeUp() }
+        shot("intent-inapp-button")
+        review.tap()
+
+        // The trade sheet, over the first one, with the side and the dollars carried in.
+        XCTAssertTrue(app.staticTexts["trade.demoBand"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.navigationBars["Buy cbBTC"].exists)
+        XCTAssertEqual(app.textFields["trade.amount"].value as? String, "25")
+        XCTAssertEqual(any("trade.counter").label, "Pay with: USDC")
+        XCTAssertFalse(any("trade.token").exists, "the token is the chart's own: no picker")
+        XCTAssertTrue(any("trade.token-note").label.hasPrefix("cbBTC is Coinbase\u{2019}s wrapped bitcoin on Base"), any("trade.token-note").label)
+        shot("intent-inapp-entry")
+        app.buttons["Review"].tap()
+
+        // What the app itself read out of the two transactions.
+        XCTAssertTrue(app.staticTexts["Allow the Uniswap router to take exactly 25 USDC"].waitForExistence(timeout: 10))
+        let swap = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Swap 25 USDC for at least 0.000531")).firstMatch
+        XCTAssertTrue(swap.exists)
+        XCTAssertTrue(swap.label.hasSuffix(" cbBTC, to your wallet"), swap.label)
+        XCTAssertTrue(any("trade.price-checked").label.hasPrefix("This app checked the price against its own BTC price, counting one cbBTC as one bitcoin: it is within 2%."), any("trade.price-checked").label)
+        shot("intent-inapp-review")
+        app.buttons["trade.continue"].tap()
+        let confirm = app.buttons["trade.confirm"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        confirm.tap()
+        XCTAssertTrue(app.buttons["Confirm step 2 with Face ID"].waitForExistence(timeout: 10))
+        app.buttons["trade.confirm"].tap()
+        XCTAssertTrue(app.staticTexts["Done"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["trade.demoBand"].exists)
+        shot("intent-inapp-done")
+
+        // Close leads back to how it gets done. Nothing left the app on the way.
+        app.buttons["trade.close"].tap()
+        XCTAssertTrue(any("intent.wish").waitForExistence(timeout: 10))
+        XCTAssertEqual(any("intent.wish").label, "Buy $25 of BTC")
+        XCTAssertEqual(probe("opened"), "opened=nil")
+    }
+
+    /// A sale opens on Sell. Max sells all of it, to the last unit, exactly.
+    func testSellingBitcoinOpensOnSellAndMaxIsExact() {
+        openHow(side: "sell", amount: "12", extra: ["-intentOpen", "spot:uniswap:8453"] + wallet)
+        let review = app.buttons["intent.review"]
+        XCTAssertTrue(review.waitForExistence(timeout: 10))
+        XCTAssertTrue(any("intent.review.note").label.hasPrefix("You sell cbBTC (Coinbase\u{2019}s wrapped bitcoin) on Base and get USDC."), any("intent.review.note").label)
+        review.tap()
+        XCTAssertTrue(app.staticTexts["trade.demoBand"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.navigationBars["Sell cbBTC"].exists)
+        XCTAssertEqual(app.textFields["trade.amount"].value as? String, "12")
+        XCTAssertEqual(any("trade.counter").label, "Receive: USDC")
+        XCTAssertTrue(app.staticTexts["0.00027 cbBTC"].exists, "the wallet's cbBTC, to all eight places")
+        app.buttons["Max"].tap()
+        XCTAssertEqual(any("trade.eth-amount").label, "Exactly 0.00027 cbBTC")
+        shot("intent-inapp-sell")
+        app.buttons["Review"].tap()
+        XCTAssertTrue(app.staticTexts["Allow the Uniswap router to take exactly 0.00027 cbBTC"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Swap 0.00027 cbBTC for at least 12.5")).firstMatch.exists)
+        shot("intent-inapp-sell-review")
+    }
+
+    /// Every other way, and every other market, still ends on pantessa.com: no review button.
+    func testOnlyThatOneWayIsSignedHere() {
+        openHow(amount: "25", extra: ["-intentOpen", "spot:uniswap:1"] + wallet)
+        XCTAssertTrue(app.buttons["intent.continue"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["intent.review"].exists)
+        XCTAssertTrue(any("intent.continue.sentence").label.contains("\u{201C}Buy $25 of cbBTC on Ethereum\u{201D}"), any("intent.continue.sentence").label)
+        XCTAssertTrue(any("intent.continue.sentence").label.contains("This iPhone does not sign this one yet."))
+        app.terminate()
+
+        openHow("AAPL", extra: ["-intentOpen", "stock:robinhood:4663"] + wallet)
+        XCTAssertTrue(app.buttons["intent.continue"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["intent.review"].exists)
+        app.terminate()
+
+        openHow("UNI", extra: ["-intentOpen", "spot:uniswap:8453"] + wallet)
+        XCTAssertTrue(app.buttons["intent.continue"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["intent.review"].exists, "UNI on Base is not a token the phone has compiled in")
     }
 
     func testEtherStillOpensItsOwnTradeSheet() {

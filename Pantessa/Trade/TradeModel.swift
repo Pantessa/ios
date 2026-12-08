@@ -6,6 +6,9 @@ import UIKit
 // Spot swaps on Base through Uniswap only (decision 4). Apps slice 2 (2026-12-08): any two
 // tokens of `PinnedBase.swapTokens`, one of them `symbol` (the market's token), the other
 // `counter`. The sheet is sized in dollars whatever the pair.
+// The asset page's trade, slice 2 (2026-12-08): a chart's sheet may also hold that market's
+// own token on Base (`PinnedBase.marketTokens`: cbBTC on bitcoin's), against USDC only,
+// sized and checked at that market's price.
 
 enum TradeSupport {
     /// Markets whose chart offers the in-app sheet.
@@ -27,7 +30,7 @@ final class TradeModel {
         case problem(String)
     }
 
-    /// The token being bought or sold. Capitals, always one of `PinnedBase.swapTokens`.
+    /// The token being bought or sold. Capitals, always one `PinnedBase.tradeToken` knows.
     private(set) var symbol: String
     /// What it is bought with, or sold for.
     private(set) var counter: String
@@ -44,8 +47,8 @@ final class TradeModel {
     }
     /// Dollars, as typed (USDC terms).
     var usdText = "" { didSet { if usdText != oldValue, !settingExact { exactSell = nil } } }
-    /// An exact amount of ETH (or WETH) to sell, set by `sellExactly` (a sentence such as
-    /// "sell 0.001 ETH"). While it is set the build is asked for exactly this much, and the
+    /// An exact amount of the coin to sell, set by `sellExactly` (a sentence such as
+    /// "sell 0.001 ETH", or Max on bitcoin's sheet). While it is set the build is asked for exactly this much, and the
     /// dollar field only shows what it is worth. Any edit of the field or the side puts
     /// the sheet back on dollars. Canonical text: ASCII digits, one point at most.
     private(set) var exactSell: String?
@@ -59,11 +62,20 @@ final class TradeModel {
     private(set) var readings: [StepReading] = []
     private(set) var intent: TradeIntent?
     private(set) var executor: SwapExecutor?
-    /// ETH's last price in dollars (WETH is ETH here), for turning dollars into ETH when ETH
-    /// is what is spent, and (fix-ios #4) the app's own reference the guard checks the
-    /// build's price against. Dollar tokens need none: the guard counts them as a dollar.
+    /// The last price in dollars of `priceMarket` (ETH's, WETH being ETH here; BTC's on
+    /// bitcoin's sheet), for turning dollars into the coin when the coin is what is spent,
+    /// and (fix-ios #4) the app's own reference the guard checks the build's price against.
+    /// Dollar tokens need none: the guard counts them as a dollar.
     var price: Double? { didSet { priceAt = price == nil ? nil : now(); showExactWorth() } }
     private(set) var priceAt: Date?
+    /// The market `price` is the price of: the pair's coin's own (`PinnedBase.market(of:)`).
+    /// A pair of two dollar tokens needs no price; it reads ETH's, as before.
+    var priceMarket: String {
+        [symbol, counter].compactMap { PinnedBase.tradeToken($0).flatMap(PinnedBase.market(of:)) }.first ?? "ETH"
+    }
+    /// The market the stored `price` was read for. A pair that moves to another market
+    /// drops the price: one market's figure never sizes or checks another's.
+    @ObservationIgnored private var pricedMarket = "ETH"
 
     let isDemo: Bool
     private let api: SwapAPI
@@ -93,15 +105,16 @@ final class TradeModel {
         self.decimalMark = decimalMark
         // A market the app cannot swap opens the sheet on ETH; its callers only ever
         // name a listed token (`TradeSupport`, the wallet's rows, Ask's reader).
-        let named = PinnedBase.swapToken(symbol)?.symbol ?? "ETH"
+        let named = PinnedBase.tradeToken(symbol)?.symbol ?? "ETH"
         self.symbol = named
         self.counter = Self.defaultCounter(for: named)
         self.canPickToken = canPickToken
-        // `price` is ETH's. A price handed in for any other market is not kept: it would
-        // size ETH and be the guard's reference at that other market's figure (review, 2026-12-08).
-        let ethPrice = PinnedBase.swapToken(symbol)?.address == PinnedBase.weth ? price : nil
-        self.price = ethPrice
-        self.priceAt = ethPrice == nil ? nil : now()
+        // `price` is the price of the NAMED token's own market (ETH's for ETH and WETH, BTC's
+        // for cbBTC). A price handed in for any other market is not kept: it would size the
+        // coin and be the guard's reference at that other market's figure (review, 2026-12-08).
+        let ownPrice = PinnedBase.tradeToken(symbol).flatMap(PinnedBase.market(of:)) != nil ? price : nil
+        self.price = ownPrice
+        self.priceAt = ownPrice == nil ? nil : now()
         self.isDemo = isDemo
         self.api = api
         self.receipts = receipts
@@ -112,6 +125,7 @@ final class TradeModel {
         self.signerSource = signer
         self.balanceReader = balanceReader
         if isDemo { priceSource = nil }
+        pricedMarket = priceMarket
     }
 
     var signer: WalletSigner? { signerSource() }
@@ -121,8 +135,8 @@ final class TradeModel {
     var walletMismatch: String? { WalletMatch.mismatch(account: accountAddress(), wallet: signer?.address) }
     var walletReady: Bool { signer?.address != nil && walletMismatch == nil }
 
-    var spend: PinnedBase.Token { PinnedBase.swapToken(side == .buy ? counter : symbol)! }
-    var receive: PinnedBase.Token { PinnedBase.swapToken(side == .buy ? symbol : counter)! }
+    var spend: PinnedBase.Token { PinnedBase.tradeToken(side == .buy ? counter : symbol)! }
+    var receive: PinnedBase.Token { PinnedBase.tradeToken(side == .buy ? symbol : counter)! }
 
     // MARK: The pair (Apps slice 2)
 
@@ -132,8 +146,8 @@ final class TradeModel {
     /// The tokens the sheet may trade, in the picker's order.
     var tokenChoices: [String] { canPickToken ? PinnedBase.swapOrder : [symbol] }
     /// What `symbol` may be bought with or sold for: every listed token that is not the
-    /// same contract (never ETH against WETH).
-    var counterChoices: [String] { PinnedBase.swapOrder.filter { PinnedBase.swappable(symbol, $0) } }
+    /// same contract (never ETH against WETH). A market token (cbBTC): USDC only.
+    var counterChoices: [String] { PinnedBase.swapOrder.filter { PinnedBase.tradable(symbol, $0) } }
 
     /// The pair only moves on the amount screen: never under a review or a signing.
     private var canChangePair: Bool { stage == .entry }
@@ -150,7 +164,7 @@ final class TradeModel {
     /// Picks the other side. A token the app does not list, or the same contract, changes nothing.
     func choose(counter token: String) {
         guard canChangePair, let token = PinnedBase.swapToken(token)?.symbol, token != counter,
-              PinnedBase.swappable(symbol, token) else { return }
+              PinnedBase.tradable(symbol, token) else { return }
         counter = token
         pairChanged()
     }
@@ -176,6 +190,10 @@ final class TradeModel {
         exactSell = nil
         balance = nil
         balanceDecimal = nil
+        if priceMarket != pricedMarket {
+            pricedMarket = priceMarket
+            price = nil
+        }
     }
 
     /// The dollars typed, read strictly (security.md L9): ASCII digits and at most one
@@ -194,32 +212,35 @@ final class TradeModel {
         return d
     }
 
-    /// True when what is spent is ETH or WETH: the dollars typed become that much ETH.
-    var spendIsEth: Bool { !PinnedBase.isDollar(spend) }
+    /// True when what is spent is a coin (ETH, WETH or cbBTC), not a dollar token: the
+    /// dollars typed become that much of the coin at the app's price for its market.
+    var spendIsCoin: Bool { !PinnedBase.isDollar(spend) }
 
-    /// What is sent to the build: a dollar token as typed (2 places), or ETH worth that many dollars (6 places, rounded down).
+    /// What is sent to the build: a dollar token as typed (2 places), or the coin worth that
+    /// many dollars, rounded down (6 places of ETH, all 8 of cbBTC: `PinnedBase.places`).
     var amountHuman: String? {
-        if let exactSell, side == .sell, spendIsEth { return exactSell }
+        if let exactSell, side == .sell, spendIsCoin { return exactSell }
         guard let usd else { return nil }
-        if !spendIsEth { return Atoms.human(usd * 1_000_000, decimals: 6, places: 2) }
+        if !spendIsCoin { return Atoms.human(usd * 1_000_000, decimals: 6, places: 2) }
         guard let price, price > 0 else { return nil }
-        let eth = usd / Decimal(price)
-        let out = Atoms.human(eth * pow(Decimal(10), 18), decimals: 18, places: 6)
+        let coin = usd / Decimal(price)
+        let token = spend
+        let out = Atoms.human(coin * pow(Decimal(10), token.decimals), decimals: token.decimals, places: PinnedBase.places(token))
         return out == "0" ? nil : out
     }
 
-    /// Opens the form on an exact amount of ETH (or WETH) to sell. False, and nothing changes,
-    /// when the text is not a plain positive number of at most `ethPlaces` places, when this
+    /// Opens the form on an exact amount of the coin to sell. False, and nothing changes,
+    /// when the text is not a plain positive number of at most `ethPlaces` places (cbBTC: 8), when this
     /// sheet's token is a dollar token, or when the sheet has no price to show its worth with.
     /// What the guard checks does not change: the amount goes where the dollar-derived
     /// amount goes, into the intent the guard binds to the transaction's bytes.
     @discardableResult
     func sellExactly(_ eth: String) -> Bool {
-        guard let token = PinnedBase.swapToken(symbol), !PinnedBase.isDollar(token), let price, price > 0, price.isFinite,
+        guard let token = PinnedBase.tradeToken(symbol), !PinnedBase.isDollar(token), let price, price > 0, price.isFinite,
               let digits = try? TransferGuard.atomDigits(eth.trimmingCharacters(in: .whitespaces), token: token),
               let atoms = Atoms.parse(digits), atoms > 0 else { return false }
         let human = TransferGuard.human(fromAtomDigits: digits, decimals: token.decimals)
-        if let point = human.firstIndex(of: "."), human.distance(from: point, to: human.endIndex) - 1 > Self.ethPlaces { return false }
+        if let point = human.firstIndex(of: "."), human.distance(from: point, to: human.endIndex) - 1 > PinnedBase.places(token) { return false }
         settingExact = true
         side = .sell
         exactSell = human
@@ -230,9 +251,9 @@ final class TradeModel {
 
     /// The dollar field shows what the exact amount is worth at the app's price, rounded down.
     private func showExactWorth() {
-        guard let exactSell, let price, price > 0, price.isFinite,
-              let atoms = Atoms.fromHuman(exactSell, decimals: 18) else { return }
-        let dollars = atoms / pow(Decimal(10), 18) * Decimal(price)
+        guard let exactSell, let price, price > 0, price.isFinite, let token = PinnedBase.tradeToken(symbol),
+              let atoms = Atoms.fromHuman(exactSell, decimals: token.decimals) else { return }
+        let dollars = atoms / pow(Decimal(10), token.decimals) * Decimal(price)
         settingExact = true
         usdText = Atoms.human(dollars, decimals: 0, places: 2)
         settingExact = false
@@ -247,7 +268,7 @@ final class TradeModel {
         guard let usd else { return exactSell != nil ? "The smallest trade is $1." : "Enter an amount in dollars." }
         if usd < 1 { return "The smallest trade is $1." }
         guard let human = amountHuman, let atoms = Atoms.fromHuman(human, decimals: spend.decimals) else {
-            return "There is no price for ETH right now."
+            return "There is no price for \(priceMarket) right now."
         }
         if let bal = balanceDecimal, atoms > bal { return "That is more than the \(PinnedBase.label(spend.symbol)) in your wallet." }
         return nil
@@ -255,12 +276,18 @@ final class TradeModel {
 
     var canReview: Bool { usd != nil && validation == nil && amountHuman != nil }
 
-    /// "Max" exists for dollar tokens only: the sheet is sized in dollars, and for ETH some
-    /// must stay behind to pay the network fee.
-    var canMax: Bool { !spendIsEth && balanceDecimal != nil }
+    /// "Max" exists for dollar tokens (the sheet is sized in dollars) and for a market
+    /// token such as cbBTC, sold exactly, to the last unit. Not for ETH: some must stay
+    /// behind to pay the network fee. (WETH is as before: no Max.)
+    var canMax: Bool { balanceDecimal != nil && (!spendIsCoin || PinnedBase.isMarketToken(spend)) }
 
     func useMax() {
         guard canMax, let bal = balanceDecimal else { return }
+        if spendIsCoin {
+            // All of it, exactly: every place the token has is kept (`PinnedBase.places`).
+            sellExactly(Atoms.human(bal, decimals: spend.decimals, places: PinnedBase.places(spend)))
+            return
+        }
         usdText = Atoms.human(bal, decimals: spend.decimals, places: 2)
     }
 
@@ -271,7 +298,7 @@ final class TradeModel {
         // The pair moved while the node answered: this figure is for another token.
         guard token == spend else { return }
         balanceDecimal = atoms
-        balance = atoms.map { Atoms.human($0, decimals: token.decimals, places: PinnedBase.isDollar(token) ? 2 : 6) + " " + PinnedBase.label(token.symbol) }
+        balance = atoms.map { Atoms.human($0, decimals: token.decimals, places: PinnedBase.isDollar(token) ? 2 : PinnedBase.places(token)) + " " + PinnedBase.label(token.symbol) }
     }
 
     nonisolated static let liveBalance: @Sendable (String, PinnedBase.Token) async -> Decimal? = { address, token in
@@ -289,8 +316,12 @@ final class TradeModel {
     /// with the time of this read; a failure leaves the old stamp to age.
     @discardableResult
     func refreshPrice() async -> Bool {
-        // Always ETH's: the one price the guard needs (a dollar token is a dollar).
-        guard let priceSource, let fresh = await priceSource("ETH"), fresh > 0, fresh.isFinite else { return false }
+        // The pair's own market's: the one price the guard needs (a dollar token is a dollar).
+        let market = priceMarket
+        guard let priceSource, let fresh = await priceSource(market), fresh > 0, fresh.isFinite else { return false }
+        // The pair moved to another market while the site answered: this figure is not its price.
+        guard market == priceMarket else { return false }
+        pricedMarket = market
         price = fresh
         return true
     }
@@ -335,6 +366,7 @@ final class TradeModel {
         var intent = TradeIntent(sell: sell, buy: buy, amountHuman: human, from: address)
         intent.referencePrice = price.flatMap { $0 > 0 ? Decimal(string: String($0)) : nil }
         intent.referenceAt = priceAt
+        intent.referenceMarket = pricedMarket
         do {
             switch try await api.build(sell: intent.sell, buy: intent.buy, amountHuman: human, from: address) {
             case .blocked(let blocked):
@@ -381,7 +413,8 @@ final class TradeModel {
         }
         // fix2 (verify 4c): the guard checks against the newest reference read, not the
         // one stamped when the review was shown.
-        if let price, price > 0, let at = priceAt {
+        // Only a read for the same market the review was checked against.
+        if let price, price > 0, let at = priceAt, pricedMarket == intent.referenceMarket {
             intent.referencePrice = Decimal(string: String(price))
             intent.referenceAt = at
         }
@@ -411,7 +444,7 @@ final class TradeModel {
 
     func demoSetBalance(_ atoms: Decimal) {
         balanceDecimal = atoms
-        balance = Atoms.human(atoms, decimals: spend.decimals, places: spendIsEth ? 6 : 2) + " " + PinnedBase.label(spend.symbol)
+        balance = Atoms.human(atoms, decimals: spend.decimals, places: spendIsCoin ? PinnedBase.places(spend) : 2) + " " + PinnedBase.label(spend.symbol)
     }
     #endif
 }

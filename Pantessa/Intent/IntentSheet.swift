@@ -10,10 +10,15 @@ import SwiftUI
 //      with where the wallet stands for it.
 //
 // THE RULES OF THIS SHEET
-// - It reads. Nothing here builds, signs or sends a transaction, and nothing here opens
-//   the trade sheet. The last step of every way is pantessa.com with one sentence typed
-//   in, under a tap, where the person signs in their own wallet. Signing in the app comes
-//   venue by venue, each with its own security review.
+// - It reads. Nothing in this file builds, signs or sends a transaction.
+// - Slice 2 (2026-12-08): ONE way can be finished on this iPhone, Uniswap on Base, for a
+//   market whose token the phone has compiled in (`IntentWay.inApp`: cbBTC for BTC). Its
+//   button opens the trade sheet (`Trade/TradeSheet.swift`) over this one, with the side
+//   and the dollars carried in and nothing else. That sheet builds, checks (`TradeGuard`)
+//   and asks before anything is signed; this one still does none of it.
+// - The last step of every other way is pantessa.com with one sentence typed in, under a
+//   tap, where the person signs in their own wallet. Signing in the app comes venue by
+//   venue, each with its own security review.
 // - Nothing opens by itself, and nothing from the site is a link.
 // - At rest the chart shows nothing new: this is behind the button under the fold.
 
@@ -33,6 +38,8 @@ struct IntentSheet: View {
     @State private var typed = ""
     @State private var open: IntentWay.ID?
     @State private var showAccount = false
+    /// Slice 2: the trade sheet, over this one, for the way this iPhone signs itself.
+    @State private var trade: IntentTrade.Presentation?
     @FocusState private var typing: Bool
 
     init(symbol: String, price: Double?) {
@@ -72,7 +79,8 @@ struct IntentSheet: View {
                     if let asked = store.wish, store.phase != .idle {
                         IntentHow(wish: asked, store: store, rows: rows, hasWallet: address != nil, price: price,
                                   open: $open, change: change, logIn: { showAccount = true },
-                                  go: { way in openURL(Site.ask(way.sentence)) })
+                                  go: { way in openURL(Site.ask(way.sentence)) },
+                                  review: { way in review(way, wish: asked) })
                     } else {
                         entry
                     }
@@ -87,6 +95,9 @@ struct IntentSheet: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("intent-sheet")
         .accountFlow(isPresented: $showAccount, reason: .trade)
+        .sheet(item: $trade) { presentation in
+            TradeSheet(model: presentation.model).task { await presentation.model.keepPriceFresh() }
+        }
         // The app's one read of the wallet, asked for here too (it rests 30 seconds
         // between reads, so this never doubles one). It reads; nothing signs.
         .task(id: address) {
@@ -162,8 +173,18 @@ struct IntentSheet: View {
     /// What the wallet holds of this market, by the chart's own rule (`ChartHolding`), and
     /// what it is worth at the chart's price.
     private var held: (text: String, dollars: String)? {
-        guard let walletStore, let price,
-              let holding = ChartHolding.of(walletStore.holdings(of: symbol), symbol: symbol, price: price) else { return nil }
+        guard let walletStore, let price else { return nil }
+        // Slice 2: a market held under a wrapped form (cbBTC for BTC) is named as the
+        // wallet names it, by the same rule as the rows on the next screen (`IntentFunds`).
+        if IntentChain.forms(symbol).count > 1 {
+            let funds = IntentFunds.of(walletStore.main + walletStore.small,
+                                       wish: IntentWish(symbol: symbol, side: .sell, digits: "1"), price: price)
+            guard let first = funds.lines.first, funds.more == 0 else { return nil }
+            let worth = funds.lines.reduce(0) { $0 + $1.valueUsd }
+            guard let digits = IntentWish.digits(forDollars: worth) else { return nil }
+            return (funds.lines.count == 1 ? "\(first.amount) \(first.symbol)" : "\(WalletBalanceText.usd(worth)) of \(symbol)", digits)
+        }
+        guard let holding = ChartHolding.of(walletStore.holdings(of: symbol), symbol: symbol, price: price) else { return nil }
         let worth = walletStore.holdings(of: symbol).compactMap(\.valueUsd).reduce(0, +)
         guard let digits = IntentWish.digits(forDollars: worth) else { return nil }
         return (holding.text, digits)
@@ -201,6 +222,66 @@ struct IntentSheet: View {
         open = nil
         typing = true
     }
+
+    /// Slice 2: the way this iPhone signs itself opens the trade sheet on the wish.
+    private func review(_ way: IntentWay, wish: IntentWish) {
+        // The row only offers the button. WHAT is traded is the phone's own token for the
+        // market on screen (`PinnedBase.chartToken`), read again here.
+        guard way.inApp != nil, wish.symbol == symbol else { return }
+        Haptics.tap()
+        Task {
+            guard let model = await IntentTrade.model(wish: wish, price: price, wallet: appWallet) else { return }
+            trade = IntentTrade.Presentation(model: model)
+        }
+    }
+}
+
+/// Slice 2: the words under "Review in the app", the phone's own.
+enum IntentWayRowText {
+    static func note(token: String, side: IntentWish.Side) -> String {
+        let name = PinnedBase.label(token)
+        let wrapped = name == "cbBTC" ? " (Coinbase’s wrapped bitcoin)" : ""
+        let what = side == .buy ? "You pay USDC on Base and get \(name)\(wrapped)." : "You sell \(name)\(wrapped) on Base and get USDC."
+        return "\(what) This iPhone builds the swap, checks it and shows it to you. Nothing is signed until you confirm."
+    }
+}
+
+/// Slice 2: from a wish to the trade sheet. The sheet gets a token of the phone's own
+/// list, a side and the digits the person typed. Nothing the site sent goes in.
+enum IntentTrade {
+    struct Presentation: Identifiable {
+        let id = UUID()
+        let model: TradeModel
+    }
+
+    /// The trade sheet's model for one wish, or nil for a market the phone has no token
+    /// for. The token is the phone's own for that market (`PinnedBase.chartToken`), and
+    /// `price` is the chart's own for the same market, which is the token's market
+    /// (`PinnedBase.market(of:)`): the model keeps no other.
+    @MainActor
+    static func model(wish: IntentWish, price: Double?, wallet: AppWallet?) async -> TradeModel? {
+        guard let token = PinnedBase.chartToken(wish.symbol), let pinned = PinnedBase.tradeToken(token),
+              PinnedBase.market(of: pinned) == wish.symbol else { return nil }
+        #if DEBUG
+        // A fixture run, or any launch on a stand-in wallet (every test and screenshot): the
+        // sheet from fixtures. A made-up wallet's address never reaches the live site, and
+        // nothing is sent.
+        if DebugLaunch.intentFixture != nil || Features.walletStandIn != nil {
+            return carry(wish, into: await TradeDemo.market(token: token, side: wish.side))
+        }
+        #endif
+        let model = wallet.map { wallet in TradeModel(symbol: token, price: price, signer: { wallet.signer }) }
+            ?? TradeModel(symbol: token, price: price)
+        return carry(wish, into: model)
+    }
+
+    /// The side and the dollars, as typed. The pair is the model's own (the token for USDC).
+    @MainActor @discardableResult
+    static func carry(_ wish: IntentWish, into model: TradeModel) -> TradeModel {
+        model.side = wish.side == .buy ? .buy : .sell
+        model.usdText = wish.digits
+        return model
+    }
 }
 
 // MARK: - 2. How it gets done
@@ -216,6 +297,7 @@ private struct IntentHow: View {
     let change: () -> Void
     let logIn: () -> Void
     let go: (IntentWay) -> Void
+    let review: (IntentWay) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 24) {
@@ -350,7 +432,7 @@ private struct IntentHow: View {
                     ForEach(placed) { way in
                         IntentWayRow(way: way, wish: wish, isOpen: open == way.id,
                                      toggle: { withAnimation(Motion.reduce ? nil : .easeOut(duration: 0.18)) { open = open == way.id ? nil : way.id } },
-                                     go: { go(way) })
+                                     go: { go(way) }, review: { review(way) })
                     }
                 }
             }
@@ -381,6 +463,7 @@ private struct IntentWayRow: View {
     let isOpen: Bool
     let toggle: () -> Void
     let go: () -> Void
+    let review: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -464,6 +547,28 @@ private struct IntentWayRow: View {
                 if let gas = way.gas { fact("Network fee", gas) }
                 if let signs = way.signs { fact("You would sign", signs) }
             }
+            if let token = way.inApp {
+                // Slice 2: this iPhone builds, checks and signs this one itself.
+                VStack(alignment: .leading, spacing: 8) {
+                    Button(action: review) { Text("Review in the app").frame(maxWidth: .infinity) }
+                        .buttonStyle(CutButtonStyle(.primary))
+                        .accessibilityIdentifier("intent.review")
+                    Text(IntentWayRowText.note(token: token, side: wish.side))
+                        .font(.ui(.footnote)).foregroundStyle(Palette.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("intent.review.note")
+                    Button(action: go) {
+                        Label("Or continue on pantessa.com", systemImage: "arrow.up.right").frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(CutButtonStyle(.quiet))
+                    .accessibilityIdentifier("intent.continue")
+                    // The button shows the words it carries, whoever wrote them.
+                    Text("Opens with \u{201C}\(way.sentence)\u{201D} typed in. You sign there, in your own wallet.")
+                        .font(.ui(.footnote)).foregroundStyle(Palette.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("intent.continue.sentence")
+                }
+            } else {
             VStack(alignment: .leading, spacing: 8) {
                 Button(action: go) {
                     Label("Continue on pantessa.com", systemImage: "arrow.up.right").frame(maxWidth: .infinity)
@@ -475,6 +580,7 @@ private struct IntentWayRow: View {
                     .font(.ui(.footnote)).foregroundStyle(Palette.muted)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("intent.continue.sentence")
+            }
             }
         }
         .padding(.horizontal, 12)

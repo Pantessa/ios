@@ -427,6 +427,9 @@ enum DebugLaunch {
     /// `-intentGo YES`: "See how" is pressed once the sheet is up.
     static var intentGo: Bool { defaults.bool(forKey: "intentGo") }
     /// `-intentOpen spot:uniswap:8453` (with `-intentGo YES`): that way is open on its details.
+    /// Slice 2: on a fixture or a stand-in wallet, that way's "Review in the app" opens the
+    /// trade sheet from two real builds (`TradeDemo.market`): `-intentAmount 25` on Buy fits
+    /// the buy; on Sell, Max fits the sale. Any other size is refused by the guard, as it should be.
     static var intentOpen: String? { defaults.string(forKey: "intentOpen") }
     /// `-intentFixture sample|unquoted|perponly|empty|hostile|waiting|offline|down|nomarket`:
     /// the sheet answers from that made-up route table. Nothing is sent anywhere.
