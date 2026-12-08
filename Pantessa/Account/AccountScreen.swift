@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 
 /// Who is connected on this iPhone, how, and the way out. Reached from the
-/// account button on Markets and Links, and from About.
+/// account row at the head of the left menu.
 struct AccountScreen: View {
     @Environment(Account.self) private var account
     /// The app's wallet, from the environment.
