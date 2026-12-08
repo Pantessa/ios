@@ -229,8 +229,10 @@ final class ReachUITests: XCTestCase {
 
     /// From a closed app, by a market's name: the intent starts Pantessa. That start has no
     /// launch arguments, so there is no probe to read (and on a phone that never finished
-    /// the first-run flow, that flow is on top). What this pins: the app comes up, and
-    /// nothing that can trade is on screen.
+    /// the first-run flow, that flow is on top). What this pins: the app comes up, the
+    /// prompt was not opened, and no trade is on screen. (Until 2026-12-08 it also pinned
+    /// "no Ask icon", which was the switch being off in a start with no arguments. One app:
+    /// the icon is there on every start, so that line now says the prompt itself is closed.)
     func testTheChartShortcutOpensTheChartFromAClosedApp() {
         app.launchForTest(plain)
         XCTAssertTrue(app.buttons["ask-button"].waitForExistence(timeout: 15))
@@ -246,7 +248,7 @@ final class ReachUITests: XCTestCase {
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 20))
         RunLoop.current.run(until: Date().addingTimeInterval(4))
         XCTAssertEqual(app.state, .runningForeground)
-        XCTAssertFalse(app.buttons["ask-button"].exists)
+        XCTAssertFalse(field.exists, "an intent for a chart asks nothing of the prompt")
         XCTAssertFalse(app.buttons["trade.continue"].exists)
     }
 }
