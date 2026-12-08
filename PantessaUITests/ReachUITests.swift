@@ -178,6 +178,10 @@ final class ReachUITests: XCTestCase {
     /// The Shortcuts app, on the page of Pantessa's own shortcuts: "Ask" and "Open a chart".
     private func openPantessaInShortcuts() {
         shortcuts.launch()
+        // A simulator that has not opened Shortcuts before shows "What's New in Shortcuts"
+        // over the library first (seen 2026-12-08 on a fresh simulator, lane qa).
+        let whatsNew = shortcuts.buttons["Continue"]
+        if whatsNew.waitForExistence(timeout: 3) { whatsNew.tap() }
         let ours = shortcuts.staticTexts["Open a chart"]
         if ours.waitForExistence(timeout: 4) { return }
         let row = shortcuts.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Pantessa")).firstMatch
