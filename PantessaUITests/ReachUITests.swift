@@ -91,14 +91,19 @@ final class ReachUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["Demo, nothing is sent"].exists)
     }
 
-    /// From a page behind the menu (About, no Ask icon), the words still reach the prompt.
-    /// Re-pinned (squad ios-seamless, 2026-12-08): About is a page now, not a tab.
-    func testFromAnotherTabTheLinkGoesToMarkets() {
+    /// From a page behind the menu (About), the link is answered where the person is: the
+    /// prompt rises over About with the words typed, and nothing runs. Re-pinned twice (squad
+    /// ios-seamless, 2026-12-08): About became a page, then the prompt's presenter moved to the
+    /// root (`.answersAsk()`), so the app no longer goes to Markets first.
+    func testFromAPageTheLinkIsAnsweredWhereThePersonIs() {
         app.launchForTest(on + ["-tab", "about"])
         XCTAssertTrue(app.navigationBars["About"].waitForExistence(timeout: 15))
         app.open(URL(string: "pantessa://ask?q=chart%20BTC")!)
         XCTAssertTrue(asked("chart BTC"))
-        XCTAssertTrue(field.exists || app.tabBars.buttons["Markets"].isSelected)
+        XCTAssertTrue(app.descendants(matching: .any)["ask.field"].waitForExistence(timeout: 10), "the prompt opens")
+        XCTAssertEqual(field.value as? String, "chart BTC", "typed, not run")
+        XCTAssertTrue(app.navigationBars["About"].exists, "the person was not moved")
+        XCTAssertFalse(app.buttons["chart.expand"].exists, "nothing ran")
     }
 
     /// Links that are not exactly an ask link ask for nothing.
