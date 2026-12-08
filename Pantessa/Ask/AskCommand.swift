@@ -107,7 +107,7 @@ enum AskCommand: Equatable, Sendable {
     case go(AskPlace)
     /// Understood, but something in it has to change. One plain sentence.
     case problem(String)
-    /// Not the app's to run: pantessa.com reads it.
+    /// Not the phone's to run: Pantessa's chat answers it, in the app (`TalkScreen`).
     case handOff
     /// Nothing typed.
     case empty
@@ -137,6 +137,9 @@ enum AskReader {
     static func read(_ text: String, markets: AskMarkets = .bundled) -> AskCommand {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return .empty }
+        // Squad ios-seamless: what the phone does not run is now SENT to Pantessa's chat on
+        // Go. A recovery phrase or a private key pasted here by mistake is caught first.
+        if let secret = AskSecret.sentence(for: trimmed) { return .problem(secret) }
         guard trimmed.count <= maxLength else { return .handOff }
         var words = tokens(trimmed)
         // A sentence that only goes somewhere. Read as typed first, so a ticker that is

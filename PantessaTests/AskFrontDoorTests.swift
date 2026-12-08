@@ -155,7 +155,7 @@ private func chart(_ symbol: String) -> AskCommand { .go(.chart(symbol)) }
     }
 
     @Test func aPlaceSaysWhichScreen() {
-        #expect(reading("show me BTC") == AskReading(kind: .app, line: "Opens the BTC chart.", detail: AskReading.placeDetail))
+        #expect(reading("show me BTC") == AskReading(kind: .app, line: "Opens the BTC chart.", detail: nil))
         #expect(reading("bitcoin")?.line == "Opens the BTC chart.")
         #expect(reading("my address")?.line == "Opens Receive: your address and its code.")
         #expect(reading("balance")?.line == "Opens your wallet.")
@@ -163,8 +163,11 @@ private func chart(_ symbol: String) -> AskCommand { .go(.chart(symbol)) }
     }
 
     @Test func theSiteAndTheProblems() {
-        #expect(reading("Buy $10 of AAPL") == AskReading(kind: .site, line: "This one runs on pantessa.com.", detail: AskReading.siteDetail))
-        #expect(reading("swap") == AskReading(kind: .site, line: AskReading.siteLine, detail: AskReading.siteDetail))
+        // Squad ios-seamless: what the phone does not run is answered in the app, and the
+        // line says the words leave the phone on Go.
+        #expect(reading("Buy $10 of AAPL") == AskReading(kind: .talk, line: "Pantessa answers this here.",
+                                                         detail: "Go sends your words to Pantessa. Nothing is signed."))
+        #expect(reading("swap") == AskReading(kind: .talk, line: AskReading.talkLine, detail: AskReading.talkDetail))
         #expect(reading("send 5 usdc") == AskReading(kind: .problem, line: AskCommand.needsRecipient, detail: nil))
         #expect(reading("buy 0.001 ETH")?.line == AskCommand.sayHowMuchToSpend)
         #expect(reading("send 5 usdc to 0x1234")?.kind == .problem)
@@ -181,7 +184,7 @@ private func chart(_ symbol: String) -> AskCommand { .go(.chart(symbol)) }
         for text in ["Buy $10 of AAPL", "show me ETH", "my address", "buy 0.001 ETH", "send 5 usdc", "hello", "DOGE"] {
             let kind = AskReading.of(text)?.kind
             switch await runner.run(text) {
-            case .handOff: #expect(kind == .site, "\(text)")
+            case .handOff: #expect(kind == .talk, "\(text)")
             case .go: #expect(kind == .app, "\(text)")
             case .problem: #expect(kind == .problem, "\(text)")
             default: Issue.record("\(text): not expected here")
