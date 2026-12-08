@@ -1,29 +1,13 @@
 import SwiftUI
 
-// Apps (2026-12-08), reached from one row on the Wallet tab.
+// Apps, reached from one row on the Wallet tab. The prompt and the bar show the same apps
+// as a strip of marks (`AppStrip`); these screens are where a person sees what they hold.
 //   The list   one line per app that is on: its mark, its name, what it does, one figure.
-//   An app     what this wallet holds there, and the sentences the site offers for it.
+//              Its last line adds or removes apps.
+//   An app     what this wallet holds there, then the sentences to ask it: the ones the
+//              site wrote for this wallet first, then the app's starters. Never a dead end.
 //   The picker every app, each with a switch.
 // At rest nothing here explains itself. A sentence is typed into the prompt (Ask), never run.
-
-/// An app's mark on a flat square. One colour, the text colour: the mark names the app,
-/// it is not decoration, and the palette's colours stay Pantessa's and the market's.
-struct AppMark: View {
-    let app: WalletApp
-    var size: CGFloat = 36
-
-    var body: some View {
-        Image(app.mark)
-            .renderingMode(.template)
-            .resizable()
-            .scaledToFit()
-            .foregroundStyle(Palette.text)
-            .padding(size * 0.24)
-            .frame(width: size, height: size)
-            .background(Palette.surface)
-            .accessibilityHidden(true)
-    }
-}
 
 // MARK: - The list
 
@@ -38,9 +22,28 @@ struct AppsScreen: View {
         return nil
         #endif
     }()
-    @State private var picking = false
+    @State private var picking: Bool = {
+        #if DEBUG
+        return DebugLaunch.appsPicker
+        #else
+        return false
+        #endif
+    }()
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
+        #if DEBUG
+        if let gallery = AppsGallery.asked {
+            AppsGallery(kind: gallery).navigationTitle("Apps").navigationBarTitleDisplayMode(.inline)
+        } else {
+            screen
+        }
+        #else
+        screen
+        #endif
+    }
+
+    private var screen: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 if store.on.isEmpty {
@@ -54,11 +57,6 @@ struct AppsScreen: View {
                             .fixedSize(horizontal: false, vertical: true)
                             .accessibilityIdentifier("apps-failed")
                     }
-                    Button { picking = true } label: {
-                        Text("Add or remove apps").frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(CutButtonStyle(.secondary))
-                    .accessibilityIdentifier("apps-edit")
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -70,16 +68,23 @@ struct AppsScreen: View {
         .navigationTitle("Apps")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            // The icon is also what presents the prompt when a sentence is pressed.
             ToolbarItem(placement: .topBarTrailing) { AskButton() }
         }
         .refreshable { await store.load(address, fresh: true) }
-        .task(id: address) { await store.load(address) }
+        // Again when the list of apps changes (the picker here, or the prompt's).
+        .task(id: Reading(address: address, on: store.on.map(\.id))) { await store.load(address) }
         .navigationDestination(item: $open) { app in
             AppPage(store: store, app: app, address: address)
         }
         .sheet(isPresented: $picking) {
             AppPicker(store: store)
         }
+    }
+
+    private struct Reading: Hashable {
+        let address: String
+        let on: [String]
     }
 
     private var list: some View {
@@ -92,17 +97,16 @@ struct AppsScreen: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(section.app.name).font(.ui(.body)).foregroundStyle(Palette.text)
                             Text(section.app.does).font(.ui(.footnote)).foregroundStyle(Palette.muted)
-                                .lineLimit(1)
+                                .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
+                            if typeSize.isAccessibilitySize, let figure = section.figure {
+                                self.figure(figure)
+                            }
                         }
                         Spacer(minLength: 8)
-                        if let figure = section.figure {
-                            Text(figure)
-                                .font(.mono(.body))
-                                .monospacedDigit()
-                                .foregroundStyle(Palette.text)
-                                .lineLimit(1)
-                        } else if store.isReading(section.app, for: address) {
-                            ProgressView().controlSize(.small)
+                        // One figure when the site has one. While it reads, nothing: a
+                        // spinner on every line is three things moving for no news.
+                        if !typeSize.isAccessibilitySize, let figure = section.figure {
+                            self.figure(figure).transition(.opacity)
                         }
                         Image(systemName: "chevron.right").font(.footnote).foregroundStyle(Palette.muted)
                             .accessibilityHidden(true)
@@ -114,7 +118,28 @@ struct AppsScreen: View {
                 .accessibilityIdentifier("apps-row-\(section.app.id)")
                 Hairline()
             }
+            // The same plus as the strip's, where the next app's mark would be.
+            Button { picking = true } label: {
+                HStack(spacing: 12) {
+                    AddMark()
+                    Text("Add or remove apps").font(.ui(.body)).foregroundStyle(Palette.violet)
+                    Spacer(minLength: 8)
+                }
+                .frame(minHeight: 60)
+            }
+            .buttonStyle(WalletRowButtonStyle())
+            .accessibilityIdentifier("apps-edit")
+            Hairline()
         }
+        .animation(Motion.reduce ? nil : .easeOut(duration: 0.18), value: store.tiles)
+    }
+
+    private func figure(_ text: String) -> some View {
+        Text(text)
+            .font(.mono(.body))
+            .monospacedDigit()
+            .foregroundStyle(Palette.text)
+            .lineLimit(1)
     }
 
     /// Every app switched off.
@@ -134,6 +159,21 @@ struct AppsScreen: View {
     }
 }
 
+/// The outlined square with a plus: "add", wherever a mark would be. The strip draws the
+/// same one at its own size.
+struct AddMark: View {
+    var size: CGFloat = 36
+
+    var body: some View {
+        Image(systemName: "plus")
+            .font(.system(size: size * 0.4, weight: .medium))
+            .foregroundStyle(Palette.muted)
+            .frame(width: size, height: size)
+            .overlay(Rectangle().strokeBorder(Palette.line, lineWidth: 1))
+            .accessibilityHidden(true)
+    }
+}
+
 // MARK: - One app
 
 struct AppPage: View {
@@ -142,14 +182,28 @@ struct AppPage: View {
     let address: String
 
     @Environment(AppRouter.self) private var router: AppRouter?
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private var section: AppSection { store.section(app, for: address) }
+    private var reading: Bool { store.isReading(app, for: address) }
+    private var failed: Bool { store.failed.contains(app.id) && store.holds(address) }
+
+    /// The cards that say something about the wallet: a figure, rows, or a failure.
+    private var cards: [AppTile] {
+        section.tiles.filter { $0.headline != nil || !$0.rows.isEmpty || ($0.failed && $0.message != nil) }
+    }
+
+    /// The wallet's own sentences first, then the app's starters. Shown once the read is
+    /// over, so a row never changes under a thumb.
+    private var asks: [AppAsk] {
+        AppStarters.asks(for: app, live: section.asks, limit: AppTile.askLimit)
+    }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
-                HStack(spacing: 12) {
-                    AppMark(app: app, size: 44)
+                HStack(spacing: 14) {
+                    AppMark(app: app, size: 56)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(app.name)
                             .font(.display(26))
@@ -158,18 +212,23 @@ struct AppPage: View {
                         Text(app.does).font(.ui(.subheadline)).foregroundStyle(Palette.muted)
                     }
                 }
-                if section.tiles.isEmpty {
-                    if store.isReading(app, for: address) {
-                        MosaicLoader(size: 36).frame(maxWidth: .infinity, minHeight: 120)
-                    } else {
-                        Text(store.failed.contains(app.id) ? AppsStore.failedSentence : Self.nothing)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .font(.ui(.body))
-                            .foregroundStyle(Palette.muted)
-                            .accessibilityIdentifier("app-nothing")
-                    }
+                .accessibilityElement(children: .combine)
+
+                if reading {
+                    MosaicLoader(size: 36)
+                        .frame(maxWidth: .infinity, minHeight: 120)
+                        .accessibilityLabel("Reading \(app.name)")
                 } else {
-                    ForEach(section.tiles) { tile in card(tile) }
+                    // With nothing held here the page is the app and what to ask it: no
+                    // sentence says so. Only a read that failed, or an app with nothing to
+                    // ask either, gets a line.
+                    if failed, cards.isEmpty {
+                        line(AppsStore.failedSentence)
+                    } else if cards.isEmpty, asks.isEmpty {
+                        line(Self.nothing)
+                    }
+                    ForEach(cards) { tile in card(tile) }
+                    if !asks.isEmpty { sentences }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -178,9 +237,13 @@ struct AppPage: View {
             .padding(.bottom, 24)
         }
         .background(Palette.background)
+        // The name is the screen's one display line, in the page. The bar keeps it for the
+        // back button and VoiceOver, and does not say it a second time.
         .navigationTitle(app.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1).accessibilityHidden(true) }
+            // The icon is also what presents the prompt when a sentence is pressed.
             ToolbarItem(placement: .topBarTrailing) { AskButton() }
         }
         // The page reads for itself: the list's own read stops when this page covers it.
@@ -189,6 +252,14 @@ struct AppPage: View {
     }
 
     static let nothing = "Nothing to show for this wallet."
+
+    private func line(_ text: String) -> some View {
+        Text(text)
+            .fixedSize(horizontal: false, vertical: true)
+            .font(.ui(.body))
+            .foregroundStyle(Palette.muted)
+            .accessibilityIdentifier("app-nothing")
+    }
 
     @ViewBuilder
     private func card(_ tile: AppTile) -> some View {
@@ -207,8 +278,7 @@ struct AppPage: View {
                     }
                 }
             } else if tile.failed, let message = tile.message {
-                // Only a card that failed says so in the site's words. A card with nothing
-                // in it is its short title and its sentences: no paragraph at rest.
+                // Only a card that failed says so in the site's words.
                 Text(message)
                     .font(.ui(.body))
                     .foregroundStyle(Palette.muted)
@@ -226,17 +296,13 @@ struct AppPage: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(row.label).font(.ui(.body)).foregroundStyle(Palette.text).lineLimit(1)
                                 if let sub = row.sub {
-                                    Text(sub).font(.ui(.footnote)).foregroundStyle(Palette.muted).lineLimit(1)
+                                    Text(sub).font(.ui(.footnote)).foregroundStyle(Palette.muted)
+                                        .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
                                 }
+                                if typeSize.isAccessibilitySize, let value = row.value { figure(value) }
                             }
                             Spacer(minLength: 8)
-                            if let value = row.value {
-                                Text(value)
-                                    .font(.mono(.body))
-                                    .monospacedDigit()
-                                    .foregroundStyle(Palette.text)
-                                    .lineLimit(1)
-                            }
+                            if !typeSize.isAccessibilitySize, let value = row.value { figure(value) }
                         }
                         .frame(minHeight: 52)
                         .accessibilityElement(children: .combine)
@@ -244,35 +310,47 @@ struct AppPage: View {
                     }
                 }
             }
+        }
+    }
 
-            if !tile.asks.isEmpty {
-                VStack(spacing: 0) {
-                    if tile.rows.isEmpty { Hairline() }
-                    ForEach(tile.asks) { ask in
-                        Button { type(ask) } label: {
-                            HStack(spacing: 8) {
-                                Text(ask.label).font(.ui(.body)).foregroundStyle(Palette.violet)
-                                    .lineLimit(2).multilineTextAlignment(.leading)
-                                Spacer(minLength: 8)
-                                Image(systemName: "chevron.right").font(.footnote).foregroundStyle(Palette.muted)
-                                    .accessibilityHidden(true)
-                            }
-                            .frame(minHeight: 48)
-                        }
-                        .buttonStyle(WalletRowButtonStyle())
-                        .accessibilityHint("Types this into Ask")
-                        .accessibilityIdentifier("app-ask")
-                        Hairline()
+    private func figure(_ text: String) -> some View {
+        Text(text)
+            .font(.mono(.body))
+            .monospacedDigit()
+            .foregroundStyle(Palette.text)
+            .lineLimit(1)
+    }
+
+    /// What to ask this app. Each row puts its sentence in the prompt's field: the arrow
+    /// is the system's own for "fill this in", not a chevron, because nothing is opened
+    /// and nothing runs.
+    private var sentences: some View {
+        VStack(spacing: 0) {
+            // Rows above end on a hairline of their own: one line between, not two.
+            if cards.last?.rows.isEmpty ?? true { Hairline() }
+            ForEach(asks) { ask in
+                Button { type(ask) } label: {
+                    HStack(spacing: 8) {
+                        Text(ask.label).font(.ui(.body)).foregroundStyle(Palette.violet)
+                            .lineLimit(2).multilineTextAlignment(.leading)
+                        Spacer(minLength: 8)
+                        Image(systemName: "arrow.up.left").font(.footnote).foregroundStyle(Palette.muted)
+                            .accessibilityHidden(true)
                     }
+                    .frame(minHeight: 48)
                 }
+                .buttonStyle(WalletRowButtonStyle())
+                .accessibilityHint("Types this into Ask")
+                .accessibilityIdentifier("app-ask")
+                Hairline()
             }
         }
     }
 
     /// Types the sentence into the prompt. The person reads it there and presses Go; the
-    /// prompt runs what the phone can do behind its own review, and offers the rest to
-    /// pantessa.com. With no prompt to open (a harness with no router) nothing happens: a
-    /// card's words never open a page by themselves.
+    /// prompt runs what the phone can do behind its own review, and answers the rest. With
+    /// no prompt to open (a harness with no router) nothing happens: a card's words never
+    /// open a page by themselves, and never run.
     private func type(_ ask: AppAsk) {
         guard let router else { return }
         Haptics.tap()
@@ -282,6 +360,7 @@ struct AppPage: View {
 
 // MARK: - The picker
 
+/// Every app, each with a switch. Opened from the Apps list and from the strip's plus.
 struct AppPicker: View {
     let store: AppsStore
     @Environment(\.dismiss) private var dismiss
@@ -294,17 +373,22 @@ struct AppPicker: View {
                     ForEach(AppCatalog.all) { app in
                         Toggle(isOn: Binding(
                             get: { store.isOn(app) },
-                            set: { _ in Task { await store.toggle(app) } })) {
+                            set: { _ in
+                                Haptics.tap()
+                                Task { await store.toggle(app) }
+                            })) {
                             HStack(spacing: 12) {
                                 AppMark(app: app)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(app.name).font(.ui(.body)).foregroundStyle(Palette.text)
                                     Text(app.does).font(.ui(.footnote)).foregroundStyle(Palette.muted)
-                                        .lineLimit(1)
+                                        .lineLimit(2)
                                 }
                             }
                         }
                         .tint(Palette.violet)
+                        // The system's switch is drawn a hair wider than its frame.
+                        .padding(.trailing, 2)
                         .frame(minHeight: 60)
                         .accessibilityIdentifier("apps-toggle-\(app.id)")
                         Hairline()
@@ -326,6 +410,7 @@ struct AppPicker: View {
                 }
             }
         }
+        .presentationDragIndicator(.visible)
     }
 }
 
@@ -367,8 +452,12 @@ struct SampleApps: AppsReading {
 }
 
 enum AppsDebug {
+    /// The app's one store (`AppsStore.shared`), which in a debug build is `made()`.
     @MainActor
-    static func store() -> AppsStore {
+    static func store() -> AppsStore { .shared }
+
+    @MainActor
+    static func made() -> AppsStore {
         // A stand-in wallet, read or account (`-walletPreview`, `-walletBalances`, `-demoLinks`)
         // has a made-up address: it never reads the live site for it, so it gets the stand-in
         // cards whether or not `-appsDemo` was passed.
