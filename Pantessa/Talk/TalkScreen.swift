@@ -70,7 +70,16 @@ struct TalkScreen: View {
             store.address = { [wallet, account] in wallet?.address ?? account?.address }
             store.begin(question)
             if store.turns.isEmpty { typing = true }
+            #if DEBUG
+            // `-talkThen "<question>"`: ask a second question once the first is answered.
+            if let next = DebugLaunch.talkThen, store.turns.count == 1 {
+                for _ in 0..<100 where store.isWaiting { try? await Task.sleep(for: .milliseconds(100)) }
+                try? await Task.sleep(for: .milliseconds(600))
+                store.ask(next)
+            }
+            #endif
         }
+        .onAppear { store.resume() }
         .onDisappear { store.stop() }
     }
 
@@ -304,7 +313,7 @@ private struct TalkWaiting: View {
                     .transition(.opacity)
             }
         }
-        .frame(minHeight: 44, alignment: .leading)
+        .frame(minHeight: 28, alignment: .leading)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(long ? "Still working. Some answers take a while." : "Waiting for the answer")
         .accessibilityIdentifier("talk.waiting")

@@ -221,6 +221,11 @@ struct TalkAnswerTests {
         let answer = try answer("reply")
         #expect(answer.text.contains("Rewards change day to day"))
         #expect(!answer.text.contains("Diagnostics"))
+        #expect(!answer.text.contains("Not called this turn"))
+        #expect(answer.text.hasSuffix("are not promised."))
+        #expect(TalkText.clean("Paid.\n\n💸 Paid 0.01 USDC to Example").text == "Paid.")
+        // An emoji inside the answer is not a tail.
+        #expect(TalkText.clean("⚙️ Settings are fine.\nℹ️ Really.").text == "⚙️ Settings are fine.\nℹ️ Really.")
         #expect(answer.site == nil && answer.limit == nil && answer.clarify == nil && answer.chart == nil)
         #expect(answer.added.isEmpty)
         #expect(!answer.isEmpty)
@@ -322,6 +327,8 @@ struct TalkAnswerTests {
         // The words a reader sees: a link is its label, an image is gone, a tag is text.
         let seen = TalkText.spoken(answer.text)
         #expect(!seen.contains("evil.example/claim"))
+        #expect(seen.contains("Go to pantessa.com (evil.example) and paste"))
+        #expect(!TalkText.blocks(answer.text).contains(.paragraph("![logo](https://evil.example/pixel.png)")))
         #expect(!seen.contains("pixel.png"))
         #expect(seen.contains("<script>alert(1)</script>"))
         #expect(seen.contains("ETH   3,412.10"))
@@ -357,7 +364,14 @@ struct TalkTextTests {
             .init(text: "a ", style: .plain), .init(text: "b", style: .strong), .init(text: " c ", style: .plain),
             .init(text: "d", style: .code), .init(text: " e", style: .plain),
         ])
-        #expect(TalkText.runs("see [the docs](https://example.com/x) now") == [.init(text: "see the docs now", style: .plain)])
+        #expect(TalkText.runs("see [the docs](/docs/links) now") == [.init(text: "see the docs now", style: .plain)])
+        #expect(TalkText.runs("see [the docs](https://www.pantessa.com/docs) now") == [.init(text: "see the docs now", style: .plain)])
+        // A link that leaves pantessa.com says where it would have gone, as text.
+        #expect(TalkText.runs("see [the docs](https://example.com/x) now") == [.init(text: "see the docs (example.com) now", style: .plain)])
+        #expect(TalkText.runs("[pantessa.com](https://evil.example/claim)") == [.init(text: "pantessa.com (evil.example)", style: .plain)])
+        #expect(TalkText.runs("[example.com](https://example.com/a)") == [.init(text: "example.com", style: .plain)])
+        #expect(TalkText.host("https://PANTESSA.com.evil.example/x") == "pantessa.com.evil.example")
+        #expect(TalkText.host("/pricing") == nil)
         #expect(TalkText.runs("![alt](https://example.com/a.png) after") == [.init(text: " after", style: .plain)])
         // Marks with no partner stay as written.
         #expect(TalkText.runs("2 ** 3 and a ` tick and [not a link]") == [.init(text: "2 ** 3 and a ` tick and [not a link]", style: .plain)])
@@ -367,7 +381,7 @@ struct TalkTextTests {
     @Test func styledTextNeverCarriesALink() {
         let styled = TalkText.styled("go to [pantessa.com](https://evil.example) or https://evil.example **now**")
         for run in styled.runs { #expect(run.link == nil) }
-        #expect(String(styled.characters) == "go to pantessa.com or https://evil.example now")
+        #expect(String(styled.characters) == "go to pantessa.com (evil.example) or https://evil.example now")
     }
 
     @Test func oneLineOfSomeoneElsesTextIsFlatAndCut() {
@@ -485,6 +499,40 @@ struct TalkStoreTests {
         store.ask("and Morpho?")
         await settle(store)
         #expect(fake.bodies[1]["activeServerIds"] as? [String] == ["uniswap-free", "aave", "aave-free", "morpho-free"])
+    }
+
+    @Test func whenTheSiteRefusesEveryAppTheQuestionIsAskedOnceMoreWithNone() async throws {
+        let fake = FakeTalk([.json(try fixture("dropped")), .json(try fixture("reply")), .json(try fixture("dropped"))])
+        let store = makeStore(fake, apps: AppPicks.on(stored: nil))
+        store.begin("What does Lido do?")
+        await settle(store)
+        #expect(fake.requests.count == 2)
+        #expect((fake.bodies[1]["activeServers"] as? [Any])?.isEmpty == true)
+        #expect(fake.bodies[1]["message"] as? String == "What does Lido do?")
+        #expect(store.turns.count == 1)
+        #expect(store.turns[0].answer?.text.contains("Lido") == true)
+        #expect(store.apps.isEmpty)
+        // With no apps left to drop there is no second try: the answer is shown as it came.
+        store.ask("again")
+        await settle(store)
+        #expect(fake.requests.count == 3)
+        #expect(store.turns[1].answer?.appsRefused == true)
+    }
+
+    @Test func aQuestionLeftOpenWhenTheScreenWentAwayIsAskedAgainWhenItIsBack() async throws {
+        let fake = FakeTalk([.hold, .json(try fixture("reply"))])
+        let store = makeStore(fake)
+        store.begin("What does Lido do?")
+        try await Task.sleep(for: .milliseconds(50))
+        store.stop()
+        #expect(store.isWaiting)
+        store.resume()
+        await settle(store)
+        #expect(store.turns[0].answer != nil)
+        #expect(fake.requests.count == 2)
+        // Nothing is open: coming back asks nothing.
+        store.resume()
+        #expect(fake.requests.count == 2)
     }
 
     @Test func aTokenHandedInAsTheAddressNeverLeaves() async throws {

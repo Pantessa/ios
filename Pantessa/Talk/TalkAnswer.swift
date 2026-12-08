@@ -85,6 +85,9 @@ struct TalkAnswer: Equatable, Sendable {
     var limit: TalkLimit?
     /// The site's own state for the next turn, kept as it came and echoed back.
     var workingContext: Data?
+    /// The site did not answer because none of the apps sent is in its directory
+    /// (`resolveActiveServers`: every row dropped). The question itself was not read.
+    var appsRefused = false
 
     /// Read the route's JSON. Nil when it is not a JSON object at all.
     static func read(_ data: Data) -> TalkAnswer? {
@@ -101,6 +104,7 @@ struct TalkAnswer: Equatable, Sendable {
             answer.wasCut = cleaned.wasCut
         }
 
+        answer.appsRefused = (object["notes"] as? [Any])?.contains { ($0 as? String)?.hasPrefix("Dropped off-directory servers") == true } ?? false
         answer.site = siteStep(object)
         answer.clarify = clarify(object["clarify"], site: &answer.site)
         answer.chart = chart(object["chart"])

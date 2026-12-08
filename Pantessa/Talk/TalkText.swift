@@ -5,7 +5,8 @@ import SwiftUI
 // The words come from a model and from strangers' data. They are shown as TEXT. This file
 // parses a little Markdown itself (bold, code, headings, bullets) and never hands the
 // words to a Markdown or HTML renderer: nothing here can make a link, load an image or
-// run anything. A Markdown link is shown as its label; an image is dropped.
+// run anything. A Markdown link is shown as its label (with the other site's name beside
+// it when it leads off pantessa.com); an image is dropped.
 
 enum TalkText {
     /// The longest answer the phone shows. Longer is cut at a word, and the screen says so.
@@ -43,9 +44,18 @@ enum TalkText {
     /// cut to `max` at a word.
     static func clean(_ raw: String, max: Int = TalkText.max) -> (text: String, wasCut: Bool) {
         var text = strip(raw)
-        // The site appends its own engine notes after the answer ("⚙️ Diagnostics …").
-        // The route drops the same tail from history (`sanitizeHistory`).
-        if let tail = text.range(of: "\n\n⚙️") { text = String(text[..<tail.lowerBound]) }
+        // The site appends its own engine notes after the answer ("ℹ️ Not called this
+        // turn: …", "⚙️ Diagnostics: …", "💸 …"). They are about the site's engine picker,
+        // not the question. The route drops the same tail from history (`sanitizeHistory`).
+        // Found by scalar, not by character: each mark may or may not carry the emoji selector.
+        let marks: Set<UInt32> = [0x2139, 0x2699, 0x1F4B8]
+        let scalars = Array(text.unicodeScalars)
+        if scalars.count > 2,
+           let at = (2..<scalars.count).first(where: { marks.contains(scalars[$0].value) && scalars[$0 - 1] == "\n" && scalars[$0 - 2] == "\n" }) {
+            var kept = String.UnicodeScalarView()
+            kept.append(contentsOf: scalars[..<(at - 2)])
+            text = String(kept)
+        }
         while text.contains("\n\n\n") { text = text.replacingOccurrences(of: "\n\n\n", with: "\n\n") }
         text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard text.count > max else { return (text, false) }
@@ -74,7 +84,9 @@ enum TalkText {
         var paragraph: [String] = []
         var fenced = false
         func flush() {
-            if !paragraph.isEmpty { blocks.append(.paragraph(paragraph.joined(separator: "\n"))) }
+            // A line that was only an image leaves nothing to show.
+            let lines = paragraph.filter { line in runs(line).contains { !$0.text.trimmingCharacters(in: .whitespaces).isEmpty } }
+            if !lines.isEmpty { blocks.append(.paragraph(lines.joined(separator: "\n"))) }
             paragraph = []
         }
         for raw in text.split(separator: "\n", omittingEmptySubsequences: false) {
@@ -150,7 +162,15 @@ enum TalkText {
                 let open = image ? index + 1 : index
                 if let close = find(["]", "("], from: open + 1), let end = find([")"], from: close + 2),
                    !characters[(open + 1)..<close].contains("[") {
-                    if !image { plain += String(characters[(open + 1)..<close]) }
+                    if !image {
+                        let label = String(characters[(open + 1)..<close])
+                        plain += label
+                        // A label can claim to be anywhere. When the address behind it is
+                        // another site, that site's name is shown beside it, as text.
+                        if let host = host(String(characters[(close + 2)..<end])), !label.lowercased().contains(host) {
+                            plain += " (\(host))"
+                        }
+                    }
                     index = end + 1
                     continue
                 }
@@ -160,6 +180,14 @@ enum TalkText {
         }
         flush()
         return runs
+    }
+
+    /// The host of a link's address when it is not Pantessa's own, in lower case.
+    static func host(_ address: String) -> String? {
+        let trimmed = address.split(separator: " ").first.map(String.init) ?? ""
+        guard let host = URLComponents(string: trimmed)?.host?.lowercased(), !host.isEmpty else { return nil }
+        if host == "pantessa.com" || host.hasSuffix(".pantessa.com") { return nil }
+        return host
     }
 
     /// The runs as styled text. Built by hand: no attribute here is a link.

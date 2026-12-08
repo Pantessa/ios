@@ -357,6 +357,8 @@ enum DebugLaunch {
     /// the Talk screen answers from that fixed answer, wherever it is shown. A second
     /// question gets a plain follow-up. Nothing is sent anywhere.
     static var talkFixture: String? { defaults.string(forKey: "talkFixture")?.lowercased() }
+    /// `-talkThen "<question>"`: half a second after the first answer, ask this as the next question.
+    static var talkThen: String? { defaults.string(forKey: "talkThen") }
     /// `-talkLive YES` (with `-talk`, without `-talkFixture`): the harness asks the real site.
     static var talkLive: Bool { defaults.bool(forKey: "talkLive") }
     /// `-talkDelay 2`: seconds a fixture waits before it answers (default 0.6).

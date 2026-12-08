@@ -1,6 +1,12 @@
 {
-  "reply": "**Lido** stakes ETH for you and gives back **stETH**.\n\n- You keep the keys.\n- Lido keeps 10% of the rewards as its fee.\n\nRewards change day to day and are not promised.\n\n⚙️ Diagnostics: planner 412 ms · 2 tool calls",
-  "buildPath": "planner",
-  "receipts": [],
-  "notes": []
+  "reply": "**Lido** stakes ETH for you and gives back **stETH**.\n\n- You keep the keys.\n- Lido keeps 10% of the rewards as its fee.\n\nRewards change day to day and are not promised.\n\nℹ️ Not called this turn: Uniswap (Free), CoW Protocol (Free), Aave\n\n⚙️ Diagnostics:\n· No inference agent selected. The answer was written by the house model (free).\n· The planner reviewed three apps and judged none of their endpoints relevant to this message.",
+  "receipts": [
+    {
+      "name": "House (free)",
+      "endpoint": "example.com",
+      "priceUsd": "0",
+      "ok": true
+    }
+  ],
+  "payer": "the house wallet"
 }

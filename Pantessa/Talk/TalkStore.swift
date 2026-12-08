@@ -105,10 +105,16 @@ final class TalkStore {
         run()
     }
 
-    /// The screen closed: stop waiting for an answer nobody will read.
+    /// The screen went away: stop waiting for an answer nobody will read.
     func stop() {
         running?.cancel()
         running = nil
+    }
+
+    /// The screen is back with a question still open: ask it again.
+    func resume() {
+        guard isWaiting, running == nil else { return }
+        run()
     }
 
     /// The lines before turn `index`, as the route reads them: only turns that were answered.
@@ -151,6 +157,16 @@ final class TalkStore {
                 state = .failed(.offline)
             }
             guard !Task.isCancelled, let at = turns.firstIndex(where: { $0.id == id }), turns[at].state == .waiting else { return }
+            // The site refused the whole set of apps and never read the question. Ask once
+            // more with no apps, so the person gets an answer and not a note about a
+            // directory. The site answers that refusal before it meters or reads anything.
+            if case .answered(let answer) = state, answer.appsRefused, !apps.isEmpty {
+                apps = []
+                running = nil
+                run()
+                return
+            }
+            running = nil
             turns[at].state = state
             if case .answered(let answer) = state { took(answer) }
         }
