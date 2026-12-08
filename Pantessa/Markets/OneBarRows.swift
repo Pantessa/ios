@@ -53,8 +53,9 @@ struct OneBarAskRow: View {
     }
 }
 
-/// The person's apps behind the empty, focused bar: one strip of marks. Pick one and its
-/// starter sentences show; a sentence pressed is typed into the bar, never run.
+/// The person's apps behind the empty, focused bar: one strip of marks and nothing else,
+/// as under the prompt's field. Pick one (the strip says its name) and its starter
+/// sentences show; a sentence pressed is typed into the bar, never run.
 struct OneBarApps: View {
     let apps: [WalletApp]
     @Binding var picked: WalletApp?
@@ -62,21 +63,13 @@ struct OneBarApps: View {
     let type: (String) -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Your apps").kitLabel()
-                .accessibilityAddTraits(.isHeader)
+        VStack(alignment: .leading, spacing: 6) {
             // Inside a list row a plain system button would fire with every tap on the row.
             AppStrip(apps: apps, picked: picked, onPick: pick, onEdit: nil)
                 .buttonStyle(.plain)
             if let app = picked {
                 VStack(alignment: .leading, spacing: 0) {
-                    (Text(app.name).foregroundStyle(Palette.text)
-                        + Text("  \(app.does)").foregroundStyle(Palette.muted))
-                        .font(.ui(.footnote))
-                        .padding(.vertical, 6)
-                        .accessibilityIdentifier("one-bar-app-name")
                     ForEach(AppStarters.asks(for: app)) { ask in
-                        Hairline()
                         Button { type(ask.prompt) } label: {
                             HStack(spacing: 8) {
                                 Text(ask.label)
@@ -97,6 +90,7 @@ struct OneBarApps: View {
                         .buttonStyle(WalletRowButtonStyle())
                         .accessibilityHint("Types this into the bar")
                         .accessibilityIdentifier("one-bar-starter")
+                        Hairline()
                     }
                 }
             }
@@ -104,8 +98,8 @@ struct OneBarApps: View {
         .padding(.vertical, 6)
     }
 
+    /// The strip gives the tap its own haptic. Pressing the picked app puts it back.
     private func pick(_ app: WalletApp) {
-        Haptics.tap()
         picked = picked == app ? nil : app
     }
 }

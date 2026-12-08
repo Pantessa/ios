@@ -1,13 +1,14 @@
 import XCTest
 
 /// Squad ios-seamless, lane one-bar: the search field on Markets is also the question
-/// field. Only stand-ins are driven (`-walletPreview`, fixtures). Nothing is signed or sent.
+/// field. Only stand-ins are driven (`-walletPreview`, fixtures). Nothing is signed or sent,
+/// and a question is answered by lane talk's fixed answer (`-talkFixture reply`), never the site.
 /// `-reachProbe YES` puts the last Ask request the router was given on an invisible element;
 /// it is read here only to see that NOTHING was asked.
 final class OneBarUITests: XCTestCase {
     private let app = XCUIApplication()
     private let base = ["-wallet", "YES", "-walletPreview", "ready", "-demoLinks", "YES", "-walletBalances", "sample",
-                        "-askRecents", "none", "-reachProbe", "YES"]
+                        "-askRecents", "none", "-reachProbe", "YES", "-talkFixture", "reply"]
 
     override func setUpWithError() throws { continueAfterFailure = false }
 
@@ -23,19 +24,26 @@ final class OneBarUITests: XCTestCase {
         bar.tap()
     }
 
-    /// The prompt is up with those words. Today they are typed into its field; once the
-    /// prompt runs a submitted sentence at once (lane ask) the field may already be gone,
-    /// and the prompt's own Close button is what is left to see.
+    /// The words reached the prompt. Until the prompt runs a submitted sentence they are
+    /// typed into its field; once it does (lane ask), a question opens on its answer
+    /// (`talk-screen`, lane talk) with no field to read.
     private func promptOpened(with words: String) -> Bool {
         let field = app.textFields["ask.field"]
-        if field.waitForExistence(timeout: 8) {
-            return (field.value as? String) == words
+        let answer = app.descendants(matching: .any).matching(identifier: "talk-screen").firstMatch
+        let deadline = Date().addingTimeInterval(10)
+        while Date() < deadline {
+            if answer.exists { return true }
+            if field.exists { return (field.value as? String) == words }
+            if app.textViews["ask.field"].exists { return (app.textViews["ask.field"].value as? String) == words }
+            usleep(200_000)
         }
-        if app.textViews["ask.field"].exists { return (app.textViews["ask.field"].value as? String) == words }
-        return app.buttons["Close"].waitForExistence(timeout: 4) && !bar.exists
+        return false
     }
 
-    private var promptIsUp: Bool { app.textFields["ask.field"].exists || app.textViews["ask.field"].exists }
+    private var promptIsUp: Bool {
+        app.textFields["ask.field"].exists || app.textViews["ask.field"].exists
+            || app.descendants(matching: .any).matching(identifier: "talk-screen").firstMatch.exists
+    }
 
     /// At rest Markets gains the new placeholder and nothing else; the Ask icon is gone.
     func testAtRestTheBarSaysBothThingsAndTheAskIconIsGone() {
@@ -84,13 +92,17 @@ final class OneBarUITests: XCTestCase {
 
     /// A press on the Ask row asks, also when a market leads.
     func testPressingTheAskRowAsks() {
+        // Two words that are still the start of a name ("VanEck Gold Miners ETF"): a market.
+        let words = "gold m"
         app.launchForTest(base)
         focus()
-        bar.typeText("eth")
-        XCTAssertTrue(askRow.waitForExistence(timeout: 10))
+        bar.typeText(words)
+        XCTAssertTrue(row("GDX").waitForExistence(timeout: 10))
+        XCTAssertTrue(askRow.waitForExistence(timeout: 5))
         XCTAssertNotEqual(askRow.value as? String, "Return asks")
+        XCTAssertLessThan(row("GDX").frame.minY, askRow.frame.minY, "the market leads, Ask is last")
         askRow.tap()
-        XCTAssertTrue(promptOpened(with: "eth"), "a press on the Ask row asks")
+        XCTAssertTrue(promptOpened(with: words), "a press on the Ask row asks")
     }
 
     /// Behind the empty, focused bar: the person's apps. A sentence pressed is typed, not run.
@@ -103,9 +115,7 @@ final class OneBarUITests: XCTestCase {
         XCTAssertTrue(uniswap.waitForExistence(timeout: 10), "the starting apps show once the bar is focused")
         XCTAssertTrue(row("BTC").exists, "the watchlist stays under them")
         uniswap.tap()
-        let name = app.descendants(matching: .any).matching(identifier: "one-bar-app-name").firstMatch
-        XCTAssertTrue(name.waitForExistence(timeout: 5))
-        XCTAssertTrue(name.label.hasPrefix("Uniswap"))
+        XCTAssertTrue(uniswap.isSelected, "the strip shows which app is picked")
         // The starter sentences arrive with lane apps. When there are some: one press types it.
         let starter = app.buttons.matching(identifier: "one-bar-starter").firstMatch
         if starter.waitForExistence(timeout: 2) {
