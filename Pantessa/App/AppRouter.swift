@@ -25,6 +25,10 @@ struct AskRequest: Equatable, Identifiable, Sendable {
     /// The words did not come from this person's own taps in the app: a link, the Home
     /// Screen action, an intent. The prompt says so until the person edits them.
     var fromOutside = false
+    /// Squad ios-seamless: the person typed these words in the app's own bar and pressed
+    /// Return, so the prompt runs them as if Go were pressed. Never true for words from
+    /// outside: `AppRouter.openAsk` refuses the pair.
+    var submit = false
 }
 
 /// A place on the Wallet tab.
@@ -49,6 +53,9 @@ final class AppRouter {
     var ask: AskRequest?
     /// A place on the Wallet tab to open. The tab opens it and sets this back to nil.
     var wallet: WalletPlace?
+    /// Squad ios-seamless: the left menu (account, Links, About) is open. `MenuButton`
+    /// sets it; the shell that draws the menu binds to it.
+    var menu = false
 
     init(tab: RootView.Tab = .markets) {
         self.tab = tab
@@ -62,18 +69,32 @@ final class AppRouter {
         tab = .markets
     }
 
-    /// The Ask prompt, with `text` typed in. Only while the wallet switch is on.
-    func openAsk(_ text: String = "", context: AskContext? = nil, fromOutside: Bool = false) {
-        guard Features.wallet else { return }
-        ask = AskRequest(text: text, context: context, fromOutside: fromOutside)
+    /// The Ask prompt, with `text` typed in.
+    /// `submit` runs the words as if Go were pressed; it is dropped for words from outside.
+    func openAsk(_ text: String = "", context: AskContext? = nil, fromOutside: Bool = false, submit: Bool = false) {
+        ask = AskRequest(text: text, context: context, fromOutside: fromOutside, submit: submit && !fromOutside)
     }
 
-    /// The Wallet tab, at a place on it. Only while the wallet switch is on.
+    /// The left menu.
+    func openMenu() { menu = true }
+
+    /// The Wallet tab, at a place on it.
     func openWallet(_ place: WalletPlace? = nil) {
-        guard Features.wallet else { return }
         wallet = place
         tab = .wallet
     }
+
+    // MARK: A page asked for while a sheet is up (security L3, squad ios-seamless)
+
+    /// May a page (Links, About) slide in over the app right now? Not while a sheet or a
+    /// cover is up: a link followed from outside (`pantessa://pair?code=…`) would move the
+    /// screen under a trade or send on its review, and the person would close the sheet
+    /// onto a screen somebody else chose. Pass `Presented.anything`.
+    nonisolated static func pageMayOpen(sheetUp: Bool) -> Bool { !sheetUp }
+
+    /// What `tab` goes back to when a page was refused: the page already open, if there
+    /// is one, else the tab in the bar. So a refused request changes nothing on screen.
+    nonisolated static func tabToKeep(page: RootView.Tab?, bar: RootView.Tab) -> RootView.Tab { page ?? bar }
 }
 
 /// Is a sheet or a full-screen cover up over the app right now?

@@ -1,0 +1,7 @@
+{
+  "reply": "Changing a standing order needs you signed in.",
+  "signInGate": {
+    "kind": "dca-manage",
+    "signInLifts": true
+  }
+}

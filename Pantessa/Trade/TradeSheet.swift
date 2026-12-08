@@ -1,10 +1,7 @@
-#if DEBUG
-// Lane trade: the sheet is compiled into Debug builds only. Release has `Features.wallet`
-// as the constant false (decision 2), and carries no trade sheet at all.
 import SwiftUI
 
-// Lane trade (squad app-transact, 2026-11-30): the trade sheet. Reachable only
-// when `Features.wallet` is on, from the chart of a market the allow-list covers.
+// Lane trade (squad app-transact, 2026-11-30): the trade sheet. Reachable from the
+// chart of a market the allow-list covers, from the Wallet tab and from Ask.
 
 struct TradeSheet: View {
     @State var model: TradeModel
@@ -527,5 +524,3 @@ private struct BlockedView: View {
         String(s.drop { !$0.isLetter && !$0.isNumber }).trimmingCharacters(in: .whitespaces)
     }
 }
-
-#endif

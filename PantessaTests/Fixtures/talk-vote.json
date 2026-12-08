@@ -1,0 +1,8 @@
+{
+  "reply": "Your vote FOR on the proposal is ready.",
+  "voteRequest": {
+    "space": "example.eth",
+    "proposal": "0xabc",
+    "choice": 1
+  }
+}

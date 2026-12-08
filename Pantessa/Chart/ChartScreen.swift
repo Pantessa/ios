@@ -22,20 +22,19 @@ struct ChartScreen: View {
     /// The timeframe row's own height, measured (it follows the person's text size). At rest
     /// the screen is the price line, the chart and this row; the chart takes the rest.
     @State private var timeframeRowHeight: CGFloat = 55
-    // BEGIN lane chart (squad ios-act): what the wallet holds of this market. Debug only.
-    #if DEBUG
+    // BEGIN lane chart (squad ios-act): what the wallet holds of this market.
     @Environment(AppRouter.self) private var router: AppRouter?
     @Environment(WalletStore.self) private var walletStore: WalletStore?
     @Environment(AppWallet.self) private var appWallet: AppWallet?
     @Environment(Account.self) private var account: Account?
-    #endif
     // END lane chart
     // BEGIN lane trade
     @State private var tradeOpen = false
-    #if DEBUG
     @State private var tradeModel: TradeModel?
-    #endif
     // END lane trade
+    /// The asset page's trade (Pantessa/Intent): what to buy or sell, then how it gets done.
+    /// Behind the button under the fold, never on the screen at rest.
+    @State private var intentOpen = false
 
     init(market: Market) {
         self.market = market
@@ -146,17 +145,19 @@ struct ChartScreen: View {
         #endif
         }
         }
-        // BEGIN lane trade: the sheet hangs on the screen, not the (lazy) button row. Debug only.
-        #if DEBUG
+        // BEGIN lane trade: the sheet hangs on the screen, not the (lazy) button row.
         .sheet(isPresented: $tradeOpen, onDismiss: { tradeModel = nil }) { tradeSheet }
+        #if DEBUG
+        // `-tradeDemo <state>`: the sheet opens by itself, from fixtures.
         .task {
-            guard Features.wallet, DebugLaunch.tradeDemo != nil, TradeSupport.supports(market.symbol) else { return }
+            guard DebugLaunch.tradeDemo != nil, TradeSupport.supports(market.symbol) else { return }
             try? await Task.sleep(for: .milliseconds(900))
             tradeOpen = true
         }
         #endif
         // END lane trade
         .sheet(isPresented: $chatOpen) { ChatSheet(symbol: market.symbol) }
+        .sheet(isPresented: $intentOpen) { intentSheet }
         .fullScreenCover(isPresented: $expanded) {
             if let store {
                 ChartFullScreen(composer: composer, store: store, quote: quote, timeframes: timeframes,
@@ -189,14 +190,8 @@ struct ChartScreen: View {
                     Label("Chat about \(market.symbol)", systemImage: "bubble.left")
                 }
                 .accessibilityIdentifier("chart.chat")
-                // Lane chart (squad ios-act): with the switch on, Ask takes Share's place in the
-                // bar and Share waits at the foot of the page. Since Chat (PR 8) the bar holds
-                // four icons either way, which shortens a long market name.
-                if !askInBar {
-                    ShareLink(item: Site.chart(market.symbol)) {
-                        Label("Share", systemImage: "square.and.arrow.up")
-                    }
-                }
+                // Lane chart (squad ios-act): Ask has the bar's far end and Share waits at the
+                // foot of the page. The bar holds four icons, which shortens a long market name.
                 Button {
                     markets.toggleWatch(market.symbol)
                 } label: {
@@ -204,18 +199,15 @@ struct ChartScreen: View {
                     Label(watched ? "Stop watching" : "Watch", systemImage: watched ? "star.fill" : "star")
                 }
                 // Ask, where Markets and Wallet have it (the bar's far end), opened knowing the
-                // market on screen. Switch on only; it types words, it never runs them.
-                #if DEBUG
-                if askInBar {
-                    AskButton(context: .market(symbol: market.symbol, price: quote?.last), compact: true)
-                }
-                #endif
+                // market on screen. It types words, it never runs them.
+                AskButton(context: .market(symbol: market.symbol, price: quote?.last), compact: true)
             }
         }
         .refreshable { await store?.reload(timeframe: timeframe) }
         .task(id: RunKey(timeframe: timeframe, active: scenePhase == .active)) {
             guard scenePhase == .active else { return }
-            let store = self.store ?? ChartStore(symbol: market.symbol, quote: markets.quotes[market.symbol])
+            let store = self.store ?? ChartStore(symbol: market.symbol, quote: markets.quotes[market.symbol],
+                                                 live: LiveFeed.forCharts)
             self.store = store
             await store.run(timeframe: timeframe)
         }
@@ -241,27 +233,33 @@ struct ChartScreen: View {
             guard let label, label != market.symbol, name == market.symbol else { return }
             markets.remember(Market(symbol: market.symbol, name: label))
         }
-        #if DEBUG
-        .task(id: debugKey) { await applyDebugLaunch() }
         // Lane chart (squad ios-act): the app's one read of the wallet, asked for here too, so
         // the chart knows what is held without a visit to the Wallet tab first. The store
         // rests 30 seconds between reads, so this never doubles one. It reads; nothing signs.
         .task(id: walletAddress) {
-            guard Features.wallet, let walletStore, let walletAddress else { return }
+            guard let walletStore, let walletAddress else { return }
             await walletStore.load(walletAddress)
         }
         // When the trade sheet closes, read again at once (lane wallet's request): a swap just
         // made should not leave "You hold" half a minute behind. This only watches the sheet's
         // flag; the trade block itself is untouched.
         .onChange(of: tradeOpen) { _, open in
-            guard !open, Features.wallet, let walletStore, let walletAddress else { return }
+            guard !open, let walletStore, let walletAddress else { return }
             Task { await walletStore.load(walletAddress, fresh: true) }
         }
+        #if DEBUG
+        .task(id: debugKey) { await applyDebugLaunch() }
         // `-chartChat YES`: the chat sheet opens by itself, for screenshots.
         .task {
             guard DebugLaunch.chartChat else { return }
             try? await Task.sleep(for: .milliseconds(900))
             chatOpen = true
+        }
+        // `-chartIntent YES`: the trade sheet opens by itself, for screenshots.
+        .task {
+            guard DebugLaunch.chartIntent, !TradeSupport.supports(market.symbol) else { return }
+            try? await Task.sleep(for: .milliseconds(900))
+            intentOpen = true
         }
         #endif
     }
@@ -370,19 +368,15 @@ struct ChartScreen: View {
             }
             if let quote { stats(quote) }
             actions
-            // Lane chart (squad ios-act): Share, when Ask has its place in the bar. Debug only.
-            #if DEBUG
-            if askInBar {
-                ShareLink(item: Site.chart(market.symbol)) {
-                    Label("Share this chart", systemImage: "square.and.arrow.up")
-                        .font(.ui(.subheadline, weight: .medium))
-                        .foregroundStyle(Palette.violet)
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
-                }
-                .accessibilityIdentifier("chart.share")
+            // Lane chart (squad ios-act): Share, since Ask has its place in the bar.
+            ShareLink(item: Site.chart(market.symbol)) {
+                Label("Share this chart", systemImage: "square.and.arrow.up")
+                    .font(.ui(.subheadline, weight: .medium))
+                    .foregroundStyle(Palette.violet)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
             }
-            #endif
+            .accessibilityIdentifier("chart.share")
             Text("Prices can lag the market. Nothing here is investment advice.")
                 .font(.ui(.footnote))
                 .foregroundStyle(Palette.muted)
@@ -393,21 +387,19 @@ struct ChartScreen: View {
     @ViewBuilder
     private func stats(_ quote: Quote) -> some View {
         let rows: [(String, String)] = [
-            quote.dayHigh.map { ("Day high", Format.price($0)) },
-            quote.dayLow.map { ("Day low", Format.price($0)) },
-            quote.prevClose.map { ("Previous close", Format.price($0)) },
+            quote.dayHigh.map { ("Day high", Format.price($0, symbol: market.symbol)) },
+            quote.dayLow.map { ("Day low", Format.price($0, symbol: market.symbol)) },
+            quote.prevClose.map { ("Previous close", Format.price($0, symbol: market.symbol)) },
             quote.feed.isEmpty ? nil : ("Price feed", quote.feed.capitalized),
             ("Updated", Format.clock(quote.asOfDate)),
         ].compactMap { $0 }
 
         VStack(spacing: 0) {
-            // Lane chart (squad ios-act): what is yours, first among the numbers. Debug only.
-            #if DEBUG
+            // Lane chart (squad ios-act): what is yours, first among the numbers.
             if let holding {
                 ChartHoldingRow(holding: holding) { open(holding) }
                 Rectangle().fill(Palette.hairline).frame(height: 1)
             }
-            #endif
             ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
                 HStack {
                     Text(row.0).font(.ui(.subheadline)).foregroundStyle(Palette.muted)
@@ -422,27 +414,16 @@ struct ChartScreen: View {
         }
     }
 
-    /// True while the wallet switch is on: Ask takes Share's place in the bar. Always false in Release.
-    private var askInBar: Bool {
-        #if DEBUG
-        return Features.wallet
-        #else
-        return false
-        #endif
-    }
+    // MARK: What is yours (lane chart, squad ios-act).
 
-    // MARK: What is yours (lane chart, squad ios-act). Debug only, switch on only.
-
-    #if DEBUG
     /// The wallet on this iPhone, or (signed out of it) the account's own address, as the Wallet tab reads it.
     private var walletAddress: String? {
-        guard Features.wallet else { return nil }
-        return appWallet?.address ?? account?.address
+        appWallet?.address ?? account?.address
     }
 
     /// What the wallet holds of this market, or nil (the row is then absent, not empty).
     private var holding: ChartHolding? {
-        guard Features.wallet, let walletStore else { return nil }
+        guard let walletStore else { return nil }
         return ChartHolding.of(walletStore.holdings(of: market.symbol), symbol: market.symbol, price: quote?.last)
     }
 
@@ -451,7 +432,6 @@ struct ChartScreen: View {
         Haptics.tap()
         if let id = holding.holdingId { router?.openWallet(.holding(id: id)) } else { router?.openWallet() }
     }
-    #endif
 
     // MARK: Debug launch arguments, on the real screen
 
@@ -518,7 +498,6 @@ struct ChartScreen: View {
     #endif
 
     // BEGIN lane trade: the sheet's model, live or (DEBUG) the demo.
-    #if DEBUG
     @ViewBuilder private var tradeSheet: some View {
         if let tradeModel {
             TradeSheet(model: tradeModel).task { await tradeModel.keepPriceFresh() }
@@ -534,35 +513,41 @@ struct ChartScreen: View {
             }
         }
     }
-    #endif
     // END lane trade
 
-    /// The hand-off to pantessa.com (lane parity), unchanged; lane trade only moved it here.
-    private var handOff: some View {
-            VStack(alignment: .leading, spacing: 8) {
-                Link(destination: Site.chart(market.symbol)) {
-                    Label("Trade \(market.symbol) on pantessa.com", systemImage: "safari")
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(CutButtonStyle(.primary))
-                .accessibilityHint("Opens pantessa.com in Safari")
-                Text("Trades are built on the site and signed in your own wallet.")
-                    .font(.ui(.footnote))
-                    .foregroundStyle(Palette.muted)
-            }
+    /// The asset page's trade (2026-12-08): the button that used to open pantessa.com in
+    /// Safari opens a sheet in the app, where the person says what they want and sees how
+    /// it gets done. The sheet reads; it builds and signs nothing (`Intent/IntentSheet.swift`).
+    private var inAppTrade: some View {
+        Button { intentOpen = true } label: {
+            Label("Trade \(market.symbol)", systemImage: "arrow.left.arrow.right")
+                .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(CutButtonStyle(.primary))
+        .accessibilityHint("Say what you want to buy or sell, then see how it gets done")
+        .accessibilityIdentifier("chart.intent")
     }
 
-    /// The trade hand-off (lane parity): the site builds the trade and the
-    /// person's own wallet signs it, in the system browser (`Link` opens
-    /// Safari; an in-app web view would have no wallet). The app builds and
-    /// signs nothing.
+    @ViewBuilder private var intentSheet: some View {
+        #if DEBUG
+        if DebugLaunch.intentProbe {
+            IntentProbed(symbol: market.symbol, price: quote?.last)
+        } else {
+            IntentSheet(symbol: market.symbol, price: quote?.last)
+        }
+        #else
+        IntentSheet(symbol: market.symbol, price: quote?.last)
+        #endif
+    }
+
+    /// The trade. ETH opens the trade sheet, which signs an ETH and USDC swap on Base on
+    /// this iPhone. Every other market opens the sheet that says how the trade gets done
+    /// and ends on pantessa.com, where the person's own wallet signs it.
     private var actions: some View {
         VStack(alignment: .leading, spacing: 20) {
-            // BEGIN lane trade (squad app-transact): the in-app sheet, only with the wallet
-            // switch on and only for markets the pinned allow-list covers. Otherwise, and
-            // always in Release (`Features.wallet` is the constant false), the hand-off below.
-            #if DEBUG
-            if Features.wallet, TradeSupport.supports(market.symbol) {
+            // BEGIN lane trade (squad app-transact): the sheet that signs, only for markets the
+            // pinned allow-list covers. Otherwise the sheet that reads, below.
+            if TradeSupport.supports(market.symbol) {
                 VStack(alignment: .leading, spacing: 8) {
                     Button { tradeOpen = true } label: {
                         Label("Trade \(market.symbol)", systemImage: "arrow.left.arrow.right")
@@ -576,11 +561,8 @@ struct ChartScreen: View {
                 }
             } else {
             // END lane trade
-            handOff
-            } // lane trade: end of the hand-off branch
-            #else
-            handOff
-            #endif
+            inAppTrade
+            } // lane trade: end of the other-markets branch
             CalledOnChart(symbol: market.symbol)   // lane screen: kept; see screen.md
         }
     }

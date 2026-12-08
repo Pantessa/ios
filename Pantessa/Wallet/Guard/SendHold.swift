@@ -7,9 +7,7 @@ import Foundation
 //
 // 2026-12-01, later: the trade sheet leaves and reads the same marker. One marker per
 // phone, whoever wrote it: a held swap also holds Send, and a held send also holds a swap.
-// That is why this file is no longer Debug-only: `SwapExecutor` is compiled into every
-// build and names these types. Nothing here runs in a Release build, because nothing in
-// one makes a `SwapExecutor` or a send sheet (`Features.wallet` is the constant false).
+// That is why this file is in every build: `SwapExecutor` names these types.
 //
 // 2026-12-01, squad ios-act, lane fix (security.md H1 and M2):
 // - H1. The marker is written BEFORE the wallet is asked to send, and removed only when

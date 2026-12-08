@@ -213,7 +213,9 @@ struct ChartFullScreen: View {
     let isStock: Bool
     @Environment(\.dismiss) private var dismiss
 
-    private static func bare(_ price: Double) -> String { Format.price(price).replacingOccurrences(of: "$", with: "") }
+    private func bare(_ price: Double) -> String {
+        Format.price(price, symbol: composer.symbol).replacingOccurrences(of: "$", with: "")
+    }
 
     var body: some View {
         let candles = store.candles
@@ -225,7 +227,7 @@ struct ChartFullScreen: View {
                 ZStack(alignment: .leading) {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text(composer.symbol).font(.mono(.subheadline, weight: .semibold)).foregroundStyle(Palette.text)
-                        Text(quote.map { Format.price($0.last) } ?? "–")
+                        Text(quote.map { Format.price($0.last, symbol: composer.symbol) } ?? "–")
                             .font(.mono(.subheadline)).monospacedDigit().foregroundStyle(Palette.text)
                             .contentTransition(.numericText())
                         if let quote { Delta(quote.chgPct) }
@@ -235,7 +237,7 @@ struct ChartFullScreen: View {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text(held.map { Format.candleTime($0.date, timeframe: timeframe) } ?? " ")
                             .font(.mono(.caption)).foregroundStyle(Palette.violet)
-                        Text(held.map { "O \(Self.bare($0.o))  H \(Self.bare($0.h))  L \(Self.bare($0.l))  C \(Self.bare($0.c))" } ?? " ")
+                        Text(held.map { "O \(bare($0.o))  H \(bare($0.h))  L \(bare($0.l))  C \(bare($0.c))" } ?? " ")
                             .font(.mono(.caption)).monospacedDigit().foregroundStyle(Palette.text)
                             .minimumScaleFactor(0.6)
                     }

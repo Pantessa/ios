@@ -1,6 +1,3 @@
-#if DEBUG
-// Lane trade: the sheet is compiled into Debug builds only. Release has `Features.wallet`
-// as the constant false (decision 2), and carries no trade sheet at all.
 import Foundation
 import Observation
 import UIKit
@@ -11,7 +8,7 @@ import UIKit
 // `counter`. The sheet is sized in dollars whatever the pair.
 
 enum TradeSupport {
-    /// Markets whose chart offers the in-app sheet (when `Features.wallet` is on).
+    /// Markets whose chart offers the in-app sheet.
     static let symbols: Set<String> = ["ETH"]
 
     static func supports(_ symbol: String) -> Bool { symbols.contains(symbol.uppercased()) }
@@ -418,5 +415,3 @@ final class TradeModel {
     }
     #endif
 }
-
-#endif
