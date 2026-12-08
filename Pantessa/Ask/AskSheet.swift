@@ -406,6 +406,26 @@ struct AskButton: View {
     }
 }
 
+// MARK: - A screen with no icon
+
+extension View {
+    /// This screen answers `AppRouter.ask` with no Ask icon on it: the prompt opens from
+    /// here for the bar's Return, an app's sentence, a link or the Home Screen action. It
+    /// is the icon's own presenter, unseen and untouchable, so everything the icon does
+    /// (the review sheets, the log-in, the wallet read again afterwards) is the same.
+    ///
+    /// One per screen is enough, and one at the app's root would do for every screen: the
+    /// answerer that is in front, with nothing over it, takes the request, and only one does.
+    func answersAsk(context: AskContext? = nil) -> some View {
+        background {
+            AskButton(context: context)
+                .opacity(0)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+    }
+}
+
 // MARK: - Submitted words
 
 /// May a request's words be run with no further tap?
