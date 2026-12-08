@@ -60,36 +60,6 @@ enum TalkWords {
     }
 }
 
-/// Words that must not leave the phone (security M2). Until the prompt's own check
-/// (`AskSecret`, lane ask) is on the same branch, this is the narrow form of it: a private
-/// key, or a text that is nothing but a recovery phrase.
-enum TalkGuard {
-    static let phraseSentence = "That looks like a recovery phrase. Pantessa never needs one. Nothing was sent."
-    static let keySentence = "That looks like a private key. Nothing was sent."
-    /// How many words a recovery phrase has.
-    static let phraseLengths: Set<Int> = [12, 15, 18, 21, 24]
-
-    /// What to say instead of sending these words, or nil when they are fine to send.
-    static func refusal(for text: String) -> String? {
-        let folded = text.precomposedStringWithCompatibilityMapping.lowercased()
-        // 64 hex characters: alone they are a key; beside other words they are what they
-        // usually are, a transaction, unless a word there names a key.
-        if folded.range(of: "(^|[^0-9a-f])(0x)?[0-9a-f]{64}([^0-9a-f]|$)", options: .regularExpression) != nil {
-            let pieces = folded.split(whereSeparator: { !($0.isLetter || $0.isNumber) })
-            let named = folded.range(of: "\\b(key|keys|private|privkey|secret|seed|mnemonic)\\b", options: .regularExpression) != nil
-            if pieces.count == 1 || named { return keySentence }
-        }
-        // Nothing but 12, 15, 18, 21 or 24 short lowercase words, with or without numbers
-        // and marks between them.
-        let pieces = folded.split(whereSeparator: { !$0.isLetter })
-        let words = pieces.filter { (3...8).contains($0.count) && $0.allSatisfy(\.isASCII) }
-        if words.count == pieces.count, phraseLengths.contains(words.count), !folded.contains("?") {
-            return phraseSentence
-        }
-        return nil
-    }
-}
-
 @MainActor @Observable
 final class TalkStore {
     private(set) var turns: [TalkTurn] = []
@@ -127,8 +97,11 @@ final class TalkStore {
     @discardableResult
     func ask(_ text: String, typed: Bool = true) -> Bool {
         guard canAsk, let asked = TalkWords.clean(text) else { return false }
-        // The first question, a follow-up and a pressed choice all pass here.
-        if let refusal = TalkGuard.refusal(for: asked) {
+        // The first question, a follow-up and a pressed choice all pass here. Words that
+        // must not leave the phone (security M2) are refused by the app's ONE check, the
+        // prompt's own (`AskSecret`, security L7): a recovery phrase or a private key,
+        // wherever it sits in the text. The same words are refused in both fields.
+        if let refusal = AskSecret.sentence(for: asked) {
             notice = refusal
             return false
         }

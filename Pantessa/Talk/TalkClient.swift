@@ -143,15 +143,38 @@ struct TalkClient: Sendable {
 
     let base: URL
     let transport: TalkTransport
+    /// This launch runs on a stand-in wallet (`Features.walletStandIn`: a simulator, a
+    /// test, a screenshot run), whose address is made up.
+    let madeUpWallet: Bool
 
-    init(base: URL = Site.apiBase, transport: TalkTransport) {
+    init(base: URL = Site.apiBase, transport: TalkTransport, madeUpWallet: Bool = TalkClient.onStandInWallet) {
         self.base = base
         self.transport = transport
+        self.madeUpWallet = madeUpWallet
     }
+
+    /// Is this launch on a stand-in wallet? Never in a Release build: there is none.
+    static var onStandInWallet: Bool {
+        #if DEBUG
+        return Features.walletStandIn != nil
+        #else
+        return false
+        #endif
+    }
+
+    /// Security L9 (squad ios-seamless): a made-up address never goes to the live site.
+    /// A stand-in launch answers from a fixture unless `-talkLive YES` is passed
+    /// (`TalkDemo.transport`); with it, the words go to the real chat and the stand-in
+    /// wallet's address is left out here, at the last step before the request is made.
+    /// A fixture (any transport but `TalkLive`) talks to nothing and keeps the address,
+    /// so tests and screenshots still see the whole body.
+    static func sendsWallet(live: Bool, madeUpWallet: Bool) -> Bool { !(live && madeUpWallet) }
 
     /// The request for a turn. JSON in, JSON out. No `Authorization`, no cookie: the
     /// route is public and metered by address, and the phone's token is not for it.
-    func request(for ask: TalkAsk) -> URLRequest {
+    func request(for asked: TalkAsk) -> URLRequest {
+        var ask = asked
+        if !Self.sendsWallet(live: transport is TalkLive, madeUpWallet: madeUpWallet) { ask.walletAddress = nil }
         var request = URLRequest(url: base.appending(path: Self.path))
         request.httpMethod = "POST"
         request.cachePolicy = .reloadIgnoringLocalCacheData

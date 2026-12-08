@@ -127,6 +127,9 @@ final class TalkProbe {
 }
 
 /// `-talk "<question>"`: `TalkScreen` alone, over the app, as the prompt will present it.
+/// The app's root view shows it in one `#if DEBUG` overlay (`PantessaApp.swift`). Security
+/// L10 (squad ios-seamless, round 2): the Objective-C `+load` hook that used to put it up
+/// (`TalkBoot.m`) and its Swift half are deleted; nothing is looked up by name at run time.
 struct TalkHarness: View {
     let question: String
     private let probe = TalkProbe.shared
@@ -155,26 +158,6 @@ struct TalkHarness: View {
                 .opacity(0.01)
                 .allowsHitTesting(false)
             }
-    }
-}
-
-/// Puts the harness over the app in its own window when the app was launched with
-/// `-talk`. Started from `TalkBoot.m`, because the app's root view belongs to another
-/// lane; one overlay line there can replace both files (see `talk.md`, "Requests").
-@objc(TalkBoot) final class TalkBoot: NSObject {
-    @MainActor private static var window: UIWindow?
-
-    @MainActor @objc static func start() {
-        guard window == nil, let question = DebugLaunch.talk,
-              let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first
-        else { return }
-        let host = UIHostingController(rootView: TalkHarness(question: question))
-        host.view.backgroundColor = UIColor(Palette.background)
-        let window = UIWindow(windowScene: scene)
-        window.rootViewController = host
-        window.windowLevel = .normal + 1
-        window.makeKeyAndVisible()
-        self.window = window
     }
 }
 #endif

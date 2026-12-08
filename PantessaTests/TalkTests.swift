@@ -493,26 +493,67 @@ struct TalkStoreTests {
         #expect(store.handOff(for: UUID()) == nil)
     }
 
+    /// Security L7 (squad ios-seamless, round 2): the field under an answer has the
+    /// prompt's own check, `AskSecret`. A phrase or a key inside a longer sentence is
+    /// caught here as it is in the prompt, and an honest twelve-word question is sent.
+    @Test func aFollowUpMeetsThePromptsOwnSecretCheck() async throws {
+        // The standard list's own test words, not anybody's phrase.
+        let known = "legal winner thank year wave sausage worth useful legal winner thank yellow"
+        let key = "4c0883a69102937d6231471b5dbb6204fe5129617082792ae468d01a3f362318"
+        let fake = FakeTalk([.json(try fixture("reply")), .json(try fixture("reply")), .json(try fixture("reply"))])
+        let store = makeStore(fake)
+        store.begin("What does Lido do?")
+        await settle(store)
+        #expect(fake.requests.count == 1)
+        // Inside a sentence, numbered, or after other words: not sent.
+        for secret in ["my seed is " + known, "is this right? " + known + " thanks",
+                       "1. legal 2. winner 3. thank 4. year 5. wave 6. sausage 7. worth 8. useful 9. legal 10. winner 11. thank 12. yellow"] {
+            #expect(!store.ask(secret), "\(secret)")
+            #expect(store.notice == AskSecret.phraseSentence)
+            #expect(!store.ask(secret, typed: false))
+        }
+        for secret in ["privatekey: " + key, "my pk is " + key, "import 0x" + key + " as my private key"] {
+            #expect(!store.ask(secret), "\(secret)")
+            #expect(store.notice == AskSecret.keySentence)
+        }
+        #expect(fake.requests.count == 1)
+        #expect(store.turns.count == 1)
+        // The same words are refused by the prompt's reader: one rule, both fields.
+        #expect(AskReader.read("my seed is " + known) == .problem(AskSecret.phraseSentence))
+        // An honest question of exactly twelve short words, with no question mark, is a
+        // question. The narrow stand-in refused it as "a recovery phrase".
+        #expect(store.ask("what are the best supply rates for usdc across aave and morpho"))
+        #expect(store.notice == nil)
+        await settle(store)
+        #expect(fake.requests.count == 2)
+        // And a transaction beside other words still goes.
+        #expect(store.ask("what happened in 0x\(key) on Base"))
+        await settle(store)
+        #expect(fake.requests.count == 3)
+    }
+
     @Test func aRecoveryPhraseOrAPrivateKeyNeverLeavesThePhone() async throws {
-        // Security M2. Made-up words, not a real phrase.
-        let phrase = "lamp river stone cloud apple train green candle window forest silver button"
+        // Security M2. The standard list's own test words, nobody's phrase. (Round 2: the
+        // check is the prompt's `AskSecret`, which looks for words from that list; twelve
+        // made-up words that are not all on it are a sentence, not a phrase.)
+        let phrase = "legal winner thank year wave sausage worth useful legal winner thank yellow"
         let key = "4c0883a69102937d6231471b5dbb6204fe5129617082792ae468d01a3f362318"
         let fake = FakeTalk([.json(try fixture("reply"))])
         let store = makeStore(fake)
         store.begin(phrase)
         #expect(store.turns.isEmpty)
-        #expect(store.notice == TalkGuard.phraseSentence)
-        #expect(!store.ask("1. lamp 2. river 3. stone 4. cloud 5. apple 6. train 7. green 8. candle 9. window 10. forest 11. silver 12. button"))
+        #expect(store.notice == AskSecret.phraseSentence)
+        #expect(!store.ask("1. legal 2. winner 3. thank 4. year 5. wave 6. sausage 7. worth 8. useful 9. legal 10. winner 11. thank 12. yellow"))
         #expect(!store.ask(key))
-        #expect(store.notice == TalkGuard.keySentence)
+        #expect(store.notice == AskSecret.keySentence)
         #expect(!store.ask("0x" + key))
         #expect(!store.ask("my private key is \(key)"))
         #expect(!store.ask(phrase, typed: false))
         #expect(fake.requests.isEmpty)
         // A transaction named beside other words is a question like any other.
-        #expect(TalkGuard.refusal(for: "what happened in 0x\(key) on Base") == nil)
-        #expect(TalkGuard.refusal(for: "What does Lido do with my staked ETH and how long does a withdrawal take?") == nil)
-        #expect(TalkGuard.refusal(for: "which Aave market has the most supplied") == nil)
+        #expect(AskSecret.sentence(for: "what happened in 0x\(key) on Base") == nil)
+        #expect(AskSecret.sentence(for: "What does Lido do with my staked ETH and how long does a withdrawal take?") == nil)
+        #expect(AskSecret.sentence(for: "which Aave market has the most supplied") == nil)
         #expect(store.ask("What does Lido do?"))
         #expect(store.notice == nil)
         await settle(store)
