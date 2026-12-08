@@ -417,5 +417,28 @@ enum DebugLaunch {
     /// `-askApp uniswap`: the prompt opens with that app picked in its strip.
     static var askApp: String? { defaults.string(forKey: "askApp")?.lowercased() }
     // END lane ask
+
+    // BEGIN the asset page's trade (2026-12-08)
+    /// `-chartIntent YES` (with `-chart BTC`): the chart's trade sheet opens by itself.
+    static var chartIntent: Bool { defaults.bool(forKey: "chartIntent") }
+    /// `-intentSide sell`: the sheet opens on Sell. `-intentAmount 50`: with those digits typed.
+    static var intentSide: String? { defaults.string(forKey: "intentSide")?.lowercased() }
+    static var intentAmount: String? { defaults.string(forKey: "intentAmount") }
+    /// `-intentGo YES`: "See how" is pressed once the sheet is up.
+    static var intentGo: Bool { defaults.bool(forKey: "intentGo") }
+    /// `-intentOpen spot:uniswap:8453` (with `-intentGo YES`): that way is open on its details.
+    static var intentOpen: String? { defaults.string(forKey: "intentOpen") }
+    /// `-intentFixture sample|unquoted|perponly|empty|hostile|waiting|offline|down|nomarket`:
+    /// the sheet answers from that made-up route table. Nothing is sent anywhere.
+    static var intentFixture: String? { defaults.string(forKey: "intentFixture")?.lowercased() }
+    /// `-intentLive YES` (without `-intentFixture`): a stand-in launch reads the real route
+    /// table. The stand-in wallet's made-up address is never sent with it.
+    static var intentLive: Bool { defaults.bool(forKey: "intentLive") }
+    /// `-intentDelay 2`: seconds a fixture waits before it answers (default 0.5).
+    static var intentDelay: Double? { defaults.object(forKey: "intentDelay") == nil ? nil : max(0, min(defaults.double(forKey: "intentDelay"), 30)) }
+    /// `-intentProbe YES`: "Continue on pantessa.com" records where it would lead and does
+    /// not leave the app, and what the sheet asked the site for is readable by a UI test.
+    static var intentProbe: Bool { defaults.bool(forKey: "intentProbe") }
+    // END the asset page's trade
 }
 #endif

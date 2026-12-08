@@ -36,7 +36,7 @@ Two tabs in the bar (Markets, Wallet); Links and About are pages behind the left
 | Screen | What it does | Reads |
 |---|---|---|
 | **Markets** (tab) | Watchlist, Stocks, Crypto, Perps. Live price and day change, refreshed every 20 seconds. One bar, "Search a market, or ask anything" (see "The one bar"). The menu button at the top left. No Ask icon: the bar asks. | `GET /api/quotes`, `GET /api/markets/viz/sparks` |
-| **Chart** (tap a market) | Candles at 1m, 15m, 1H, 4H, 1D. Scroll sideways. Press and hold to read one candle. Star to watch. Ask in the bar; Share at the foot of the page. "Trade X on pantessa.com" (the hand-off); ETH shows "Trade ETH" instead (the in-app sheet), and a market the wallet holds has a "You hold" row under the chart. | `GET /api/charts/candles` |
+| **Chart** (tap a market) | Candles at 1m, 15m, 1H, 4H, 1D. Scroll sideways. Press and hold to read one candle. Star to watch. Ask in the bar; Share at the foot of the page. At the foot of the page, "Trade X": a sheet in the app that asks Buy or Sell and a size in dollars, then shows every way to do it and what the wallet holds for each (see "The asset page's trade"); ETH's button opens the trade sheet, which signs. A market the wallet holds has a "You hold" row under the chart. | `GET /api/charts/candles`, `GET /api/markets/routes`, `GET /api/markets/routes/funding` |
 | **Chat** (the speech-bubble icon in a chart's bar) | That market's open room, the same one as `pantessa.com/t/<SYMBOL>?tab=chat`. Anyone reads it, logged in or not. A connected account writes one line of up to 500 characters and can take its own message down. Read again every 2 seconds while open. | `GET /api/symbol-chat`, `POST` and `DELETE /api/app/chat` |
 | **Wallet** (tab) | The total in dollars, Send and Receive, and every holding on every chain the site covers, richest first. A holding opens its own page: send it, swap it, see its chart, or move it on pantessa.com. Small balances and the activity list are one tap away. Send: ETH or USDC on Base to an address, checked by the app and confirmed with Face ID. | `GET /api/wallet`, Base RPC |
 | **Apps** (one row on the Wallet tab; a row of marks behind the bar and the prompt) | The apps a wallet uses through Pantessa: Uniswap, CoW Swap, Aave, Morpho, Lido, Hyperliquid, Robinhood Chain, NEAR Intents, OpenSea, Snapshot. A picker switches each on or off. An app's page shows what the wallet holds there and the sentences for it; a sentence is typed into Ask. It reads; nothing in it builds or signs. | `POST /api/splash` |
@@ -195,6 +195,7 @@ Every launch argument (Debug only, `Support/DebugLaunch.swift` and the files it 
 | `-walletPlace receive\|activity\|apps\|send\|send:ETH\|holding:<row id>` | with `-tab wallet`: ask the router for that place on the Wallet tab, as another screen would. A row id is `<chain id>:<token address>:<symbol>`, for example `holding:8453:0x0000000000000000000000000000000000000000:ETH` |
 | `-walletSent YES` | with `-walletBalances sample`: the Wallet tab as it is right after a send of 5 USDC. Nothing is sent |
 | `-appsDemo sample\|empty\|error`, `-appsOn uniswap,aave\|none`, `-appsOpen aave` | the Apps screen's read without the network (a `-walletPreview` run gets `sample` by itself and never reads the site); which apps are on; open on one app's page. With `-tab wallet -walletPlace apps` |
+| `-chartIntent YES`, `-intentSide buy\|sell`, `-intentAmount 10`, `-intentGo YES`, `-intentOpen spot:uniswap:8453`, `-intentFixture sample\|unquoted\|perponly\|empty\|hostile\|waiting\|offline\|down\|nomarket`, `-intentDelay 0.1`, `-intentProbe YES`, `-intentLive YES` | with `-chart BTC` (any market but ETH): the asset page's trade opens by itself; the side and the size typed in; "See how" pressed; one way opened; the made-up route table it answers from (a stand-in launch gets `sample` by itself and never reads the site); how long the made-up site takes; record what was asked and where the last button led, for UI tests; read the real route table from a stand-in launch (the made-up address is left out) |
 | `-ask "<sentence>"`, `-askGo YES` | open the Ask prompt with a sentence typed in; run it. With `-tradeDemo entry` or `-sendDemo entry` the sheet it opens is the demo one |
 | `-askRoute "<sentence>"`, `-askRouteAfter 5` | half a second (or that many seconds) after the first Ask icon is on screen, ask the router to open the prompt with those words. They are typed in, not run. `-askRoute ""` opens it empty |
 | `-askContext market:AAPL` · `holding:USDC:42161` | the same request, as if from that chart or that holding |
@@ -505,10 +506,11 @@ before Apple and Google can come back to the app.
 
 ## The trade sheet
 
-ETH's chart shows "Trade ETH" instead of the hand-off. The sheet (`Pantessa/Trade/`) does
+ETH's chart shows "Trade ETH", which opens this sheet. The sheet (`Pantessa/Trade/`) does
 one thing: a spot swap between ETH and USDC on Base, through Uniswap, at a 0.2% fee. Every
 other market, every other chain, perps, tokenized stocks, bridges, and creator-link trades
-(the 0.5% fee with a creator's share) stay on pantessa.com through the hand-off. The sheet
+(the 0.5% fee with a creator's share) are still signed on pantessa.com; every other market's
+chart shows where and how first, in the app (see "The asset page's trade"). The sheet
 is in every build; only its demo states (`-tradeDemo`, `TradeDemo`) are Debug only.
 
 1. **Entry.** Buy ETH (spend USDC) or Sell ETH (in dollars). "In your wallet" shows the
@@ -935,6 +937,72 @@ Scripts/shot.sh out.png -talk "swap 5 USDC to ETH on Arbitrum" -talkFixture sign
 Scripts/shot.sh out.png -talk "what is staking" -talkFixture down                  # a failed turn
 ```
 
+## The asset page's trade
+
+Added 2026-12-08, slice 1. A chart's "Trade BTC" button used to open pantessa.com in Safari.
+It now opens a sheet in the app. Code: `Pantessa/Intent/` (`IntentWish`, `IntentFunds`,
+`IntentWays`, `IntentClient`, `IntentSheet`, and the Debug-only `IntentDemo`).
+
+**This slice reads. It builds nothing, signs nothing and sends nothing**, and it adds no new
+way to the trade sheet. The last step of every way is still pantessa.com, one tap away, with
+one sentence typed in. Signing in the app comes venue by venue, each after its own security
+review.
+
+1. **What do you want.** Buy or Sell, and a size in dollars ($1 to $100,000, to the cent; the
+   site's route table is sized in dollars and reads anything outside that range as $50, so the
+   phone refuses it first). On Sell, when the wallet holds the market, "You hold" and an "All"
+   button that types what it is worth. "See how" is the only thing that asks the site anything.
+2. **How it gets done.**
+   - *What can pay* (a buy) or *What you hold* (a sell): the wallet's own holdings that fit,
+     from the app's one wallet read (`WalletStore`), richest first, four at most, and one
+     sentence when no one holding covers the size. Signed out: one "Log in" button.
+   - *Ways to do it*: every venue and chain the site can do it on, each with what comes
+     back and where the wallet stands ("You hold 12.50 USDC here", "No USDC on Ethereum
+     yet"). The ways the wallet can pay for now come first, then money it can bring from
+     another chain (NEAR Intents, LiFi), then the rest in the site's order. A row opens to
+     the price, the least received, Pantessa's fee, the network fee, what would be signed,
+     and "Continue on pantessa.com" with the sentence it carries shown under it.
+
+**The venues and chains** are the site's own: Uniswap on Base, Ethereum, Arbitrum and
+Optimism; tokenized stocks on Robinhood Chain; perps on Hyperliquid (tagged "Perp": a long
+or a short, not the coin). Limit orders, lending, staking, stops and the card are in the
+site's table and are left out here: they are not a buy or a sell at the market. ETH's chart
+keeps its own button and the trade sheet.
+
+**What leaves the phone**: two GETs to pantessa.com (`IntentClient`), both public reads that
+build nothing. `GET /api/markets/routes` carries the ticker, the size and the price the chart
+shows. `GET /api/markets/routes/funding`, for a buy with a wallet connected, adds that
+wallet's public address in the query, as `GET /api/wallet` already does. No `Authorization`,
+no cookie; the `yfa_` token is never sent. A stand-in wallet's made-up address never goes to
+the live site.
+
+**What an answer may do: nothing by itself.** A venue or a chain is shown only when the phone
+has it in its own table, under the phone's own name. A row's title is the phone's words; the
+site's label is never shown. The sentence a swap, a stock or a perp hands to pantessa.com is
+composed on the phone from the side, the digits typed, the ticker and the phone's name for
+the chain; the site's sentence is used only for a row that brings money from another chain,
+and only when `AppAskRule.carried` keeps it and it names this market. Estimates are one
+cleaned line each, never a link. A row with a fee above 1%, or none, is dropped.
+
+Not yet: signing any of this in the app; a size in the token; limit orders; ETH on this flow.
+The funding rows have been read against the site's code and a made-up table only: a real
+answer needs a real wallet's address, and no agent has one.
+
+Tests: the "Intent: …" suites in `PantessaTests/IntentTests.swift` (three saved answers from
+the live route, `PantessaTests/Fixtures/intent-routes-*.json`), `IntentUITests`.
+
+```sh
+W="-walletPreview ready -demoLinks YES -walletBalances sample"
+Scripts/shot.sh out.png $W -chart BTC -chartScroll bottom                          # the button, under the fold
+Scripts/shot.sh out.png $W -chart BTC -chartIntent YES                             # 1. what do you want
+Scripts/shot.sh out.png $W -chart BTC -chartIntent YES -intentAmount 10 -intentGo YES   # 2. how it gets done
+Scripts/shot.sh out.png $W -chart BTC -chartIntent YES -intentAmount 10 -intentGo YES -intentOpen spot:uniswap:8453
+Scripts/shot.sh out.png $W -chart AAPL -chartIntent YES -intentAmount 10 -intentGo YES  # a tokenized stock
+Scripts/shot.sh out.png $W -chart BTC -chartIntent YES -intentAmount 10 -intentGo YES -intentFixture offline
+```
+
+(In zsh write `${=W}`: it does not split a variable into words by itself.)
+
 ## Reach
 
 Three ways to the prompt from outside the app (`Pantessa/Reach/`, in every build). None can run a sentence, build a trade, sign or send: each one only puts a
@@ -1144,7 +1212,7 @@ Only the account owner can do these:
 
 Things a reviewer may question, so decide them first:
 
-- The chart screen has a "Trade X on pantessa.com" button and the board rows open
+- A chart's "Trade X" sheet ends in "Continue on pantessa.com" and the board rows open
   `/i/<slug>` in Safari. Both lead to pages where a wallet can trade. A Release build now
   HAS the wallet: it signs a swap of ETH and USDC on Base and a send of either, in the app.
   That is a different review from a read-only app (guideline 3.1.5 and the crypto rules):
@@ -1189,6 +1257,7 @@ Pantessa/
   Ask/        the prompt: the sentence reader, the line that reads it back, examples, recents, the sheet, the icon
   Reach/      the prompt from outside the app: the ask link, the Home Screen action, the intents
   Talk/       a question answered in the app: the chat client, the answer's shapes, the screen
+  Intent/     the asset page's trade: the wish, what the wallet holds for it, the site's route table, the sheet
   Shell/      the left menu, its button, the pages behind it (Links, About)
   Wallet/     the in-app wallet (AppWallet, CDP adapter, SIWE, Base RPC), Guard/ (trade and send checks,
               and the hold after an unseen outcome), Tab/ (the Wallet tab), Send/ (the send sheet), screens

@@ -32,6 +32,9 @@ struct ChartScreen: View {
     @State private var tradeOpen = false
     @State private var tradeModel: TradeModel?
     // END lane trade
+    /// The asset page's trade (Pantessa/Intent): what to buy or sell, then how it gets done.
+    /// Behind the button under the fold, never on the screen at rest.
+    @State private var intentOpen = false
 
     init(market: Market) {
         self.market = market
@@ -154,6 +157,7 @@ struct ChartScreen: View {
         #endif
         // END lane trade
         .sheet(isPresented: $chatOpen) { ChatSheet(symbol: market.symbol) }
+        .sheet(isPresented: $intentOpen) { intentSheet }
         .fullScreenCover(isPresented: $expanded) {
             if let store {
                 ChartFullScreen(composer: composer, store: store, quote: quote, timeframes: timeframes,
@@ -250,6 +254,12 @@ struct ChartScreen: View {
             guard DebugLaunch.chartChat else { return }
             try? await Task.sleep(for: .milliseconds(900))
             chatOpen = true
+        }
+        // `-chartIntent YES`: the trade sheet opens by itself, for screenshots.
+        .task {
+            guard DebugLaunch.chartIntent, !TradeSupport.supports(market.symbol) else { return }
+            try? await Task.sleep(for: .milliseconds(900))
+            intentOpen = true
         }
         #endif
     }
@@ -505,29 +515,38 @@ struct ChartScreen: View {
     }
     // END lane trade
 
-    /// The hand-off to pantessa.com (lane parity), unchanged; lane trade only moved it here.
-    private var handOff: some View {
-            VStack(alignment: .leading, spacing: 8) {
-                Link(destination: Site.chart(market.symbol)) {
-                    Label("Trade \(market.symbol) on pantessa.com", systemImage: "safari")
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(CutButtonStyle(.primary))
-                .accessibilityHint("Opens pantessa.com in Safari")
-                Text("Trades are built on the site and signed in your own wallet.")
-                    .font(.ui(.footnote))
-                    .foregroundStyle(Palette.muted)
-            }
+    /// The asset page's trade (2026-12-08): the button that used to open pantessa.com in
+    /// Safari opens a sheet in the app, where the person says what they want and sees how
+    /// it gets done. The sheet reads; it builds and signs nothing (`Intent/IntentSheet.swift`).
+    private var inAppTrade: some View {
+        Button { intentOpen = true } label: {
+            Label("Trade \(market.symbol)", systemImage: "arrow.left.arrow.right")
+                .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(CutButtonStyle(.primary))
+        .accessibilityHint("Say what you want to buy or sell, then see how it gets done")
+        .accessibilityIdentifier("chart.intent")
     }
 
-    /// The trade hand-off (lane parity): the site builds the trade and the
-    /// person's own wallet signs it, in the system browser (`Link` opens
-    /// Safari; an in-app web view would have no wallet). The app builds and
-    /// signs nothing.
+    @ViewBuilder private var intentSheet: some View {
+        #if DEBUG
+        if DebugLaunch.intentProbe {
+            IntentProbed(symbol: market.symbol, price: quote?.last)
+        } else {
+            IntentSheet(symbol: market.symbol, price: quote?.last)
+        }
+        #else
+        IntentSheet(symbol: market.symbol, price: quote?.last)
+        #endif
+    }
+
+    /// The trade. ETH opens the trade sheet, which signs an ETH and USDC swap on Base on
+    /// this iPhone. Every other market opens the sheet that says how the trade gets done
+    /// and ends on pantessa.com, where the person's own wallet signs it.
     private var actions: some View {
         VStack(alignment: .leading, spacing: 20) {
-            // BEGIN lane trade (squad app-transact): the in-app sheet, only for markets the
-            // pinned allow-list covers. Otherwise the hand-off below.
+            // BEGIN lane trade (squad app-transact): the sheet that signs, only for markets the
+            // pinned allow-list covers. Otherwise the sheet that reads, below.
             if TradeSupport.supports(market.symbol) {
                 VStack(alignment: .leading, spacing: 8) {
                     Button { tradeOpen = true } label: {
@@ -542,8 +561,8 @@ struct ChartScreen: View {
                 }
             } else {
             // END lane trade
-            handOff
-            } // lane trade: end of the hand-off branch
+            inAppTrade
+            } // lane trade: end of the other-markets branch
             CalledOnChart(symbol: market.symbol)   // lane screen: kept; see screen.md
         }
     }
