@@ -30,6 +30,14 @@ struct MarketsView: View {
         return []
     }()
     @State private var live = LiveSearch()
+    /// The one bar is focused (the keyboard is up, Cancel is showing).
+    @State private var searching = false
+    /// The person's apps, read when the bar gains focus, and the one picked in the strip.
+    @State private var apps: [WalletApp] = []
+    @State private var pickedApp: WalletApp?
+    /// Return was pressed while the site was still being asked about this symbol: the
+    /// answer opens the chart, or asks.
+    @State private var returnWaits: String?
     @State private var calledRoute: PlottedRow? = {
         #if DEBUG
         if let route = DebugLaunch.called { return route }
@@ -50,16 +58,20 @@ struct MarketsView: View {
         !search.trimmingCharacters(in: .whitespaces).isEmpty
     }
 
+    /// The one bar's reading of what is typed: the rows, their order, what Return does.
+    /// Bundled matches are instant; a market the site charts beyond them joins once live
+    /// search finds it.
+    private var bar: OneBar.Reading {
+        var looked = OneBar.looked(search, catalog: store.catalog, state: live.state, subject: live.subject)
+        if case .found(let market) = looked { looked = .found(store.market(for: market.symbol)) }
+        return OneBar.reading(search, bundled: OneBar.matches(search, in: store.catalog.all), looked: looked)
+    }
+
+    /// The bar is focused with nothing typed: the one place it shows what it can do.
+    private var showsApps: Bool { searching && !isSearching && !apps.isEmpty }
+
     private var markets: [Market] {
-        if isSearching {
-            // Bundled matches are instant; a market the site charts beyond them
-            // joins once live search finds it.
-            var results = store.catalog.search(search)
-            if case .found(let market) = live.state, !results.contains(where: { $0.symbol == market.symbol }) {
-                results.insert(store.market(for: market.symbol), at: 0)
-            }
-            return results
-        }
+        if isSearching { return bar.markets }
         switch tab {
         case .watchlist: return store.watched
         case .stocks: return store.catalog.section(.equities)
@@ -78,6 +90,16 @@ struct MarketsView: View {
     var body: some View {
         NavigationStack(path: $path) {
             List {
+                if showsApps {
+                    OneBarApps(apps: apps, picked: $pickedApp) { sentence in
+                        // Typed, never run: the person reads it in the bar and presses Return.
+                        search = sentence
+                    }
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Palette.background)
+                    .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+                }
+
                 if !isSearching {
                     SectionSwitch(title: "Section", options: Tab.allCases, selection: $tab) { $0.rawValue }
                         .listRowSeparator(.hidden)
@@ -105,7 +127,9 @@ struct MarketsView: View {
                         .listRowBackground(Palette.background)
                 }
 
-                if markets.isEmpty {
+                if isSearching {
+                    barRows(bar)
+                } else if markets.isEmpty {
                     emptyState
                         .listRowSeparator(.hidden)
                         .listRowBackground(Palette.background)
@@ -116,26 +140,38 @@ struct MarketsView: View {
                         .listRowBackground(Palette.background)
                 }
             }
+            // The Ask icon left Markets: the bar asks. Its prompt still opens from here, so
+            // one answerer stays behind the list, unseen and untouchable: it is what opens
+            // the prompt for the bar's Return, a link, the Home Screen action or an app's
+            // sentence (`AppRouter.ask`).
+            .background {
+                AskButton()
+                    .opacity(0)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
             .debugScrollBottom()
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
             .background(Palette.background)
             .screenTitle("Markets")
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) { AccountButton() }
+                ToolbarItem(placement: .topBarLeading) { MenuButton() }
                 if tab == .watchlist, !isSearching, !showsAccountList, !store.watched.isEmpty {
                     ToolbarItem(placement: .topBarTrailing) { EditButton() }
                 }
-                // Ask: the prompt, opposite the account button. Switch on only.
-                #if DEBUG
-                if Features.wallet {
-                    ToolbarItem(placement: .topBarTrailing) { AskButton() }
-                }
-                #endif
             }
-            .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search stocks and crypto")
+            // The one bar: a market first, a question when it reads as one (`OneBar`).
+            // Small letters, as on the site: a symbol matches in any case, and a sentence
+            // in capitals reads as shouting. Autocorrect would rewrite a ticker.
+            .searchable(text: $search, isPresented: $searching, placement: .navigationBarDrawer(displayMode: .always), prompt: Text(OneBar.placeholder))
             .autocorrectionDisabled()
-            .textInputAutocapitalization(.characters)
+            .textInputAutocapitalization(.never)
+            .onSubmit(of: .search) { pressReturn() }
+            .onChange(of: searching) { _, focused in
+                if focused { apps = AppPicks.read() } else { pickedApp = nil }
+            }
+            .onChange(of: bar.leading) { _, leading in answerWaitingReturn(leading) }
             .navigationDestination(for: Market.self) { ChartScreen(market: $0) }
             .navigationDestination(item: $calledRoute) { CalledRecordScreen(handle: $0.handle, symbol: $0.symbol) }
             .task(id: search) { await live.update(text: search, catalog: store.catalog) }
@@ -163,14 +199,128 @@ struct MarketsView: View {
             guard !Presented.anything else { return }
             openChart(symbol)
         }
-        #if DEBUG
         // Not `.task(id:)`: that sleeps while another tab is picked, which is exactly
         // when this is needed.
         .onChange(of: router?.ask?.id, initial: true) { _, request in
             guard request != nil else { return }
             Task { await tidyAsk() }
         }
+        #if DEBUG
+        .task {
+            // `-searchFocus YES` (and `-barApp uniswap`): the bar as it is after a tap on it.
+            guard DebugLaunch.searchFocus else { return }
+            try? await Task.sleep(for: .milliseconds(700))
+            searching = true
+            if let id = DebugLaunch.barApp { pickedApp = AppCatalog.app(id) }
+        }
         #endif
+    }
+
+    // MARK: - The one bar
+
+    /// Return does the leading thing: the first market's chart, or the question.
+    private func pressReturn() {
+        switch bar.leading {
+        case .nothing: break
+        case .market(let market): open(market)
+        case .wait(let symbol): returnWaits = symbol
+        case .ask(let text): ask(text)
+        }
+    }
+
+    /// Return was pressed before the site had said whether it charts the symbol. When the
+    /// answer lands, do what Return would have done; anything typed meanwhile cancels it.
+    private func answerWaitingReturn(_ leading: OneBar.Leading) {
+        guard let waited = returnWaits else { return }
+        switch leading {
+        case .wait(waited):
+            return
+        case .market(let market) where market.symbol == waited:
+            returnWaits = nil
+            open(market)
+        case .ask(let text) where text.uppercased() == waited:
+            returnWaits = nil
+            ask(text)
+        default:
+            returnWaits = nil
+        }
+    }
+
+    /// A market from the bar: its chart on top, the search left as it was underneath, as
+    /// a tap on its row does.
+    private func open(_ market: Market) {
+        returnWaits = nil
+        calledRoute = nil
+        guard path.last?.symbol != market.symbol else { return }
+        path.append(market)
+    }
+
+    /// The question goes to the prompt, which runs it as if Go were pressed there. The
+    /// words were typed here by this person (or typed in by a starter they pressed and
+    /// then sent with Return): `submit` is never set for words from anywhere else. The
+    /// bar closes first, as the site's does, so Markets is at rest under the answer.
+    private func ask(_ text: String) {
+        returnWaits = nil
+        guard let router else { return }
+        Haptics.tap()
+        router.openAsk(text, submit: true)
+        search = ""
+        searching = false
+    }
+
+    /// The rows while something is typed. In market mode the matches lead and the Ask row
+    /// is last; in ask mode the Ask row leads and any matches follow.
+    @ViewBuilder
+    private func barRows(_ bar: OneBar.Reading) -> some View {
+        if bar.askLeads {
+            askRow(bar, leads: true)
+        }
+        if let symbol = bar.waiting {
+            VStack(spacing: 12) {
+                MosaicLoader()
+                Text("Asking pantessa.com about \(symbol)")
+                    .font(.ui(.footnote))
+                    .foregroundStyle(Palette.muted)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 28)
+            .accessibilityElement(children: .combine)
+            .listRowSeparator(.hidden)
+            .listRowBackground(Palette.background)
+        }
+        if !bar.markets.isEmpty {
+            rows
+        }
+        if bar.showsAsk, !bar.askLeads {
+            askRow(bar, leads: false)
+        }
+        if let note = bar.note {
+            Text(note)
+                .font(.ui(.footnote))
+                .foregroundStyle(Palette.muted)
+                .padding(.vertical, 8)
+                .accessibilityIdentifier("one-bar-note")
+                .listRowSeparator(.hidden)
+                .listRowBackground(Palette.background)
+        }
+        if !bar.showsAsk, bar.markets.isEmpty {
+            // One character that starts no symbol and no name.
+            EmptyWatchlist(title: "No results for \u{201C}\(search)\u{201D}", detail: "Check the spelling, or try a ticker.")
+                .listRowSeparator(.hidden)
+                .listRowBackground(Palette.background)
+        }
+        if !bar.markets.isEmpty {
+            footer
+                .listRowSeparator(.hidden)
+                .listRowBackground(Palette.background)
+        }
+    }
+
+    private func askRow(_ bar: OneBar.Reading, leads: Bool) -> some View {
+        OneBarAskRow(text: bar.text, leads: leads) { ask(bar.text) }
+            .listRowBackground(Palette.background)
+            .listRowSeparatorTint(Palette.hairline)
+            .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
     }
 
     /// That market's chart on top of Markets, replacing whatever page was open (a
@@ -181,10 +331,9 @@ struct MarketsView: View {
         path = [store.market(for: symbol)]
     }
 
-    #if DEBUG
     /// A request to open the Ask prompt is answered by the Ask icon on screen. Links and
-    /// About have none, so a request made there is brought to Markets, whose icon answers
-    /// it. One nobody answered in five seconds is forgotten, so a prompt never opens
+    /// About have none, so a request made there is brought to Markets, whose answerer
+    /// (behind the list, no icon) opens it. One nobody answered in five seconds is forgotten, so a prompt never opens
     /// later, by surprise, with words from a link.
     private func tidyAsk() async {
         guard let router, let request = router.ask else { return }
@@ -195,7 +344,6 @@ struct MarketsView: View {
         guard router.ask?.id == request.id else { return }
         router.ask = nil
     }
-    #endif
 
     @ViewBuilder
     private var rows: some View {
@@ -302,26 +450,7 @@ struct MarketsView: View {
 
     @ViewBuilder
     private var emptyState: some View {
-        if isSearching {
-            switch live.state {
-            case .looking(let symbol):
-                VStack(spacing: 12) {
-                    MosaicLoader()
-                    Text("Asking pantessa.com about \(symbol)")
-                        .font(.ui(.footnote))
-                        .foregroundStyle(Palette.muted)
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 40)
-                .accessibilityElement(children: .combine)
-            case .unknown(let symbol):
-                EmptyWatchlist(title: LiveSearch.unknownMessage(symbol), detail: "Check the spelling, or search by name.")
-            case .failed(let message):
-                EmptyWatchlist(title: "No results", detail: message)
-            case .idle, .found:
-                EmptyWatchlist(title: "No results for \u{201C}\(search)\u{201D}", detail: "Check the spelling, or try a ticker.")
-            }
-        } else if showsAccountList {
+        if showsAccountList {
             EmptyWatchlist(
                 title: "This list is empty",
                 detail: "Add markets to it on pantessa.com and they will show here."
