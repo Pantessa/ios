@@ -75,6 +75,21 @@ final class FixSeamlessUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["Connected"].exists, "nothing paired by itself")
     }
 
+    /// And the ordinary case is as it was: with no sheet up, a pair link opens Links and
+    /// offers the code at once. Nothing pairs: "Pair" is never pressed.
+    func testAPairLinkWithNoSheetUpStillOpensLinks() throws {
+        app.launchForTest(["-walletPreview", "ready", "-resetAccount", "YES"])
+        XCTAssertTrue(app.buttons["menu-button"].waitForExistence(timeout: 20))
+        XCUIDevice.shared.system.open(try XCTUnwrap(URL(string: "pantessa://pair?code=ABCD2345")))
+        let allow = springboard.buttons["Open"]
+        if allow.waitForExistence(timeout: 3) { allow.tap() }
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
+        XCTAssertTrue(app.buttons["pair-confirm"].waitForExistence(timeout: 10), "the pair screen is offered at once")
+        let shown = (element("pair-code").value as? String ?? "").replacingOccurrences(of: "-", with: "")
+        XCTAssertEqual(shown, "ABCD2345")
+        XCTAssertFalse(app.staticTexts["Connected"].exists, "nothing paired by itself")
+    }
+
     /// Security L10. `TalkBoot.m` is gone; `-talk` still shows the Talk screen alone, once,
     /// answering from a fixture. (The one line that shows it is in the root view.)
     func testTheTalkHarnessComesUpWithoutTheObjectiveCHook() {
