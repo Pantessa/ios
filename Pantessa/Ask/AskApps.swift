@@ -14,19 +14,11 @@ import Foundation
 
 @MainActor
 enum AskApps {
-    /// The apps that are on, and what the wallet holds in each, as the prompt reads them.
-    ///
-    /// Today the Wallet tab makes its own store, so an app switched on here shows there
-    /// after the next launch (asked for in the squad's `requests.md`: one shared store).
-    /// This is the one line to change when there is one.
-    static let store: AppsStore = {
-        #if DEBUG
-        // `-appsDemo` and the stand-in wallets: the sample cards, which talk to nothing.
-        return AppsDebug.store()
-        #else
-        return AppsStore()
-        #endif
-    }()
+    /// The apps that are on, and what the wallet holds in each, as the prompt reads them:
+    /// the app's one list (`AppsStore.shared`, lane apps), so an app switched on in the
+    /// prompt's picker is on in the Wallet tab and in the Markets bar at once. In a Debug
+    /// build it is the stand-in aware store (the sample cards, which talk to nothing).
+    static var store: AppsStore { .shared }
 }
 
 /// Which of an app's sentences the prompt offers, and in what order.

@@ -1,0 +1,6 @@
+{
+  "reply": "The whole path is lined up as one job, three steps.",
+  "jobId": "job_fixture_0001",
+  "jobToken": "fixture",
+  "buildPath": "native-job"
+}

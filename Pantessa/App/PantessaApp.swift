@@ -104,6 +104,9 @@ struct PantessaApp: App {
 }
 
 struct RootView: View {
+    /// Where a person is. Markets and Wallet are the tabs in the bar. Links and About are
+    /// not tabs any more (squad ios-seamless): they are pages behind the left menu, and
+    /// `router.tab = .links` opens that page over the app (`ShellFrame`).
     enum Tab: String {
         case markets, wallet, links, about
     }
@@ -143,7 +146,17 @@ struct RootView: View {
     /// Squad ios-act: every "take me to that screen" goes through the router.
     @State private var router: AppRouter = {
         #if DEBUG
-        if let raw = DebugLaunch.tab, let tab = Tab(rawValue: raw) { return AppRouter(tab: tab) }
+        // `-tab links|about` opens that page; `-menu YES` opens the left menu at launch.
+        if let raw = DebugLaunch.tab, let tab = Tab(rawValue: raw) {
+            let router = AppRouter(tab: tab)
+            router.menu = DebugLaunch.menu
+            return router
+        }
+        if DebugLaunch.menu {
+            let router = AppRouter()
+            router.menu = true
+            return router
+        }
         #endif
         return AppRouter()
     }()
@@ -157,14 +170,8 @@ struct RootView: View {
     @State private var walletStore: WalletStore? = WalletStore.forApp()
 
     /// Lane extras: our own glyph (filled when picked), the system bar does the rest.
-    private func tabLabel(_ title: String, _ glyph: TabGlyph) -> some View {
-        let picked: Bool = switch glyph {
-        case .markets: tab == .markets
-        case .wallet: tab == .wallet
-        case .links: tab == .links
-        case .about: tab == .about
-        }
-        return Label { Text(title) } icon: { Image(uiImage: glyph.image(filled: picked)) }
+    private func tabLabel(_ title: String, _ glyph: TabGlyph, picked: Bool) -> some View {
+        Label { Text(title) } icon: { Image(uiImage: glyph.image(filled: picked)) }
     }
 
     /// Every link the app receives. `t/<SYM>` opens a chart and `x/<handle>/<SYM>`
@@ -196,20 +203,18 @@ struct RootView: View {
     }
 
     var body: some View {
-        TabView(selection: Bindable(router).tab) {
-            MarketsView()
-                .tabItem { tabLabel("Markets", .markets) }
-                .tag(Tab.markets)
-            // Wallet tab: balances, send and receive.
+        // The bar holds what a person does: Markets and Wallet. The account, Links and
+        // About are in the left menu (`ShellFrame` draws it, and the pages behind it).
+        ShellFrame(start: router.tab, menu: router.menu) { selection in
+            TabView(selection: selection) {
+                MarketsView()
+                    .tabItem { tabLabel("Markets", .markets, picked: selection.wrappedValue == .markets) }
+                    .tag(Tab.markets)
+                // Wallet tab: balances, send and receive.
                 WalletTabView()
-                    .tabItem { tabLabel("Wallet", .wallet) }
+                    .tabItem { tabLabel("Wallet", .wallet, picked: selection.wrappedValue == .wallet) }
                     .tag(Tab.wallet)
-            LinksView()
-                .tabItem { tabLabel("Links", .links) }
-                .tag(Tab.links)
-            AboutView()
-                .tabItem { tabLabel("About", .about) }
-                .tag(Tab.about)
+            }
         }
         // MARK: Onboarding (lane onboarding) ---------------------------------
         // `pantessa://t/ETH` or `pantessa://x/<handle>/ETH`: straight to that chart.

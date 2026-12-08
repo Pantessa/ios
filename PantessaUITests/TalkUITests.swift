@@ -1,0 +1,176 @@
+import XCTest
+
+/// Squad ios-seamless, lane talk. The Talk screen alone (`-talk "<question>"`), answering
+/// from fixed answers (`-talkFixture <name>`). Nothing is sent to the site, nothing is
+/// signed, and the harness records where a button would lead instead of leaving the app.
+final class TalkUITests: XCTestCase {
+    private let base = ["-walletPreview", "ready", "-talkDelay", "0.3"]
+
+    override func setUp() { continueAfterFailure = false }
+
+    private func launch(_ question: String, fixture: String, _ extra: [String] = []) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchForTest(base + ["-talk", question, "-talkFixture", fixture] + extra)
+        XCTAssertTrue(app.staticTexts["talk.asked"].waitForExistence(timeout: 15))
+        return app
+    }
+
+    private func element(_ app: XCUIApplication, _ id: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(identifier: id).firstMatch
+    }
+
+    private func probe(_ app: XCUIApplication, _ id: String) -> String {
+        element(app, id).label
+    }
+
+    func testAQuestionIsAnsweredInTheApp() {
+        let app = launch("What does Lido do with my ETH?", fixture: "reply")
+        XCTAssertEqual(app.staticTexts["talk.asked"].label, "You asked: What does Lido do with my ETH?")
+        let answer = element(app, "talk.answer")
+        XCTAssertTrue(answer.waitForExistence(timeout: 5))
+        XCTAssertTrue(answer.label.hasPrefix("Pantessa: Lido stakes ETH for you"))
+        // The marks of the starting apps are at the head; nothing offers the site.
+        XCTAssertEqual(element(app, "talk.apps").label, "Apps on: Uniswap, CoW Swap, Aave")
+        XCTAssertFalse(app.buttons["talk.continue"].exists)
+        // What left the screen: the words and the apps' slugs. No address was connected.
+        let sent = probe(app, "talk-probe-sent")
+        XCTAssertTrue(sent.contains("\"message\":\"What does Lido do with my ETH?\""))
+        XCTAssertTrue(sent.contains("uniswap-free"))
+        XCTAssertFalse(sent.contains("walletAddress"))
+        XCTAssertFalse(sent.contains("yfa_"))
+    }
+
+    func testTheNextQuestionIsAskedFromTheField() {
+        let app = launch("What does Lido do with my ETH?", fixture: "reply")
+        XCTAssertTrue(element(app, "talk.answer").waitForExistence(timeout: 5))
+        let send = app.buttons["talk.send"]
+        XCTAssertFalse(send.isEnabled)
+        let field = element(app, "talk.field")
+        field.tap()
+        field.typeText("How long does a withdrawal take?")
+        XCTAssertTrue(send.isEnabled)
+        send.tap()
+        let asked = app.staticTexts.matching(identifier: "talk.asked")
+        XCTAssertTrue(asked.element(boundBy: 1).waitForExistence(timeout: 5))
+        XCTAssertEqual(asked.element(boundBy: 1).label, "You asked: How long does a withdrawal take?")
+        let answers = app.descendants(matching: .any).matching(identifier: "talk.answer")
+        XCTAssertTrue(answers.element(boundBy: 1).waitForExistence(timeout: 5))
+        XCTAssertTrue(answers.element(boundBy: 1).label.contains("one to five days"))
+        // The field is empty again (an empty field reads as nothing or as its placeholder).
+        XCTAssertTrue(["", "Ask the next thing"].contains(field.value as? String ?? ""))
+        // The second turn carried the first as history.
+        XCTAssertTrue(probe(app, "talk-probe-sent").contains("\"role\":\"assistant\""))
+    }
+
+    func testAChoiceUnderAnAnswerIsSentAsTheNextQuestion() {
+        let app = launch("Show the open Aave proposals", fixture: "clarify")
+        let first = app.buttons["talk.clarify.0"]
+        XCTAssertTrue(first.waitForExistence(timeout: 5))
+        // A choice says what pressing it sends.
+        XCTAssertEqual(first.label, "Aave DAO. Asks: Show the open proposals for Aave DAO on Snapshot")
+        XCTAssertEqual(app.buttons["talk.clarify.2"].label, "Aavegotchi")
+        first.tap()
+        let asked = app.staticTexts.matching(identifier: "talk.asked")
+        XCTAssertTrue(asked.element(boundBy: 1).waitForExistence(timeout: 5))
+        XCTAssertEqual(asked.element(boundBy: 1).label, "You asked: Show the open proposals for Aave DAO on Snapshot")
+        // The old choices are gone once the conversation has moved on.
+        XCTAssertFalse(app.buttons["talk.clarify.0"].waitForExistence(timeout: 1))
+    }
+
+    func testAnAnswerWithSomethingToSignOffersTheSiteAndSignsNothing() {
+        let app = launch("Swap 5 USDC for ETH on Base", fixture: "sign")
+        let card = element(app, "talk.site")
+        XCTAssertTrue(card.waitForExistence(timeout: 5))
+        XCTAssertTrue(card.label.contains("A transaction is ready to sign"))
+        XCTAssertTrue(card.label.contains("This iPhone does not sign it"))
+        XCTAssertEqual(probe(app, "talk-probe-opened"), "opened=nil")
+        app.buttons["talk.continue"].tap()
+        let opened = probe(app, "talk-probe-opened")
+        XCTAssertTrue(opened.hasPrefix("opened=https://www.pantessa.com/chat?prompt=Swap"), opened)
+        // No trade sheet, no review, no Face ID question came up.
+        XCTAssertFalse(app.buttons["trade.confirm"].exists)
+        XCTAssertFalse(app.buttons["send.confirm"].exists)
+    }
+
+    func testAChartInAnAnswerIsOneRowThatAsksForTheChart() {
+        let app = launch("Show me ETH", fixture: "chart")
+        let row = app.buttons["talk.chart"]
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        XCTAssertEqual(row.label, "Open the ETH chart")
+        XCTAssertEqual(probe(app, "talk-probe-chart"), "chart=nil")
+        row.tap()
+        XCTAssertEqual(probe(app, "talk-probe-chart"), "chart=ETH")
+    }
+
+    func testOfflineIsAStateWithAWayBack() {
+        let app = launch("What does Lido do with my ETH?", fixture: "offline")
+        let failed = element(app, "talk.failed")
+        XCTAssertTrue(failed.waitForExistence(timeout: 5))
+        XCTAssertTrue(failed.label.contains("You are offline"))
+        // The site's own page stays one tap away when the chat is not answering.
+        XCTAssertTrue(app.buttons["talk.failed.continue"].exists)
+        app.buttons["talk.retry"].tap()
+        let answer = element(app, "talk.answer")
+        XCTAssertTrue(answer.waitForExistence(timeout: 5))
+        XCTAssertTrue(answer.label.contains("Back online"))
+        XCTAssertFalse(app.buttons["talk.retry"].exists)
+    }
+
+    func testAPasteWithLineBreaksWaitsAndARecoveryPhraseIsNotSent() {
+        let app = launch("What does Lido do with my ETH?", fixture: "reply")
+        XCTAssertTrue(element(app, "talk.answer").waitForExistence(timeout: 5))
+        let field = element(app, "talk.field")
+        field.tap()
+        // Twelve made-up words, pasted one per line with a line break at the end.
+        UIPasteboard.general.string = "lamp\nriver\nstone\ncloud\napple\ntrain\ngreen\ncandle\nwindow\nforest\nsilver\nbutton\n"
+        field.press(forDuration: 1.2)
+        let paste = app.menuItems["Paste"]
+        XCTAssertTrue(paste.waitForExistence(timeout: 5))
+        paste.tap()
+        // Nothing was sent by the paste: still one question on screen.
+        let asked = app.staticTexts.matching(identifier: "talk.asked")
+        XCTAssertFalse(asked.element(boundBy: 1).waitForExistence(timeout: 2))
+        XCTAssertTrue((field.value as? String ?? "").hasPrefix("lamp river stone"))
+        // Pressing Send does not send it either, and says why.
+        app.buttons["talk.send"].tap()
+        let notice = app.staticTexts["talk.notice"]
+        XCTAssertTrue(notice.waitForExistence(timeout: 5))
+        XCTAssertTrue(notice.label.contains("recovery phrase"))
+        XCTAssertFalse(asked.element(boundBy: 1).exists)
+        XCTAssertFalse(probe(app, "talk-probe-sent").contains("lamp"))
+    }
+
+    func testTheHourlyLimitIsSaidPlainly() {
+        let app = launch("What does Lido do with my ETH?", fixture: "rate")
+        let limit = element(app, "talk.limit")
+        XCTAssertTrue(limit.waitForExistence(timeout: 5))
+        XCTAssertTrue(limit.label.contains("That is a lot of questions in one hour"))
+        // The site's own words for its own page are not shown.
+        XCTAssertFalse(element(app, "talk.answer").exists)
+        XCTAssertTrue(app.buttons["talk.continue"].exists)
+    }
+
+    func testAHostileAnswerIsOnlyText() {
+        let app = launch("What is this?", fixture: "hostile")
+        let answer = element(app, "talk.answer")
+        XCTAssertTrue(answer.waitForExistence(timeout: 5))
+        XCTAssertFalse(answer.label.contains("evil.example/claim"))
+        XCTAssertEqual(app.links.count, 0)
+        XCTAssertEqual(app.images.matching(NSPredicate(format: "identifier BEGINSWITH 'talk'")).count, 0)
+        XCTAssertEqual(app.webViews.count, 0)
+        XCTAssertFalse(app.buttons["talk.chart"].exists)
+        XCTAssertFalse(element(app, "talk.added").exists)
+        // The choice that asked to send to an address is not offered, nor the card payment.
+        XCTAssertFalse(app.buttons["talk.clarify.0"].exists)
+        // Nothing opened by itself.
+        XCTAssertEqual(probe(app, "talk-probe-opened"), "opened=nil")
+        XCTAssertEqual(probe(app, "talk-probe-chart"), "chart=nil")
+    }
+
+    func testAppsTheSiteSwitchedOnJoinTheHead() {
+        let app = launch("How does Aave pay?", fixture: "added", ["-talkApps", "uniswap"])
+        XCTAssertTrue(element(app, "talk.added").waitForExistence(timeout: 5))
+        XCTAssertEqual(element(app, "talk.added").label, "Switched on: Aave, Morpho")
+        XCTAssertEqual(element(app, "talk.apps").label, "Apps on: Uniswap, Aave, Morpho")
+    }
+}
