@@ -351,7 +351,8 @@ enum DebugLaunch {
     // BEGIN lane talk (squad ios-seamless)
     /// `-talk "<question>"`: cover the app with the Talk screen alone, asking that question
     /// (`Talk/TalkDemo.swift`). It answers from a fixture and never from the network, unless
-    /// `-talkLive YES` is there too.
+    /// `-talkLive YES` is there too. The same holds for the Talk screen wherever it is shown
+    /// in a launch on a stand-in wallet (`-walletPreview`).
     static var talk: String? { defaults.string(forKey: "talk") }
     /// `-talkFixture reply|clarify|chart|added|sign|order|vote|plan|payment|connect|signin|rate|answers|empty|unreadable|hostile|long|slow|waiting|offline|timeout|down`:
     /// the Talk screen answers from that fixed answer, wherever it is shown. A second
@@ -359,7 +360,7 @@ enum DebugLaunch {
     static var talkFixture: String? { defaults.string(forKey: "talkFixture")?.lowercased() }
     /// `-talkThen "<question>"`: half a second after the first answer, ask this as the next question.
     static var talkThen: String? { defaults.string(forKey: "talkThen") }
-    /// `-talkLive YES` (with `-talk`, without `-talkFixture`): the harness asks the real site.
+    /// `-talkLive YES` (without `-talkFixture`): a harness or stand-in launch asks the real site.
     static var talkLive: Bool { defaults.bool(forKey: "talkLive") }
     /// `-talkDelay 2`: seconds a fixture waits before it answers (default 0.6).
     static var talkDelay: Double? { defaults.object(forKey: "talkDelay") == nil ? nil : max(0, min(defaults.double(forKey: "talkDelay"), 30)) }

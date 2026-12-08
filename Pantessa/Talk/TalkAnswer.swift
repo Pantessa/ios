@@ -8,11 +8,17 @@ import Foundation
 // only pantessa.com can finish. It does not keep the thing itself: a transaction, an
 // order, a vote or a payment plan in the JSON is never decoded, stored, shown or acted on.
 
-/// A choice under an answer. Pressing it sends `resume` as the person's next question.
+/// A choice under an answer. Pressing it sends `resume` as the person's next question, so
+/// the button shows `resume` too whenever it says more than the label (security M1).
 struct TalkOption: Equatable, Sendable, Identifiable {
     let label: String
     let resume: String
     var id: String { label + "\u{1F}" + resume }
+
+    /// The sentence to show under the label: nil when the label already is the sentence.
+    var sentence: String? {
+        label.caseInsensitiveCompare(resume) == .orderedSame ? nil : resume
+    }
 }
 
 struct TalkClarify: Equatable, Sendable {
@@ -156,10 +162,14 @@ struct TalkAnswer: Equatable, Sendable {
 
     static let optionsMax = 4
     static let labelMax = 80
-    static let resumeMax = 400
 
     /// The site's `clarifyOf`, on the phone. A choice that opens a card payment first
     /// (`fund`) is not offered here: the answer is marked for pantessa.com instead.
+    ///
+    /// Security M1: the site's model writes both the label and the sentence a choice sends,
+    /// and a stranger's text can shape both. A choice is kept only when the sentence passes
+    /// the app's one rule for a sentence somebody else wrote (`AppAskRule.carried`: no send
+    /// to someone, no address, no name with a dot, no link, no recurring buy).
     static func clarify(_ raw: Any?, site: inout TalkSiteStep?) -> TalkClarify? {
         guard let object = raw as? [String: Any], let rows = object["options"] as? [Any] else { return nil }
         let question = TalkText.line((object["question"] as? String) ?? "", max: 300)
@@ -170,8 +180,9 @@ struct TalkAnswer: Equatable, Sendable {
                 continue
             }
             let label = TalkText.line((row["label"] as? String) ?? "", max: labelMax)
-            let resume = TalkText.line((row["resume"] as? String) ?? "", max: resumeMax)
-            guard !label.isEmpty, !resume.isEmpty, !options.contains(where: { $0.label == label }) else { continue }
+            guard !label.isEmpty, !options.contains(where: { $0.label == label }),
+                  let resume = AppAskRule.carried(TalkText.strip((row["resume"] as? String) ?? ""))
+            else { continue }
             options.append(TalkOption(label: label, resume: resume))
             if options.count >= optionsMax { break }
         }

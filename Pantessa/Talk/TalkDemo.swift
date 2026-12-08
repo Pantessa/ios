@@ -20,13 +20,18 @@ struct TalkDemo: TalkTransport {
     }
 
     /// `-talkFixture <name>`: the screen answers from that fixture wherever it is shown.
-    /// The harness (`-talk`) without `-talkLive YES` answers from `reply`.
+    /// Without it, the harness (`-talk`) and any launch on a stand-in wallet
+    /// (`-walletPreview`, which every test and screenshot run passes) answer from `reply`:
+    /// a made-up wallet's address and a test's sentence never reach the live site
+    /// (security L9). `-talkLive YES` is the one way to the real chat from such a launch.
     static func transport() -> TalkTransport? {
         let delay = DebugLaunch.talkDelay ?? 0.6
         if let name = DebugLaunch.talkFixture { return TalkDemo(name: name, delay: delay) }
-        if DebugLaunch.talk != nil, !DebugLaunch.talkLive { return TalkDemo(name: "reply", delay: delay) }
+        if standIn, !DebugLaunch.talkLive { return TalkDemo(name: "reply", delay: delay) }
         return nil
     }
+
+    static var standIn: Bool { DebugLaunch.talk != nil || DebugLaunch.walletPreview != nil }
 
     func post(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         let turn = counter.next()
@@ -66,7 +71,7 @@ struct TalkDemo: TalkTransport {
         "timeout": #"{"reply":"Here it is, the second time."}"#,
         "down": #"{"reply":"Pantessa is answering again."}"#,
         "clarify": #"""
-        {"reply":"There are three DAOs with that name on Snapshot.","clarify":{"question":"Which one do you mean?","options":[{"label":"Aave DAO","resume":"Show the open proposals for Aave DAO (aavedao.eth) on Snapshot"},{"label":"Aave Grants","resume":"Show the open proposals for Aave Grants on Snapshot"},{"label":"Aavegotchi","resume":"Show the open proposals for Aavegotchi on Snapshot"}]}}
+        {"reply":"There are three DAOs with that name on Snapshot.","clarify":{"question":"Which one do you mean?","options":[{"label":"Aave DAO","resume":"Show the open proposals for Aave DAO on Snapshot"},{"label":"Aave Grants","resume":"Show the open proposals for Aave Grants on Snapshot"},{"label":"Aavegotchi","resume":"Aavegotchi"}]}}
         """#,
         "chart": #"""
         {"reply":"ETH is charted on Pantessa.","chart":{"symbol":"ETH","label":"Ethereum","source":"crypto","url":"/t/ETH"}}

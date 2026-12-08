@@ -235,7 +235,18 @@ struct TalkAnswerTests {
         let clarify = try #require(try answer("clarify").clarify)
         #expect(clarify.question == "Which one do you mean?")
         #expect(clarify.options.map(\.label) == ["Aave DAO", "Aave Grants", "Aavegotchi"])
-        #expect(clarify.options[0].resume == "Show the open proposals for Aave DAO (aavedao.eth) on Snapshot")
+        #expect(clarify.options[0].resume == "Show the open proposals for Aave DAO on Snapshot")
+        // The button shows the sentence it sends whenever that is more than its label.
+        #expect(clarify.options[0].sentence == "Show the open proposals for Aave DAO on Snapshot")
+        #expect(clarify.options[2].sentence == nil)
+    }
+
+    @Test func aChoiceIsKeptOnlyWhenItsSentenceIsOneTheAppWouldCarry() throws {
+        // Security M1: a send to someone, an address, a name with a dot, a link and a
+        // recurring buy are not offered, whatever the label says.
+        let clarify = try #require(try answer("clarify-hostile").clarify)
+        #expect(clarify.options.map(\.label) == ["USDC, the dollar coin"])
+        #expect(clarify.options[0].resume == "What is USDC?")
     }
 
     @Test func aChoiceThatStartsACardPaymentIsNotOfferedOnThePhone() throws {
@@ -324,6 +335,8 @@ struct TalkAnswerTests {
         let clarify = try #require(answer.clarify)
         #expect(clarify.question == "Send it?")
         #expect(clarify.options.map(\.label) == ["Yes send", "A", "B", "C"])
+        // "Yes send" is the second of that name: the first asked to send to an address.
+        #expect(clarify.options[0].resume == "again")
         // The words a reader sees: a link is its label, an image is gone, a tag is text.
         let seen = TalkText.spoken(answer.text)
         #expect(!seen.contains("evil.example/claim"))
@@ -457,8 +470,62 @@ struct TalkStoreTests {
         let option = try #require(store.turns[0].answer?.clarify?.options.first)
         #expect(store.ask(option.resume))
         await settle(store)
-        #expect(store.turns[1].asked == "Show the open proposals for Aave DAO (aavedao.eth) on Snapshot")
+        #expect(store.turns[1].asked == "Show the open proposals for Aave DAO on Snapshot")
         #expect(fake.bodies[1]["message"] as? String == option.resume)
+    }
+
+    @Test func onlyWordsThePersonTypedAreHandedToTheSite() async throws {
+        // Security M1: a choice's words were written by the site. "Continue on
+        // pantessa.com" under its answer carries the last question the person typed.
+        let fake = FakeTalk([.json(try fixture("clarify")), .json(try fixture("tx")), .json(try fixture("tx"))])
+        let store = makeStore(fake)
+        store.begin("Show the open Aave proposals")
+        await settle(store)
+        let option = try #require(store.turns[0].answer?.clarify?.options.first)
+        #expect(store.ask(option.resume, typed: false))
+        await settle(store)
+        #expect(store.turns[1].typed == false)
+        #expect(store.handOff(for: store.turns[1].id) == "Show the open Aave proposals")
+        #expect(store.ask("Swap 5 USDC for ETH on Base"))
+        await settle(store)
+        #expect(store.handOff(for: store.turns[2].id) == "Swap 5 USDC for ETH on Base")
+        #expect(store.handOff(for: store.turns[0].id) == "Show the open Aave proposals")
+        #expect(store.handOff(for: UUID()) == nil)
+    }
+
+    @Test func aRecoveryPhraseOrAPrivateKeyNeverLeavesThePhone() async throws {
+        // Security M2. Made-up words, not a real phrase.
+        let phrase = "lamp river stone cloud apple train green candle window forest silver button"
+        let key = "4c0883a69102937d6231471b5dbb6204fe5129617082792ae468d01a3f362318"
+        let fake = FakeTalk([.json(try fixture("reply"))])
+        let store = makeStore(fake)
+        store.begin(phrase)
+        #expect(store.turns.isEmpty)
+        #expect(store.notice == TalkGuard.phraseSentence)
+        #expect(!store.ask("1. lamp 2. river 3. stone 4. cloud 5. apple 6. train 7. green 8. candle 9. window 10. forest 11. silver 12. button"))
+        #expect(!store.ask(key))
+        #expect(store.notice == TalkGuard.keySentence)
+        #expect(!store.ask("0x" + key))
+        #expect(!store.ask("my private key is \(key)"))
+        #expect(!store.ask(phrase, typed: false))
+        #expect(fake.requests.isEmpty)
+        // A transaction named beside other words is a question like any other.
+        #expect(TalkGuard.refusal(for: "what happened in 0x\(key) on Base") == nil)
+        #expect(TalkGuard.refusal(for: "What does Lido do with my staked ETH and how long does a withdrawal take?") == nil)
+        #expect(TalkGuard.refusal(for: "which Aave market has the most supplied") == nil)
+        #expect(store.ask("What does Lido do?"))
+        #expect(store.notice == nil)
+        await settle(store)
+        #expect(fake.requests.count == 1)
+    }
+
+    @Test func theFieldSendsOnReturnAndNeverOnAPaste() {
+        // The prompt's own rule, used by the chat's field (security M2).
+        #expect(AskField.change(from: "What is Aave", to: "What is Aave?") == .typed)
+        #expect(AskField.change(from: "What is Aave?", to: "What is Aave?\n") == .run("What is Aave?"))
+        #expect(AskField.change(from: "", to: "one\ntwo\nthree") == .flattened("one two three"))
+        #expect(AskField.change(from: "", to: "pasted with its line break\n") == .flattened("pasted with its line break "))
+        #expect(AskField.change(from: "", to: "\n") == .flattened(" "))
     }
 
     @Test func aFailedTurnCanBeTriedAgainAndIsNotHistory() async throws {

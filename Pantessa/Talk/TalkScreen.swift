@@ -32,6 +32,7 @@ struct TalkScreen: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     @State private var store: TalkStore
     @State private var draft = ""
@@ -45,8 +46,8 @@ struct TalkScreen: View {
         _store = State(initialValue: TalkStore(client: TalkScreen.client(), apps: apps, context: context))
     }
 
-    /// The site, or in a Debug build launched with `-talkFixture`, a fixed answer that
-    /// talks to nothing.
+    /// The site. In a Debug build launched with `-talkFixture`, or on a stand-in wallet, a
+    /// fixed answer that talks to nothing (`TalkDemo.transport`).
     static func client() -> TalkClient {
         #if DEBUG
         if let demo = TalkDemo.transport() { return TalkClient(transport: demo) }
@@ -114,6 +115,8 @@ struct TalkScreen: View {
         .padding(.leading, 16)
         .padding(.trailing, 4)
         .frame(minHeight: 48)
+        // The head is marks and one icon in fixed squares: they stop growing where they fit.
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
 
     // MARK: The conversation
@@ -128,10 +131,11 @@ struct TalkScreen: View {
                             TalkTurnView(
                                 turn: turn,
                                 latest: latest,
-                                choose: { option in if store.ask(option.resume) { Haptics.tap() } },
+                                choose: { option in if store.ask(option.resume, typed: false) { Haptics.tap() } },
                                 retry: { store.retry() },
                                 openChart: openChart,
-                                openSite: { openURL(Site.ask(turn.sent)) }
+                                // Only words the person typed go to the site's prompt.
+                                openSite: store.handOff(for: turn.id).map { words in { openURL(Site.ask(words)) } }
                             )
                             // The newest question sits at the top of the room with space
                             // under it, so its answer arrives into place and moves nothing.
@@ -176,8 +180,24 @@ struct TalkScreen: View {
     private var ready: String? { store.canAsk ? TalkWords.clean(draft) : nil }
 
     private var composer: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if let notice = store.notice {
+                Text(notice)
+                    .font(.ui(.footnote))
+                    .foregroundStyle(Palette.magenta)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("talk.notice")
+            }
+            field
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+    }
+
+    private var field: some View {
         HStack(alignment: .bottom, spacing: 8) {
-            TextField(store.turns.isEmpty ? "Ask anything" : "Ask the next thing", text: $draft, axis: .vertical)
+            // At the largest text sizes the longer placeholder does not fit one line.
+            TextField(typeSize.isAccessibilitySize ? "Ask" : (store.turns.isEmpty ? "Ask anything" : "Ask the next thing"), text: $draft, axis: .vertical)
                 .lineLimit(1...5)
                 .font(.ui(.body))
                 .foregroundStyle(Palette.text)
@@ -190,11 +210,19 @@ struct TalkScreen: View {
                 .background(Palette.surface, in: CutCorner(cut: 9))
                 .overlay(CutCorner(cut: 9).strokeBorder(Palette.hairline, lineWidth: 1))
                 .accessibilityIdentifier("talk.field")
-                // A question is one paragraph: Return sends it.
-                .onChange(of: draft) { _, text in
-                    guard text.contains(where: \.isNewline) else { return }
-                    draft = text.filter { !$0.isNewline }
-                    send()
+                // The prompt's own rule (security M4 of 2026-12-01, M2 of this squad): Return
+                // typed at the end of the words sends them. A line break that arrives any
+                // other way (a paste) becomes a space and the words wait for Send.
+                .onChange(of: draft) { old, new in
+                    switch AskField.change(from: old, to: new) {
+                    case .typed:
+                        if store.notice != nil, !new.isEmpty { store.clearNotice() }
+                    case .run(let words):
+                        draft = words
+                        send()
+                    case .flattened(let flat):
+                        draft = flat
+                    }
                 }
             Button(action: send) {
                 Image(systemName: "arrow.up")
@@ -205,17 +233,20 @@ struct TalkScreen: View {
                     .contentShape(Rectangle())
             }
             .disabled(ready == nil)
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             .accessibilityLabel("Send")
             .accessibilityIdentifier("talk.send")
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
     }
 
     private func send() {
-        guard let text = ready, store.ask(text) else { return }
+        guard let text = ready else { return }
+        let sent = store.ask(text)
+        // Sent, or refused because the words must not leave the phone: either way they
+        // do not stay in the field.
+        guard sent || store.notice != nil else { return }
         draft = ""
-        Haptics.tap()
+        if sent { Haptics.tap() }
     }
 }
 
@@ -228,7 +259,8 @@ private struct TalkTurnView: View {
     let choose: (TalkOption) -> Void
     let retry: () -> Void
     let openChart: (String) -> Void
-    let openSite: () -> Void
+    /// Nil when there are no words of the person's own to hand on.
+    let openSite: (() -> Void)?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -291,6 +323,12 @@ private struct TalkTurnView: View {
                 Button(action: retry) { Text("Try again") }
                     .buttonStyle(CutButtonStyle(.secondary))
                     .accessibilityIdentifier("talk.retry")
+                // The second choice when the chat is not answering: the site's own page.
+                if let openSite {
+                    Button(action: openSite) { Label("Continue on pantessa.com", systemImage: "arrow.up.right") }
+                        .buttonStyle(CutButtonStyle(.quiet, flush: true))
+                        .accessibilityIdentifier("talk.failed.continue")
+                }
             }
         }
     }
@@ -332,7 +370,7 @@ private struct TalkAnswerView: View {
     let latest: Bool
     let choose: (TalkOption) -> Void
     let openChart: (String) -> Void
-    let openSite: () -> Void
+    let openSite: (() -> Void)?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -415,12 +453,21 @@ private struct TalkAnswerView: View {
                     .accessibilityIdentifier("talk.clarify.question")
             }
             ForEach(Array(clarify.options.enumerated()), id: \.element.id) { index, option in
+                // The button says what pressing it sends, whenever that is more than its label.
                 Button { choose(option) } label: {
-                    Text(verbatim: option.label)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .multilineTextAlignment(.leading)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(verbatim: option.label)
+                        if let sentence = option.sentence {
+                            Text(verbatim: sentence)
+                                .font(.ui(.footnote))
+                                .foregroundStyle(Palette.muted)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .multilineTextAlignment(.leading)
                 }
-                .buttonStyle(CutButtonStyle(.secondary))
+                .buttonStyle(TalkChoiceStyle())
+                .accessibilityLabel(option.sentence.map { "\(option.label). Asks: \($0)" } ?? option.label)
                 .accessibilityIdentifier("talk.clarify.\(index)")
             }
         }
@@ -441,7 +488,7 @@ private struct TalkAnswerView: View {
             }
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier(identifier)
-            if latest {
+            if latest, let openSite {
                 Button(action: openSite) {
                     Label("Continue on pantessa.com", systemImage: "arrow.up.right").frame(maxWidth: .infinity)
                 }
@@ -450,6 +497,27 @@ private struct TalkAnswerView: View {
             }
         }
         .cutCard()
+    }
+}
+
+/// A choice: the kit's secondary button (a hairline outline with the cut), made to hold
+/// two lines of different weight. `CutButtonStyle` caps its label at two lines of one font.
+private struct TalkChoiceStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        let shape = CutCorner(cut: 9)
+        configuration.label
+            .font(.ui(.body, weight: .semibold))
+            .foregroundStyle(Palette.text)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .frame(minHeight: 44)
+            .background {
+                shape.fill(configuration.isPressed ? Palette.surfaceRaised : Color.clear)
+                    .overlay(shape.strokeBorder(Palette.line, lineWidth: 1))
+            }
+            .contentShape(shape)
+            .offset(y: configuration.isPressed ? 1 : 0)
+            .animation(.easeOut(duration: 0.08), value: configuration.isPressed)
     }
 }
 

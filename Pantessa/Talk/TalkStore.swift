@@ -20,6 +20,9 @@ struct TalkTurn: Identifiable, Equatable, Sendable {
     let sent: String
     /// "About ETH", when `sent` says more than `asked`.
     let note: String?
+    /// The person typed these words. False for a choice pressed under an answer, whose
+    /// words the site wrote: those are never handed on to pantessa.com (security M1).
+    var typed = true
     var state: State = .waiting
 
     var answer: TalkAnswer? {
@@ -57,9 +60,41 @@ enum TalkWords {
     }
 }
 
+/// Words that must not leave the phone (security M2). Until the prompt's own check
+/// (`AskSecret`, lane ask) is on the same branch, this is the narrow form of it: a private
+/// key, or a text that is nothing but a recovery phrase.
+enum TalkGuard {
+    static let phraseSentence = "That looks like a recovery phrase. Pantessa never needs one. Nothing was sent."
+    static let keySentence = "That looks like a private key. Nothing was sent."
+    /// How many words a recovery phrase has.
+    static let phraseLengths: Set<Int> = [12, 15, 18, 21, 24]
+
+    /// What to say instead of sending these words, or nil when they are fine to send.
+    static func refusal(for text: String) -> String? {
+        let folded = text.precomposedStringWithCompatibilityMapping.lowercased()
+        // 64 hex characters: alone they are a key; beside other words they are what they
+        // usually are, a transaction, unless a word there names a key.
+        if folded.range(of: "(^|[^0-9a-f])(0x)?[0-9a-f]{64}([^0-9a-f]|$)", options: .regularExpression) != nil {
+            let pieces = folded.split(whereSeparator: { !($0.isLetter || $0.isNumber) })
+            let named = folded.range(of: "\\b(key|keys|private|privkey|secret|seed|mnemonic)\\b", options: .regularExpression) != nil
+            if pieces.count == 1 || named { return keySentence }
+        }
+        // Nothing but 12, 15, 18, 21 or 24 short lowercase words, with or without numbers
+        // and marks between them.
+        let pieces = folded.split(whereSeparator: { !$0.isLetter })
+        let words = pieces.filter { (3...8).contains($0.count) && $0.allSatisfy(\.isASCII) }
+        if words.count == pieces.count, phraseLengths.contains(words.count), !folded.contains("?") {
+            return phraseSentence
+        }
+        return nil
+    }
+}
+
 @MainActor @Observable
 final class TalkStore {
     private(set) var turns: [TalkTurn] = []
+    /// Why the last words were not sent, if they were refused. Shown above the field.
+    private(set) var notice: String?
     /// The apps that are on for this conversation: the ones it opened with, then any the
     /// site switched on along the way. Not saved: the person's own picks are theirs.
     private(set) var apps: [WalletApp]
@@ -86,16 +121,34 @@ final class TalkStore {
         ask(question)
     }
 
-    /// Ask `text` as the next turn. False when there was nothing to ask or an answer is
-    /// still on its way.
+    /// Ask `text` as the next turn. False when there was nothing to ask, an answer is
+    /// still on its way, or the words must not leave the phone (`notice` says why).
+    /// `typed` is false for a choice pressed under an answer.
     @discardableResult
-    func ask(_ text: String) -> Bool {
+    func ask(_ text: String, typed: Bool = true) -> Bool {
         guard canAsk, let asked = TalkWords.clean(text) else { return false }
+        // The first question, a follow-up and a pressed choice all pass here.
+        if let refusal = TalkGuard.refusal(for: asked) {
+            notice = refusal
+            return false
+        }
+        notice = nil
         // The place the question was asked from is said once, on the first turn.
         let worded = TalkWords.worded(asked, context: turns.isEmpty ? context : nil)
-        turns.append(TalkTurn(id: UUID(), asked: asked, sent: worded.sent, note: worded.note))
+        turns.append(TalkTurn(id: UUID(), asked: asked, sent: worded.sent, note: worded.note, typed: typed))
         run()
         return true
+    }
+
+    /// The person is typing again: the notice has been read.
+    func clearNotice() { notice = nil }
+
+    /// The words "Continue on pantessa.com" carries for a turn: the last question the
+    /// person TYPED, at or before that turn. A choice's words were written by the site and
+    /// are never handed on (security M1). Nil when nothing was typed.
+    func handOff(for id: TalkTurn.ID) -> String? {
+        guard let at = turns.firstIndex(where: { $0.id == id }) else { return nil }
+        return turns[...at].last(where: \.typed)?.sent
     }
 
     /// Ask the last question again after a failure.

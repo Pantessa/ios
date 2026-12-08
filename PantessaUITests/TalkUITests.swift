@@ -66,12 +66,13 @@ final class TalkUITests: XCTestCase {
         let app = launch("Show the open Aave proposals", fixture: "clarify")
         let first = app.buttons["talk.clarify.0"]
         XCTAssertTrue(first.waitForExistence(timeout: 5))
-        XCTAssertEqual(first.label, "Aave DAO")
+        // A choice says what pressing it sends.
+        XCTAssertEqual(first.label, "Aave DAO. Asks: Show the open proposals for Aave DAO on Snapshot")
         XCTAssertEqual(app.buttons["talk.clarify.2"].label, "Aavegotchi")
         first.tap()
         let asked = app.staticTexts.matching(identifier: "talk.asked")
         XCTAssertTrue(asked.element(boundBy: 1).waitForExistence(timeout: 5))
-        XCTAssertEqual(asked.element(boundBy: 1).label, "You asked: Show the open proposals for Aave DAO (aavedao.eth) on Snapshot")
+        XCTAssertEqual(asked.element(boundBy: 1).label, "You asked: Show the open proposals for Aave DAO on Snapshot")
         // The old choices are gone once the conversation has moved on.
         XCTAssertFalse(app.buttons["talk.clarify.0"].waitForExistence(timeout: 1))
     }
@@ -106,11 +107,37 @@ final class TalkUITests: XCTestCase {
         let failed = element(app, "talk.failed")
         XCTAssertTrue(failed.waitForExistence(timeout: 5))
         XCTAssertTrue(failed.label.contains("You are offline"))
+        // The site's own page stays one tap away when the chat is not answering.
+        XCTAssertTrue(app.buttons["talk.failed.continue"].exists)
         app.buttons["talk.retry"].tap()
         let answer = element(app, "talk.answer")
         XCTAssertTrue(answer.waitForExistence(timeout: 5))
         XCTAssertTrue(answer.label.contains("Back online"))
         XCTAssertFalse(app.buttons["talk.retry"].exists)
+    }
+
+    func testAPasteWithLineBreaksWaitsAndARecoveryPhraseIsNotSent() {
+        let app = launch("What does Lido do with my ETH?", fixture: "reply")
+        XCTAssertTrue(element(app, "talk.answer").waitForExistence(timeout: 5))
+        let field = element(app, "talk.field")
+        field.tap()
+        // Twelve made-up words, pasted one per line with a line break at the end.
+        UIPasteboard.general.string = "lamp\nriver\nstone\ncloud\napple\ntrain\ngreen\ncandle\nwindow\nforest\nsilver\nbutton\n"
+        field.press(forDuration: 1.2)
+        let paste = app.menuItems["Paste"]
+        XCTAssertTrue(paste.waitForExistence(timeout: 5))
+        paste.tap()
+        // Nothing was sent by the paste: still one question on screen.
+        let asked = app.staticTexts.matching(identifier: "talk.asked")
+        XCTAssertFalse(asked.element(boundBy: 1).waitForExistence(timeout: 2))
+        XCTAssertTrue((field.value as? String ?? "").hasPrefix("lamp river stone"))
+        // Pressing Send does not send it either, and says why.
+        app.buttons["talk.send"].tap()
+        let notice = app.staticTexts["talk.notice"]
+        XCTAssertTrue(notice.waitForExistence(timeout: 5))
+        XCTAssertTrue(notice.label.contains("recovery phrase"))
+        XCTAssertFalse(asked.element(boundBy: 1).exists)
+        XCTAssertFalse(probe(app, "talk-probe-sent").contains("lamp"))
     }
 
     func testTheHourlyLimitIsSaidPlainly() {
@@ -133,7 +160,8 @@ final class TalkUITests: XCTestCase {
         XCTAssertEqual(app.webViews.count, 0)
         XCTAssertFalse(app.buttons["talk.chart"].exists)
         XCTAssertFalse(element(app, "talk.added").exists)
-        XCTAssertEqual(app.buttons["talk.clarify.0"].label, "Yes send")
+        // The choice that asked to send to an address is not offered, nor the card payment.
+        XCTAssertFalse(app.buttons["talk.clarify.0"].exists)
         // Nothing opened by itself.
         XCTAssertEqual(probe(app, "talk-probe-opened"), "opened=nil")
         XCTAssertEqual(probe(app, "talk-probe-chart"), "chart=nil")
