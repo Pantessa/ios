@@ -251,6 +251,22 @@ private func reading(_ text: String, _ looked: OneBar.Looked = .none) -> OneBar.
         #expect(reading("so", .unknown("SO")).note == nil)
     }
 
+    @Test func returnPressedWhileWaitingIsKeptForTheAnswer() {
+        let sky = Market(symbol: "SKY", name: "SKY")
+        // Return on "sky" before the site has answered.
+        #expect(reading("sky", .waiting("SKY")).leading == .wait("SKY"))
+        #expect(OneBar.afterWaiting(for: "SKY", leading: .wait("SKY")) == .keepWaiting)
+        // It charts SKY: the chart opens. It does not: the word is asked.
+        #expect(OneBar.afterWaiting(for: "SKY", leading: reading("sky", .found(sky)).leading) == .open(sky))
+        #expect(OneBar.afterWaiting(for: "SKY", leading: reading("sky", .unknown("SKY")).leading) == .ask("sky"))
+        #expect(OneBar.afterWaiting(for: "SKY", leading: reading("sky", .failed("No connection.")).leading) == .ask("sky"))
+        // Anything typed meanwhile forgets the press: nothing opens or asks by surprise.
+        #expect(OneBar.afterWaiting(for: "SKY", leading: reading("skyy", .waiting("SKYY")).leading) == .forget)
+        #expect(OneBar.afterWaiting(for: "SKY", leading: reading("sky is up", .none).leading) == .forget)
+        #expect(OneBar.afterWaiting(for: "SKY", leading: reading("eth").leading) == .forget)
+        #expect(OneBar.afterWaiting(for: "SKY", leading: .nothing) == .forget)
+    }
+
     @Test func anAnswerAboutOtherTextIsNotRead() {
         // The state still holds the answer for "SK" in the frame after "SKY" is typed.
         #expect(OneBar.looked("sky", catalog: catalog, state: .unknown("SK"), subject: "SK") == .waiting("SKY"))

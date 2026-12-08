@@ -169,6 +169,28 @@ enum OneBar {
         case ask(String)
     }
 
+    /// Return was pressed while the site was still being asked about `waited`. What the
+    /// next reading means for that press.
+    enum Waited: Equatable, Sendable {
+        /// Still no answer.
+        case keepWaiting
+        /// The site charts it: open the chart, as Return meant.
+        case open(Market)
+        /// The site does not chart it (or could not be asked): it is a question after all.
+        case ask(String)
+        /// The person typed something else meanwhile: the press is forgotten.
+        case forget
+    }
+
+    static func afterWaiting(for waited: String, leading: Leading) -> Waited {
+        switch leading {
+        case .wait(let symbol) where symbol == waited: return .keepWaiting
+        case .market(let market) where market.symbol == waited: return .open(market)
+        case .ask(let text) where text.uppercased() == waited: return .ask(text)
+        default: return .forget
+        }
+    }
+
     /// One reading of the typed text: the rows, their order, and what Return does.
     struct Reading: Equatable, Sendable {
         /// The typed text, trimmed.

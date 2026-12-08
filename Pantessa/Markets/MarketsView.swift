@@ -259,16 +259,14 @@ struct MarketsView: View {
     /// answer lands, do what Return would have done; anything typed meanwhile cancels it.
     private func answerWaitingReturn(_ leading: OneBar.Leading) {
         guard let waited = returnWaits else { return }
-        switch leading {
-        case .wait(waited):
+        switch OneBar.afterWaiting(for: waited, leading: leading) {
+        case .keepWaiting:
             return
-        case .market(let market) where market.symbol == waited:
-            returnWaits = nil
+        case .open(let market):
             open(market)
-        case .ask(let text) where text.uppercased() == waited:
-            returnWaits = nil
+        case .ask(let text):
             ask(text)
-        default:
+        case .forget:
             returnWaits = nil
         }
     }
