@@ -30,6 +30,21 @@ final class AskUITests: XCTestCase {
         XCTAssertTrue(app.textFields["ask.field"].waitForExistence(timeout: timeout) || app.textViews["ask.field"].waitForExistence(timeout: 2))
     }
 
+    /// Launches with the prompt open and nothing typed. It asks the router (`-askRoute ""`)
+    /// instead of tapping an icon, so it holds on a Markets that shows no Ask icon.
+    private func launchOnABlankPrompt(_ arguments: [String]? = nil) {
+        app.launchForTest((arguments ?? wallet) + ["-askRoute", ""])
+        waitForPrompt()
+    }
+
+    /// The app is back in front with no sheet over it: the tab bar can be pressed.
+    private func waitForTheApp(_ timeout: TimeInterval = 5) {
+        XCTAssertTrue(app.tabBars.buttons["Wallet"].waitForExistence(timeout: timeout))
+        let hittable = NSPredicate(format: "isHittable == true")
+        expectation(for: hittable, evaluatedWith: app.tabBars.buttons["Wallet"])
+        waitForExpectations(timeout: timeout)
+    }
+
     override func setUpWithError() throws { continueAfterFailure = false }
 
     /// Switch off: Markets has no Ask icon.
@@ -39,18 +54,20 @@ final class AskUITests: XCTestCase {
         XCTAssertFalse(app.buttons["ask-button"].exists)
     }
 
-    /// The icon is on the home screen (Markets) and on Wallet, and opens the prompt.
+    /// The icon on the Wallet tab opens the prompt, and the X closes it. (Markets asks from
+    /// its own bar since squad ios-seamless, so this test does not need an icon there.)
     func testTheIconOpensThePrompt() {
-        app.launchForTest(wallet)
+        app.launchForTest(wallet + ["-tab", "wallet"])
         XCTAssertTrue(app.buttons["ask-button"].waitForExistence(timeout: 15))
         app.buttons["ask-button"].tap()
-        XCTAssertTrue(app.textFields["ask.field"].waitForExistence(timeout: 5) || app.textViews["ask.field"].waitForExistence(timeout: 1))
+        waitForPrompt(5)
         XCTAssertFalse(app.buttons["ask.go"].isEnabled)
-        app.buttons["Buy $10 of AAPL"].tap()
+        field.typeText("chart BTC")
         XCTAssertTrue(app.buttons["ask.go"].isEnabled)
-        app.buttons["Close"].tap()
-        app.tabBars.buttons["Wallet"].tap()
-        XCTAssertTrue(app.buttons["ask-button"].waitForExistence(timeout: 5))
+        app.buttons["ask.close"].tap()
+        waitForTheApp()
+        XCTAssertFalse(field.exists)
+        XCTAssertTrue(app.buttons["ask-button"].exists)
     }
 
     /// A sentence the phone cannot run itself is answered in the app (squad ios-seamless):
@@ -63,7 +80,7 @@ final class AskUITests: XCTestCase {
         sleep(2)
         XCTAssertEqual(app.state, .runningForeground)
         closeAnswer()
-        XCTAssertTrue(app.buttons["ask-button"].waitForExistence(timeout: 5))
+        waitForTheApp()
         XCTAssertFalse(answer.waitForExistence(timeout: 2))
     }
 
@@ -110,10 +127,7 @@ final class AskUITests: XCTestCase {
 
     /// With nothing typed there is no line, and an example only fills the field.
     func testAnExampleFillsTheFieldAndTheLineReadsIt() {
-        app.launchForTest(wallet)
-        XCTAssertTrue(app.buttons["ask-button"].waitForExistence(timeout: 15))
-        app.buttons["ask-button"].tap()
-        waitForPrompt(5)
+        launchOnABlankPrompt()
         XCTAssertFalse(app.staticTexts["ask.reading"].exists)
         app.buttons["Show me BTC"].tap()
         XCTAssertTrue(app.staticTexts["ask.reading"].waitForExistence(timeout: 3))
@@ -207,10 +221,7 @@ final class AskUITests: XCTestCase {
     func testRecentSentencesReplaceTryAndCanBeCleared() {
         var arguments = wallet
         arguments.removeLast()
-        app.launchForTest(arguments + ["Chart ETH|Buy $10 of NVDA|send 5 USDC to 0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed"])
-        XCTAssertTrue(app.buttons["ask-button"].waitForExistence(timeout: 15))
-        app.buttons["ask-button"].tap()
-        waitForPrompt(5)
+        launchOnABlankPrompt(arguments + ["Chart ETH|Buy $10 of NVDA|send 5 USDC to 0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed"])
         XCTAssertTrue(app.buttons["Chart ETH"].exists)
         XCTAssertTrue(app.buttons["Buy $10 of NVDA"].exists)
         XCTAssertFalse(app.buttons["Swap $5 of ETH to USDC"].exists)
@@ -221,17 +232,19 @@ final class AskUITests: XCTestCase {
         XCTAssertFalse(app.buttons["Chart ETH"].exists)
     }
 
-    /// Every tab has the Ask icon (the coordinator added it to Links and About after lane
-    /// ask merged), so a request made while Links is on screen is answered THERE: the
-    /// person is not moved, the words are typed in, nothing runs.
+    /// A request made while Links is on screen is answered THERE: the person is not moved,
+    /// the words are typed in, nothing runs. (`-tab links` is a tab before squad
+    /// ios-seamless's shell and a page from the menu after it; the prompt rises over either.)
     func testARequestOnLinksIsAnsweredOnLinks() {
-        app.launchForTest(wallet + ["-askRoute", "show me SOL", "-askRouteAfter", "5"])
-        XCTAssertTrue(app.buttons["ask-button"].waitForExistence(timeout: 15))
-        app.tabBars.buttons["Links"].tap()
-        XCTAssertTrue(app.tabBars.buttons["Links"].isSelected)
+        app.launchForTest(wallet + ["-tab", "links", "-askRoute", "show me SOL", "-askRouteAfter", "3"])
+        // Links is a page with its own bar (the shell) or the selected tab (before it).
+        let links = { self.app.navigationBars["Links"].exists || self.app.tabBars.buttons["Links"].isSelected }
+        XCTAssertTrue(app.navigationBars["Links"].waitForExistence(timeout: 10) || links())
         waitForPrompt(15)
         XCTAssertEqual(field.value as? String, "show me SOL")
         XCTAssertEqual(app.staticTexts["ask.reading"].label, "Opens the SOL chart.")
+        XCTAssertTrue(links(), "the person was not moved")
+        XCTAssertFalse(app.buttons["chart.expand"].exists, "nothing ran")
     }
 
     /// From the Wallet tab, with Markets already loaded underneath, a chart sentence still
@@ -288,6 +301,8 @@ final class AskUITests: XCTestCase {
         XCTAssertTrue(answer.exists)
         // The person pressed Go on it, so it is kept (it is short, with no address in it).
         closeAnswer()
+        waitForTheApp()
+        app.tabBars.buttons["Wallet"].tap()
         XCTAssertTrue(app.buttons["ask-button"].waitForExistence(timeout: 5))
         app.buttons["ask-button"].tap()
         waitForPrompt(5)
@@ -352,10 +367,7 @@ final class AskUITests: XCTestCase {
     /// The person's apps are under the field as marks. A mark picked shows that app's
     /// sentences where the examples were; a sentence pressed is typed in and never run.
     func testTheAppsAreUnderTheFieldAndTheirSentencesAreTyped() {
-        app.launchForTest(wallet)
-        XCTAssertTrue(app.buttons["ask-button"].waitForExistence(timeout: 15))
-        app.buttons["ask-button"].tap()
-        waitForPrompt(5)
+        launchOnABlankPrompt()
         for id in ["uniswap", "cow", "aave", "edit"] {
             XCTAssertTrue(app.buttons["app-strip-\(id)"].exists, id)
         }
@@ -378,10 +390,7 @@ final class AskUITests: XCTestCase {
     /// The add control opens the apps picker over the prompt; an app switched on there is
     /// in the strip when the picker closes.
     func testTheAddControlOpensThePicker() {
-        app.launchForTest(wallet)
-        XCTAssertTrue(app.buttons["ask-button"].waitForExistence(timeout: 15))
-        app.buttons["ask-button"].tap()
-        waitForPrompt(5)
+        launchOnABlankPrompt()
         XCTAssertFalse(app.buttons["app-strip-lido"].exists)
         app.buttons["app-strip-edit"].tap()
         let lido = app.switches["apps-toggle-lido"]
