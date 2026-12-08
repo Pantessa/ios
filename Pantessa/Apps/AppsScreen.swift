@@ -14,6 +14,9 @@ import SwiftUI
 struct AppsScreen: View {
     let store: AppsStore
     let address: String
+    /// Opens the wallet's own trade sheet (slice 2). The Wallet tab owns that sheet and
+    /// its checks; this screen only asks for it. Nil: no "Swap" button.
+    var swap: (() -> Void)? = nil
 
     @State private var open: WalletApp? = {
         #if DEBUG
@@ -71,7 +74,7 @@ struct AppsScreen: View {
         // Again when the list of apps changes (the picker here, or the prompt's).
         .task(id: Reading(address: address, on: store.on.map(\.id))) { await store.load(address) }
         .navigationDestination(item: $open) { app in
-            AppPage(store: store, app: app, address: address)
+            AppPage(store: store, app: app, address: address, swap: app.id == "uniswap" ? swap : nil)
         }
         .sheet(isPresented: $picking) {
             AppPicker(store: store)
@@ -176,6 +179,7 @@ struct AppPage: View {
     let store: AppsStore
     let app: WalletApp
     let address: String
+    var swap: (() -> Void)? = nil
 
     @Environment(AppRouter.self) private var router: AppRouter?
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -210,6 +214,15 @@ struct AppPage: View {
                 }
                 .accessibilityElement(children: .combine)
 
+                if let swap {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Button(action: swap) { Text("Swap").frame(maxWidth: .infinity) }
+                            .buttonStyle(CutButtonStyle(.primary))
+                            .accessibilityIdentifier("app-swap")
+                        Text("ETH, WETH, USDC, USDbC and DAI on Base. You sign in your own wallet.")
+                            .font(.ui(.footnote)).foregroundStyle(Palette.muted)
+                    }
+                }
                 if reading {
                     MosaicLoader(size: 36)
                         .frame(maxWidth: .infinity, minHeight: 120)

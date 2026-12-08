@@ -4,7 +4,8 @@ import Foundation
 //
 // The site's apps page has a chat that turns "swap $1.32 worth of ETH to USDC on base"
 // into a trade (website lib/swap-intent.ts holds its grammar). The app can only sign
-// what its own guards can check: an ETH⇄USDC swap on Base, and a send of ETH or USDC
+// what its own guards can check: a swap on Base between two tokens of the guard's own list
+// (`PinnedBase.swapTokens`, since Apps slice 2), and a send of ETH or USDC
 // on Base. So this reader is deliberately NARROW: it claims a sentence only when it
 // understands every word of it. One word left over (a venue, another chain, "when it
 // hits", "every week", a third token) and the sentence is not the app's to run: it is
@@ -30,10 +31,19 @@ enum AskAmount: Equatable, Sendable {
     }
 }
 
-/// A swap between ETH and USDC on Base. `spend` is the token that leaves the wallet.
+/// A swap between two of the tokens the app swaps on Base (`PinnedBase.swapTokens`).
+/// `spend` is the token that leaves the wallet, `receive` the one that arrives.
 struct AskTrade: Equatable, Sendable {
     let spend: String
+    let receive: String
     let amount: AskAmount
+
+    /// With no `receive` named it is USDC, or ETH when USDC is what is spent.
+    init(spend: String, receive: String? = nil, amount: AskAmount) {
+        self.spend = spend
+        self.receive = receive ?? (spend == "USDC" ? "ETH" : "USDC")
+        self.amount = amount
+    }
 }
 
 /// A send of ETH or USDC on Base.
@@ -114,7 +124,8 @@ enum AskCommand: Equatable, Sendable {
 
     static let pickTwo = "Pick two different tokens."
     static let sayHowMuchToSpend = "Say how much to spend, like \u{201C}buy $5 of ETH\u{201D}."
-    static let centsOnly = "USDC goes to the cent here. Use two decimal places at most."
+    static let centsOnly = cents("USDC")
+    static func cents(_ symbol: String) -> String { "\(PinnedBase.label(symbol)) goes to the cent here. Use two decimal places at most." }
     static let needsRecipient = "Add who to send to: an address that starts with 0x."
 }
 
@@ -192,7 +203,7 @@ enum AskReader {
             spend = named
         }
         guard at == words.count else { return .handOff }
-        guard pinned(wanted), spend.map(pinned) ?? true else { return .handOff }
+        guard swaps(wanted), spend.map(swaps) ?? true else { return .handOff }
         // A buy is sized in what is spent. "buy 0.001 ETH" names what is received.
         guard case .usd = amount else { return .problem(AskCommand.sayHowMuchToSpend) }
         let paying = spend ?? other(wanted)
@@ -227,15 +238,18 @@ enum AskReader {
     }
 
     private static func trade(spend: String, receive: String?, amount: AskAmount) -> AskCommand {
-        guard pinned(spend), receive.map(pinned) ?? true else { return .handOff }
-        guard (receive ?? other(spend)) != spend else { return .problem(AskCommand.pickTwo) }
-        if spend == "USDC" {
-            // Dollars of USDC are USDC, and the app's swap takes them to the cent.
+        guard swaps(spend), receive.map(swaps) ?? true else { return .handOff }
+        let receive = receive ?? other(spend)
+        guard receive != spend else { return .problem(AskCommand.pickTwo) }
+        // ETH for WETH is a wrap, which the app does not do: the site reads it.
+        guard PinnedBase.swappable(spend, receive) else { return .handOff }
+        if PinnedBase.dollarTokens.contains(spend) {
+            // Dollars of a dollar token are that token, and the app's swap takes them to the cent.
             let parts = amount.digits.split(separator: ".", omittingEmptySubsequences: false)
-            guard parts.count < 2 || parts[1].count <= 2 else { return .problem(AskCommand.centsOnly) }
-            return .trade(AskTrade(spend: spend, amount: .usd(amount.digits)))
+            guard parts.count < 2 || parts[1].count <= 2 else { return .problem(AskCommand.cents(spend)) }
+            return .trade(AskTrade(spend: spend, receive: receive, amount: .usd(amount.digits)))
         }
-        return .trade(AskTrade(spend: spend, amount: amount))
+        return .trade(AskTrade(spend: spend, receive: receive, amount: amount))
     }
 
     // MARK: Going somewhere
@@ -406,8 +420,12 @@ enum AskReader {
         }
     }
 
+    /// The tokens the app SENDS: ETH and USDC, nothing else.
     private static func pinned(_ symbol: String) -> Bool { symbol == "ETH" || symbol == "USDC" }
-    private static func other(_ symbol: String) -> String { symbol == "ETH" ? "USDC" : "ETH" }
+    /// The tokens the app SWAPS (Apps slice 2): the guard's own list.
+    private static func swaps(_ symbol: String) -> Bool { PinnedBase.swapTokens[symbol] != nil }
+    /// With one token named, the other side: USDC, or ETH when USDC is the one named.
+    private static func other(_ symbol: String) -> String { symbol == "USDC" ? "ETH" : "USDC" }
 
     private static func isNumber(_ text: String) -> Bool { canonical(text) != nil }
 

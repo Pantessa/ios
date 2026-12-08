@@ -72,7 +72,7 @@ enum TradeDemo {
         let signer: WalletSigner = state == "unknown" ? LostAnswerSigner() : MockSigner(address: wallet)
         // The marker lives in memory: a demo never writes the phone's real hold.
         let hold = MemorySendHoldStore(state == "held" ? SendHoldMarker(address: wallet, nonce: 7, at: now()) : nil)
-        let model = TradeModel(symbol: "ETH", price: state == "noprice" ? nil : 1643.9, isDemo: true, api: Site(refreshAnswer: answer),
+        let model = TradeModel(symbol: "ETH", price: state == "noprice" ? nil : 1643.9, canPickToken: true, isDemo: true, api: Site(refreshAnswer: answer),
                                receipts: Receipts(unconfirmed: state == "unconfirmed", never: state == "waiting"), authenticator: DemoAuthenticator(),
                                nonces: Nonces(onItsWay: state == "held"), hold: hold, now: now,
                                signer: { signer }, balanceReader: nil)

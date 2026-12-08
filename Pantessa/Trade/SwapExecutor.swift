@@ -210,7 +210,7 @@ final class SwapExecutor {
         TradeGuard(intent: intent, wallet: signer.address ?? "", now: { [now] in now() })
     }
 
-    private var sellSymbol: String { intent.sell.uppercased() }
+    private var sellSymbol: String { PinnedBase.label(intent.sell) }
     private var approvalDone: Bool {
         build.steps.indices.contains { build.steps[$0].kind == .approve && $0 < hashes.count }
     }
@@ -363,7 +363,7 @@ final class SwapExecutor {
 
     /// True when `new` is below `old` (same symbol), read exactly in the token's atoms.
     nonisolated static func lower(_ new: SwapAmount, than old: SwapAmount) -> Bool {
-        guard let token = PinnedBase.token(old.symbol), new.symbol.uppercased() == token.symbol,
+        guard let token = PinnedBase.swapToken(old.symbol), new.symbol.uppercased() == token.symbol,
               let a = Atoms.fromHuman(new.amount, decimals: token.decimals),
               let b = Atoms.fromHuman(old.amount, decimals: token.decimals) else { return true }
         return a < b

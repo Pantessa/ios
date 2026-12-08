@@ -66,7 +66,8 @@ private func buy(_ dollars: String) -> AskCommand { .trade(AskTrade(spend: "USDC
     @Test func anythingElseIsHandedOff() {
         for text in [
             // other tokens, chains and venues
-            "Buy $10 of AAPL", "swap $5 of ETH to DAI", "swap 5 USDT to ETH", "buy $5 of ETH with DAI",
+            // (DAI, USDbC and WETH are the app's to swap since Apps slice 2: see SwapPairsTests.)
+            "Buy $10 of AAPL", "swap $5 of ETH to CBETH", "swap 5 USDT to ETH", "buy $5 of ETH with USDT",
             "swap $5 of ETH to USDC on arbitrum", "swap $5 of ETH to USDC on ethereum", "sell $5 of ETH on base and arbitrum",
             "swap 5 USDC from base to arbitrum", "bridge 5 USDC to arbitrum", "swap $5 of ETH to USDC on cow",
             "swap $5 of ETH to USDC on base on hyperliquid", "send 5 USDC to \(friend) on arbitrum",
