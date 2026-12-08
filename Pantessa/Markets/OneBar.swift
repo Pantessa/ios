@@ -125,13 +125,26 @@ enum OneBar {
 
     // MARK: A ticker the bundled list lacks
 
-    /// The one symbol the site may be asked about (`LiveSearch`), or nil. Only a single
-    /// word that looks like a ticker, that the bundled list does not have, and that does
-    /// not open a sentence: "why", "buy" and "what" are the first word of a question being
-    /// typed, and a question is never sent anywhere by typing.
+    /// The one symbol the site may be asked about (`LiveSearch`), or nil.
+    ///
+    /// WHAT TYPING SENDS, exactly (security L2, squad ios-seamless): after a pause of 0.4
+    /// seconds, ONE word of 2 to 10 letters and digits that the bundled list does not
+    /// have goes to pantessa.com's public quotes route as a symbol, with no token and no
+    /// wallet address. Nothing else typed here leaves the phone before Return. So a
+    /// sentence is never sent by typing, but a single word can be ("alice", or "wh" on the
+    /// way to "why" if the person stops there). Left out, because they are never a market:
+    ///   a word that opens a sentence ("why", "buy", "what": `askLead`),
+    ///   a word that starts "0x" (the start of an address being typed or pasted),
+    ///   digits alone (a code, an amount, a phone number).
     static func lookup(_ raw: String, catalog: MarketCatalog) -> String? {
-        guard let symbol = LiveSearch.symbolToAsk(raw, catalog: catalog) else { return nil }
+        guard let symbol = LiveSearch.symbolToAsk(raw, catalog: catalog), !neverAMarket(symbol) else { return nil }
         return askLead.contains(symbol.lowercased()) ? nil : symbol
+    }
+
+    /// A ticker-shaped word that is not a ticker: the start of an address, or only digits.
+    static func neverAMarket(_ symbol: String) -> Bool {
+        let upper = symbol.uppercased()
+        return upper.hasPrefix("0X") || upper.allSatisfy(\.isNumber)
     }
 
     /// What the site said about the lookup for THIS text. `subject` is the symbol the
@@ -189,6 +202,47 @@ enum OneBar {
         case .ask(let text) where text.uppercased() == waited: return .ask(text)
         default: return .forget
         }
+    }
+
+    /// A Return that is waiting for the site's answer, and when it was pressed.
+    ///
+    /// Security L1 (squad ios-seamless): the press is the person's word for a moment, not
+    /// for as long as the request takes. It fires only while they are still where they
+    /// pressed it: within `patience` of the press, with the bar still open on Markets'
+    /// own list, and nothing over the app. Otherwise it is forgotten, and the answer only
+    /// changes the rows. A late answer never opens a chart or sends a word by itself.
+    struct WaitingReturn: Equatable, Sendable {
+        /// How long a press stays good. The lookup pauses 0.4 seconds and then asks, so
+        /// an answer on a working connection lands well inside this.
+        static let patience: Duration = .seconds(3)
+
+        let symbol: String
+        let pressed: ContinuousClock.Instant
+
+        init(_ symbol: String, pressed: ContinuousClock.Instant = .now) {
+            self.symbol = symbol
+            self.pressed = pressed
+        }
+    }
+
+    /// Where the person is when the answer lands.
+    struct Standing: Equatable, Sendable {
+        /// The bar is still open (the search is still up).
+        var barOpen: Bool
+        /// Markets is the tab on screen, on its own list: no chart pushed, no page over it.
+        var onMarketsList: Bool
+        /// A sheet or cover is over the app (`Presented.anything`).
+        var covered: Bool
+        var now: ContinuousClock.Instant = .now
+
+        /// Still where Return was pressed.
+        var stillThere: Bool { barOpen && onMarketsList && !covered }
+    }
+
+    /// What the next reading means for a waiting Return, given where the person is now.
+    static func afterWaiting(for waited: WaitingReturn, leading: Leading, standing: Standing) -> Waited {
+        guard standing.stillThere, standing.now - waited.pressed <= WaitingReturn.patience else { return .forget }
+        return afterWaiting(for: waited.symbol, leading: leading)
     }
 
     /// One reading of the typed text: the rows, their order, and what Return does.

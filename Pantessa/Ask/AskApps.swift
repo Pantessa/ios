@@ -79,7 +79,8 @@ enum AskSecret {
     /// The fewest words a recovery phrase has.
     static let phraseLength = 12
     /// Words that, beside 64 hex characters, say they are a key.
-    private static let keyWords: Set<String> = ["key", "keys", "private", "privkey", "secret", "seed", "mnemonic"]
+    /// (Security L7, round 2: "pk", "privatekey" and "private_key" name one too.)
+    private static let keyWords: Set<String> = ["key", "keys", "private", "privkey", "privatekey", "private_key", "pk", "secret", "seed", "mnemonic"]
 
     /// What to say instead of sending these words, or nil when they are fine to send.
     /// For any field whose words leave the phone.
