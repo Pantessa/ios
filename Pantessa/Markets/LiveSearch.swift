@@ -24,6 +24,8 @@ final class LiveSearch {
     nonisolated static let pause: Duration = .milliseconds(400)
 
     private(set) var state: State = .idle
+    /// The symbol `state` is about, so an answer about "SK" is never read for "SKY".
+    private(set) var subject: String?
 
     /// Asks the site about one symbol. Nil: the site has no quote for it.
     private let lookup: @Sendable (String) async throws -> Quote?
@@ -38,7 +40,7 @@ final class LiveSearch {
     }
 
     /// Letters and digits only, 2 to 10 of them.
-    static func looksLikeTicker(_ text: String) -> Bool {
+    nonisolated static func looksLikeTicker(_ text: String) -> Bool {
         let trimmed = text.trimmingCharacters(in: .whitespaces)
         guard (2...10).contains(trimmed.count) else { return false }
         return trimmed.unicodeScalars.allSatisfy { CharacterSet.alphanumerics.contains($0) && $0.isASCII }
@@ -46,7 +48,7 @@ final class LiveSearch {
 
     /// The symbol to ask the site about, or nil when the bundled list answers
     /// on its own (or the text is not a ticker).
-    static func symbolToAsk(_ text: String, catalog: MarketCatalog) -> String? {
+    nonisolated static func symbolToAsk(_ text: String, catalog: MarketCatalog) -> String? {
         guard looksLikeTicker(text) else { return nil }
         let symbol = text.trimmingCharacters(in: .whitespaces).uppercased()
         return catalog.market(symbol) == nil ? symbol : nil
@@ -54,12 +56,21 @@ final class LiveSearch {
 
     /// Call from `.task(id: text)`: SwiftUI cancels the previous run when the
     /// text changes, which cancels the pause and any request in flight.
+    ///
+    /// The one bar: text that reads as a question is never looked up (`OneBar.lookup`
+    /// leaves out a first word such as "why" or "buy"; anything with a space or a "?" is
+    /// not a ticker).
     func update(text: String, catalog: MarketCatalog) async {
-        guard let symbol = Self.symbolToAsk(text, catalog: catalog) else {
+        guard let symbol = OneBar.lookup(text, catalog: catalog) else {
+            subject = nil
             state = .idle
             return
         }
-        if case .found(let market) = state, market.symbol == symbol { return }
+        if case .found(let market) = state, market.symbol == symbol {
+            subject = symbol
+            return
+        }
+        subject = symbol
         state = .looking(symbol)
         do {
             try await Task.sleep(for: pause)
@@ -80,7 +91,7 @@ final class LiveSearch {
     }
 
     /// The sentence for a symbol the site does not chart.
-    static func unknownMessage(_ symbol: String) -> String {
+    nonisolated static func unknownMessage(_ symbol: String) -> String {
         "Pantessa does not chart \(symbol)."
     }
 }

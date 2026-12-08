@@ -348,6 +348,22 @@ enum DebugLaunch {
     static var walletSent: Bool { defaults.bool(forKey: "walletSent") }
     // END lane wallet
 
+    // BEGIN lane apps (squad ios-seamless)
+    /// `-appsGallery marks|strip` (with `-tab wallet -walletPlace apps`): the Apps screen shows
+    /// every mark at 20, 28, 36 and 56 points, or the strip in each of its states.
+    static var appsGallery: String? { defaults.string(forKey: "appsGallery")?.lowercased() }
+    /// `-appsPicker YES` (with `-tab wallet -walletPlace apps`): the Apps screen opens with its picker up.
+    static var appsPicker: Bool { defaults.bool(forKey: "appsPicker") }
+    // END lane apps
+
+    // BEGIN lane one-bar (squad ios-seamless)
+    /// `-searchFocus YES`: Markets opens with the bar focused and the keyboard up, as after a
+    /// tap on it. With nothing typed, that is where the person's apps show.
+    static var searchFocus: Bool { defaults.bool(forKey: "searchFocus") }
+    /// `-barApp uniswap` (with `-searchFocus YES`): that app is picked in the bar's strip.
+    static var barApp: String? { defaults.string(forKey: "barApp")?.lowercased() }
+    // END lane one-bar
+
     // BEGIN lane talk (squad ios-seamless)
     /// `-talk "<question>"`: cover the app with the Talk screen alone, asking that question
     /// (`Talk/TalkDemo.swift`). It answers from a fixture and never from the network, unless
