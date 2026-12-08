@@ -13,7 +13,7 @@ final class ReachUITests: XCTestCase {
     private let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
     private let shortcuts = XCUIApplication(bundleIdentifier: "com.apple.shortcuts")
     /// A stand-in wallet.
-    private let plain = ["-wallet", "YES", "-walletPreview", "ready", "-demoLinks", "YES", "-walletBalances", "sample",
+    private let plain = ["-walletPreview", "ready", "-demoLinks", "YES", "-walletBalances", "sample",
                          "-reachProbe", "YES"]
     /// The same, with the demo trade sheet standing by as a tripwire: if a link ever RAN a
     /// sentence, the sheet with the "Demo, nothing is sent" band would open. (On a chart
@@ -70,7 +70,7 @@ final class ReachUITests: XCTestCase {
     /// A link iOS hands to the running app: the words are typed, and nothing runs.
     func testAnAskLinkTypesTheWordsAndRunsNothing() {
         app.launchForTest(on)
-        XCTAssertTrue(app.buttons["ask-button"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["menu-button"].waitForExistence(timeout: 15), "the app is up")
         XCTAssertEqual(probe.label, "ask=nil")
         app.open(URL(string: "pantessa://ask?q=buy%20%245%20of%20ETH")!)
         XCTAssertTrue(asked("buy $5 of ETH"), "the router was asked: \(probe.exists ? probe.label : "no probe")")
@@ -91,11 +91,11 @@ final class ReachUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["Demo, nothing is sent"].exists)
     }
 
-    /// From a tab with no Ask icon, the app goes to Markets, where the icon is.
+    /// From a page behind the menu (About, no Ask icon), the words still reach the prompt.
+    /// Re-pinned (squad ios-seamless, 2026-12-08): About is a page now, not a tab.
     func testFromAnotherTabTheLinkGoesToMarkets() {
         app.launchForTest(on + ["-tab", "about"])
-        XCTAssertTrue(app.tabBars.buttons["About"].waitForExistence(timeout: 15))
-        XCTAssertTrue(app.tabBars.buttons["About"].isSelected)
+        XCTAssertTrue(app.navigationBars["About"].waitForExistence(timeout: 15))
         app.open(URL(string: "pantessa://ask?q=chart%20BTC")!)
         XCTAssertTrue(asked("chart BTC"))
         XCTAssertTrue(field.exists || app.tabBars.buttons["Markets"].isSelected)
@@ -104,7 +104,7 @@ final class ReachUITests: XCTestCase {
     /// Links that are not exactly an ask link ask for nothing.
     func testAMalformedAskLinkDoesNothing() {
         app.launchForTest(on)
-        XCTAssertTrue(app.buttons["ask-button"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["menu-button"].waitForExistence(timeout: 15), "the app is up")
         for raw in ["pantessa://ask/go?q=buy%20%245%20of%20ETH", "pantessa://ask?q=buy&go=1", "pantessa://ask?q=a&q=b",
                     "pantessa://ask?q=" + String(repeating: "a", count: 281)] {
             app.open(URL(string: raw)!)
@@ -118,7 +118,7 @@ final class ReachUITests: XCTestCase {
     /// for and `-wallet NO`, an ask link still types its words into the prompt. Never run.
     func testWithNoWalletArgumentAnAskLinkStillTypesTheWords() {
         app.launchForTest(bare)
-        XCTAssertTrue(app.buttons["ask-button"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["menu-button"].waitForExistence(timeout: 15), "the app is up")
         app.open(URL(string: "pantessa://ask?q=buy%20%245%20of%20ETH")!)
         XCTAssertTrue(asked("buy $5 of ETH"), "the router was asked: \(probe.exists ? probe.label : "no probe")")
         RunLoop.current.run(until: Date().addingTimeInterval(1))
@@ -128,7 +128,7 @@ final class ReachUITests: XCTestCase {
     /// A chart link still opens its chart (the routing around the new branch is unchanged).
     func testAChartLinkStillOpensTheChart() {
         app.launchForTest(plain)
-        XCTAssertTrue(app.buttons["ask-button"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["menu-button"].waitForExistence(timeout: 15), "the app is up")
         app.open(URL(string: "pantessa://t/ETH")!)
         XCTAssertTrue(app.buttons["Close chart"].waitForExistence(timeout: 15))
         XCTAssertEqual(probe.exists ? probe.label : "ask=nil", "ask=nil")
@@ -147,7 +147,7 @@ final class ReachUITests: XCTestCase {
     /// Press and hold the icon: "Ask". Pressing it opens the blank prompt.
     func testTheHomeScreenActionOpensTheBlankPrompt() {
         app.launchForTest(on)
-        XCTAssertTrue(app.buttons["ask-button"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["menu-button"].waitForExistence(timeout: 15), "the app is up")
         openTheIconMenu()
         XCTAssertTrue(springboard.buttons["Remove App"].waitForExistence(timeout: 5), "the icon's menu is open")
         shot("home-screen-action-dark")
@@ -165,7 +165,7 @@ final class ReachUITests: XCTestCase {
     /// one line with no stand-in asked for and `-wallet NO`.
     func testWithNoWalletArgumentTheHomeScreenMenuStillHasAsk() {
         app.launchForTest(bare)
-        XCTAssertTrue(app.buttons["ask-button"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["menu-button"].waitForExistence(timeout: 15), "the app is up")
         openTheIconMenu()
         XCTAssertTrue(springboard.buttons["Remove App"].waitForExistence(timeout: 5), "the icon's menu is open")
         XCTAssertTrue(springboard.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Ask")).firstMatch.waitForExistence(timeout: 5))
@@ -191,7 +191,7 @@ final class ReachUITests: XCTestCase {
     /// "Ask" from the Shortcuts app opens Pantessa at the blank prompt, and runs nothing.
     func testTheAskShortcutOpensTheBlankPrompt() {
         app.launchForTest(on)
-        XCTAssertTrue(app.buttons["ask-button"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["menu-button"].waitForExistence(timeout: 15), "the app is up")
         openPantessaInShortcuts()
         XCTAssertTrue(shortcuts.staticTexts["Ask"].exists)
         shot("shortcuts-dark")
@@ -205,7 +205,7 @@ final class ReachUITests: XCTestCase {
     /// "Open a chart" asks which market, then opens that chart. Nothing is asked of the prompt.
     func testTheChartShortcutOpensTheChart() {
         app.launchForTest(plain)
-        XCTAssertTrue(app.buttons["ask-button"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["menu-button"].waitForExistence(timeout: 15), "the app is up")
         openPantessaInShortcuts()
         shortcuts.buttons["chart.xyaxis.line"].tap()      // the tile's own button, named by its symbol
         XCTAssertTrue(springboard.staticTexts["Which market?"].waitForExistence(timeout: 15))
@@ -235,7 +235,7 @@ final class ReachUITests: XCTestCase {
     /// the icon is there on every start, so that line now says the prompt itself is closed.)
     func testTheChartShortcutOpensTheChartFromAClosedApp() {
         app.launchForTest(plain)
-        XCTAssertTrue(app.buttons["ask-button"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["menu-button"].waitForExistence(timeout: 15), "the app is up")
         app.terminate()
         openPantessaInShortcuts()
         shortcuts.buttons["chart.xyaxis.line"].tap()

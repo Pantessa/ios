@@ -51,8 +51,13 @@ final class ChatUITests: XCTestCase {
         }
         // Pairing on launch lands on Links; the chart is a second launch, still connected.
         app.launchForTest(["-apiBase", base, "-resetAccount", "YES", "-pairCode", code])
-        let connected = expectation(for: NSPredicate(format: "value == 'Connected'"), evaluatedWith: app.buttons["account-button"])
+        // Re-pinned (squad ios-seamless): the account is the menu's head, `menu-account`.
+        XCTAssertTrue(app.navigationBars["Links"].waitForExistence(timeout: 20))
+        app.terminate()
+        app.launchForTest(["-apiBase", base, "-menu", "YES"])
+        let connected = expectation(for: NSPredicate(format: "exists == true"), evaluatedWith: app.buttons["menu-account"])
         wait(for: [connected], timeout: 20)
+        XCTAssertNotEqual(app.buttons["menu-account"].value as? String, "Not logged in")
         app.terminate()
         app.launchForTest(["-apiBase", base, "-chart", "ETH"])
         openChat()

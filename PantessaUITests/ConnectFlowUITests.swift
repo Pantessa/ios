@@ -49,6 +49,25 @@ final class ConnectFlowUITests: XCTestCase {
         XCTAssertTrue(app.buttons["connect-email"].waitForExistence(timeout: 5))
     }
 
+    /// The account screen is behind the menu's head (squad ios-seamless, 2026-12-08): the
+    /// "Account" button on Links is gone. Leave the Links page, open the menu, press the head.
+    private func openAccount() {
+        if app.buttons["shell-back"].waitForExistence(timeout: 5) { app.buttons["shell-back"].tap() }
+        XCTAssertTrue(app.buttons["menu-button"].waitForExistence(timeout: 10))
+        app.buttons["menu-button"].tap()
+        XCTAssertTrue(app.buttons["menu-account"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.buttons["menu-account"].value as? String, "Connected")
+        app.buttons["menu-account"].tap()
+    }
+
+    /// Why the two web sign-in sheet tests cannot run (squad ios-seamless, 2026-12-08): with
+    /// the wallet in every build, `connect-email` opens the in-app email field of the wallet's
+    /// own sign-in, not the web sign-in sheet. The web sheet (`WebSignIn`, reached at
+    /// `AccountFlow.swift` only when no wallet is injected) has no door in the app while
+    /// `RootView` injects the wallet. Whether it should keep one is a question for Nate
+    /// (`qa.md`). Not rewritten: that would be a product change.
+    private static let noWebSheetDoor = "The web sign-in sheet has no door in the app since one-app (2026-12-08): connect-email opens the wallet's in-app email sign-in. Product question for Nate in qa.md."
+
     /// The system asks once whether Pantessa may use the site to sign in.
     private func allowSignInSheet() {
         let allow = springboard.buttons["Continue"]
@@ -56,6 +75,7 @@ final class ConnectFlowUITests: XCTestCase {
     }
 
     func testSignInThroughTheSheet() throws {
+        throw XCTSkip(Self.noWebSheetDoor)
         launch()
         openSheet()
         app.buttons["connect-email"].tap()
@@ -72,7 +92,8 @@ final class ConnectFlowUITests: XCTestCase {
         shot("connected-signed-in")
     }
 
-    func testClosingTheSignInSheetIsNotAnError() {
+    func testClosingTheSignInSheetIsNotAnError() throws {
+        throw XCTSkip(Self.noWebSheetDoor)
         launch()
         openSheet()
         app.buttons["connect-email"].tap()
@@ -121,18 +142,19 @@ final class ConnectFlowUITests: XCTestCase {
         shot("connected-paired")
 
         // The sheet closes by itself a beat after connecting.
-        XCTAssertTrue(app.buttons["Account"].waitForExistence(timeout: 10), "the Links tab is the connected one")
         sleep(3)
         shot("links-connected")
         XCTAssertFalse(app.staticTexts["Pantessa sent something this version of the app cannot read."].exists)
 
-        app.buttons["Account"].tap()
+        openAccount()
         XCTAssertTrue(app.buttons["sign-out"].waitForExistence(timeout: 5))
         app.buttons["sign-out"].tap()
         sleep(1)
         shot("sign-out-confirm")
         app.buttons.matching(identifier: "Sign out").allElementsBoundByIndex.last?.tap()
-        XCTAssertTrue(app.buttons["links-door"].waitForExistence(timeout: 10), "signed out")
+        XCTAssertTrue(app.buttons["menu-button"].waitForExistence(timeout: 10), "signed out, the sheet closed")
+        app.buttons["menu-button"].tap()
+        XCTAssertEqual(app.buttons["menu-account"].value as? String, "Not logged in")
         XCTAssertFalse(app.descendants(matching: .any)["account-notice"].exists, "signing out yourself needs no notice")
 
         // The site forgot the phone too: a relaunch stays signed out.
@@ -162,12 +184,11 @@ final class ConnectFlowUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Connected"].waitForExistence(timeout: 15))
 
         // Leave the server tidy: sign out, which removes this phone there.
-        // The sheet closed by itself; the account screen is behind the account button.
-        XCTAssertTrue(app.buttons["Account"].waitForExistence(timeout: 10))
-        app.buttons["Account"].tap()
+        // The sheet closed by itself; the account screen is behind the menu's head.
+        openAccount()
         XCTAssertTrue(app.staticTexts["Paired with your computer"].waitForExistence(timeout: 5))
         app.buttons["sign-out"].tap()
         app.buttons.matching(identifier: "Sign out").allElementsBoundByIndex.last?.tap()
-        XCTAssertTrue(app.buttons["links-door"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["menu-button"].waitForExistence(timeout: 15))
     }
 }

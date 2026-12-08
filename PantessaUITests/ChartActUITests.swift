@@ -6,7 +6,7 @@ import XCTest
 /// for candles and the price.
 final class ChartActUITests: XCTestCase {
     private let app = XCUIApplication()
-    private let walletOn = ["-wallet", "YES", "-walletPreview", "ready", "-demoLinks", "YES", "-walletBalances", "sample"]
+    private let walletOn = ["-walletPreview", "ready", "-demoLinks", "YES", "-walletBalances", "sample"]
 
     override func setUpWithError() throws { continueAfterFailure = false }
 

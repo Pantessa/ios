@@ -5,23 +5,24 @@ import XCTest
 /// (`MockSigner`, "Demo, nothing is sent"). No real wallet, no network send.
 final class WalletTabUITests: XCTestCase {
     private let app = XCUIApplication()
-    private let wallet = ["-wallet", "YES", "-walletPreview", "ready", "-demoLinks", "YES", "-walletBalances", "sample"]
+    private let wallet = ["-walletPreview", "ready", "-demoLinks", "YES", "-walletBalances", "sample"]
 
     override func setUpWithError() throws { continueAfterFailure = false }
 
-    /// Was `testSwitchOffHasNoWalletTab`. One app (2026-12-08): four tabs with no wallet
+    /// Was `testSwitchOffHasNoWalletTab`. One app (2026-12-08): two tabs (Markets, Wallet;
+    /// Links and About are pages behind the menu since squad ios-seamless) with no wallet
     /// argument, `-wallet NO` (now ignored) hides nothing, and `-tab wallet` lands on Wallet.
     /// A simulator launch like this runs on the stand-in wallet, signed out.
     func testAPlainLaunchHasTheWalletTab() {
         app.launchForTest([])
         XCTAssertTrue(app.tabBars.buttons["Markets"].waitForExistence(timeout: 15))
         XCTAssertTrue(app.tabBars.buttons["Wallet"].exists)
-        XCTAssertEqual(app.tabBars.buttons.count, 4)
+        XCTAssertEqual(app.tabBars.buttons.count, 2)
         XCTAssertTrue(app.tabBars.buttons["Markets"].isSelected)
         app.terminate()
         app.launchForTest(["-wallet", "NO", "-tab", "wallet"])
         XCTAssertTrue(app.tabBars.buttons["Wallet"].waitForExistence(timeout: 15))
-        XCTAssertEqual(app.tabBars.buttons.count, 4)
+        XCTAssertEqual(app.tabBars.buttons.count, 2)
         XCTAssertTrue(app.tabBars.buttons["Wallet"].isSelected)
     }
 
@@ -57,7 +58,7 @@ final class WalletTabUITests: XCTestCase {
 
     /// The wallet session ended but the account is connected: balances stay, Send asks to log in.
     func testSignedOutWalletStillReadsAndAsksToLogIn() {
-        app.launchForTest(["-wallet", "YES", "-walletPreview", "signedout", "-demoLinks", "YES", "-walletBalances", "sample", "-tab", "wallet"])
+        app.launchForTest(["-walletPreview", "signedout", "-demoLinks", "YES", "-walletBalances", "sample", "-tab", "wallet"])
         XCTAssertTrue(app.buttons["wallet-tab-send"].waitForExistence(timeout: 15))
         XCTAssertEqual(app.buttons["wallet-tab-send"].label, "Log in to send")
         XCTAssertEqual(app.staticTexts["wallet-tab-note"].label, "This iPhone can read this wallet. Log in to your wallet to send or receive here.")
@@ -66,7 +67,7 @@ final class WalletTabUITests: XCTestCase {
 
     // MARK: Security M3: an address is "yours" only if this iPhone can sign for it
 
-    private let readOnly = ["-wallet", "YES", "-walletPreview", "signedout", "-demoLinks", "YES", "-tab", "wallet"]
+    private let readOnly = ["-walletPreview", "signedout", "-demoLinks", "YES", "-tab", "wallet"]
 
     /// The account's address is only what the site named (a paired phone can be shown anyone's
     /// wallet). With no wallet session it is read, never shown, copied or offered in Receive.
@@ -110,7 +111,7 @@ final class WalletTabUITests: XCTestCase {
     }
 
     func testAFailedReadSaysSo() {
-        app.launchForTest(["-wallet", "YES", "-walletPreview", "ready", "-demoLinks", "YES", "-walletBalances", "error", "-tab", "wallet"])
+        app.launchForTest(["-walletPreview", "ready", "-demoLinks", "YES", "-walletBalances", "error", "-tab", "wallet"])
         XCTAssertTrue(app.descendants(matching: .any)["wallet-tab-failed"].waitForExistence(timeout: 15))
         XCTAssertTrue(app.buttons["Try again"].exists)
     }
@@ -243,7 +244,7 @@ final class WalletTabUITests: XCTestCase {
 
     /// An empty wallet: one thing to do (Receive), and what the app can do once it holds something.
     func testAnEmptyWalletSaysHowToFillIt() {
-        app.launchForTest(["-wallet", "YES", "-walletPreview", "ready", "-demoLinks", "YES", "-walletBalances", "empty", "-tab", "wallet"])
+        app.launchForTest(["-walletPreview", "ready", "-demoLinks", "YES", "-walletBalances", "empty", "-tab", "wallet"])
         XCTAssertTrue(app.staticTexts["Nothing here yet."].waitForExistence(timeout: 15))
         XCTAssertEqual(app.staticTexts["wallet-tab-total"].label, "Total $0.00")
         XCTAssertTrue(app.staticTexts["Send ETH or USDC on Base to your address. The app can send and swap those two. Everything else moves on pantessa.com."].exists)
@@ -305,7 +306,7 @@ final class WalletTabUITests: XCTestCase {
     /// The router's "send" is the Send button and no more: signed out of the wallet it asks
     /// to log in, and no send form opens.
     func testTheRouterSendStillAsksToLogIn() {
-        app.launchForTest(["-wallet", "YES", "-walletPreview", "signedout", "-demoLinks", "YES", "-walletBalances", "sample",
+        app.launchForTest(["-walletPreview", "signedout", "-demoLinks", "YES", "-walletBalances", "sample",
                            "-tab", "wallet", "-walletPlace", "send:ETH"])
         XCTAssertTrue(app.buttons["Cancel"].waitForExistence(timeout: 15))
         XCTAssertFalse(app.buttons["send.review"].exists)

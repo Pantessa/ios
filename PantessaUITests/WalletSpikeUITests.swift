@@ -26,8 +26,15 @@ final class WalletSpikeUITests: XCTestCase {
         shot("wallet-core-diagnostics-off")
     }
 
-    func testBadEmailIsRefusedWithReadableError() {
-        app.launchForTest(["-walletSpike", "YES", "-wallet", "YES"])
+    /// Skipped (squad ios-seamless, lane qa, 2026-12-08). The email field only appears when
+    /// the REAL Coinbase client has started, and the one argument that starts it in a
+    /// simulator is `-wallet YES`, which no test may pass any more (security L12: it talks to
+    /// Coinbase). The diagnostics screen has no stand-in for its sign-in step, so there is
+    /// nothing honest left for this test to run. The refusal of a bad address is a local rule;
+    /// try it by hand on a phone (`qa-by-hand.md`) or give the spike screen a stand-in.
+    func testBadEmailIsRefusedWithReadableError() throws {
+        throw XCTSkip("Needs the real Coinbase client (-wallet YES), which tests never start (security L12).")
+        app.launchForTest(["-walletSpike", "YES"])
         let field = app.textFields["wallet.email"]
         XCTAssertTrue(field.waitForExistence(timeout: 20), "SDK started and the sign-in step is shown")
         shot("wallet-core-diagnostics-on")
