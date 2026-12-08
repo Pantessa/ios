@@ -4,6 +4,8 @@ struct LinksView: View {
     @Environment(Account.self) private var account
     @Environment(LinksStore.self) private var store
     @Environment(\.scenePhase) private var scenePhase
+    /// The frame this page is shown in (squad ios-seamless). Nil in a harness.
+    @Environment(ShellState.self) private var shell: ShellState?
 
     @State private var showConnect: Bool = {
         #if DEBUG
@@ -38,14 +40,11 @@ struct LinksView: View {
             .background(Palette.background)
             .screenTitle("Links")
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) { AccountButton() }
-                // Squad ios-act: Ask is on every tab, so a request is answered where the person is.
-                #if DEBUG
-                if Features.wallet {
-                    ToolbarItem(placement: .topBarTrailing) { AskButton() }
-                }
-                #endif
+                // Links is a page behind the left menu: back goes to where the person was.
+                ToolbarItem(placement: .topBarLeading) { ShellBackButton() }
             }
+            // With a link's page pushed, a swipe from the left edge is this stack's back swipe.
+            .onChange(of: path.count, initial: true) { shell?.pageDepth = path.count }
             .navigationDestination(for: CreatorLink.self) { LinkDetailView(link: $0) }
             .refreshable { await store.refresh(key: account.bearer) }
             .task(id: PollKey(key: account.connectionID, active: scenePhase == .active)) {
@@ -60,8 +59,11 @@ struct LinksView: View {
                 }
             }
             // A pair link or a sign-in callback opened the app: show what is happening.
+            // Once per link: this screen is made again each time it opens.
             .onChange(of: account.attention, initial: true) {
-                if account.attention > 0 { open(.manual) }
+                guard account.attention > (shell?.attentionSeen ?? 0) else { return }
+                shell?.attentionSeen = account.attention
+                open(.manual)
             }
             .accountFlow(isPresented: $showConnect, reason: flowReason)
             #if DEBUG

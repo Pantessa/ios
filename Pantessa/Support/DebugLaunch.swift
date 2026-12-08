@@ -347,5 +347,11 @@ enum DebugLaunch {
     /// send of 5 USDC, before the site's activity list has it. Nothing is sent.
     static var walletSent: Bool { defaults.bool(forKey: "walletSent") }
     // END lane wallet
+
+    // BEGIN lane shell (squad ios-seamless)
+    /// `-menu YES`: the left menu is open at launch. `-tab links|about` still works: it
+    /// opens that page, which is behind the menu now and no longer a tab.
+    static var menu: Bool { defaults.bool(forKey: "menu") }
+    // END lane shell
 }
 #endif

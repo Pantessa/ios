@@ -1,17 +1,14 @@
 import SwiftUI
 
+// Squad ios-seamless: About is a page behind the left menu, not a tab. The account, the
+// site, X, Telegram, privacy, terms and the version are in the menu now, so they are not
+// repeated here. What is left is what Pantessa is, and the few things to read.
 struct AboutView: View {
-    @Environment(Account.self) private var account
-    @State private var showAccount = false
+    /// The frame this page is shown in. Nil in a harness.
+    @Environment(ShellState.self) private var shell: ShellState?
     #if DEBUG
     @State private var walletOn = Features.wallet
     #endif
-    private var version: String {
-        let info = Bundle.main.infoDictionary
-        let short = info?["CFBundleShortVersionString"] as? String ?? "1.0"
-        let build = info?["CFBundleVersion"] as? String ?? "1"
-        return "\(short) (\(build))"
-    }
 
     var body: some View {
         NavigationStack {
@@ -19,40 +16,11 @@ struct AboutView: View {
                 VStack(alignment: .leading, spacing: 28) {
                     header
 
-                    section("Account") {
-                        Button { showAccount = true } label: {
-                            rowLabel(
-                                account.isConnected
-                                    ? "Connected as \(account.address.map(WalletAddress.short) ?? "your account")"
-                                    : "Create an account or log in",
-                                icon: account.isConnected ? "person.crop.circle.fill" : "person.crop.circle",
-                                trailing: "chevron.right"
-                            )
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("about-account")
+                    VStack(spacing: 0) {
                         Hairline()
-                        if account.isConnected {
-                            SignOutButton()
-                                .padding(.top, 12)
-                        }
-                    }
-
-                    section("Pantessa") {
-                        row("Open pantessa.com", icon: "safari", url: Site.base)
                         row("How links work", icon: "link", url: Site.linksDocs)
                         row("Creator earnings", icon: "dollarsign.circle", url: Site.earningsDocs)
-                    }
-
-                    section("Talk to us") {
                         row("hello@pantessa.com", icon: "envelope", url: Site.email)
-                        row("@askPantessa on X", icon: "at", url: Site.x)
-                        row("Telegram", icon: "paperplane", url: Site.telegram)
-                    }
-
-                    section("Legal") {
-                        row("Privacy", icon: "hand.raised", url: Site.privacy)
-                        row("Terms", icon: "doc.text", url: Site.terms)
                         row("Formerly Yeetful", icon: "arrow.triangle.2.circlepath", url: Site.rebrand)
                     }
 
@@ -61,13 +29,6 @@ struct AboutView: View {
                             .font(.ui(.footnote))
                             .foregroundStyle(Palette.muted)
                             .fixedSize(horizontal: false, vertical: true)
-                        HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            Text("Version").kitLabel()
-                            Text(version)
-                                .font(.mono(.footnote))
-                                .foregroundStyle(Palette.text)
-                        }
-                        .accessibilityElement(children: .combine)
                         Text("Yeetful, Inc. dba Pantessa.")
                             .font(.ui(.footnote))
                             .foregroundStyle(Palette.muted)
@@ -92,6 +53,9 @@ struct AboutView: View {
                         Hairline()
                         NavigationLink {
                             WalletSpikeView()
+                                // Pushed: a swipe from the left edge is this stack's back swipe.
+                                .onAppear { shell?.pageDepth = 1 }
+                                .onDisappear { shell?.pageDepth = 0 }
                         } label: {
                             HStack(spacing: 12) {
                                 Image(systemName: "hammer")
@@ -123,15 +87,10 @@ struct AboutView: View {
             .debugScrollBottom()
             .background(Palette.background)
             .screenTitle("About")
-            // Squad ios-act: Ask is on every tab. Switch on only.
-            #if DEBUG
             .toolbar {
-                if Features.wallet {
-                    ToolbarItem(placement: .topBarTrailing) { AskButton() }
-                }
+                // A page behind the left menu: back goes to where the person was.
+                ToolbarItem(placement: .topBarLeading) { ShellBackButton() }
             }
-            #endif
-            .accountFlow(isPresented: $showAccount, reason: .manual)
         }
     }
 
@@ -161,15 +120,11 @@ struct AboutView: View {
                 .foregroundStyle(Palette.text)
                 .fixedSize(horizontal: false, vertical: true)
 
-            Text("Check charts and your links here. Trades are built on pantessa.com and signed in your own wallet. Pantessa never holds your money.")
+            Text("Charts, a wallet and your links in one app. Every trade is signed in a wallet only you control. Pantessa never holds your money.")
                 .font(.ui(.subheadline))
                 .foregroundStyle(Palette.muted)
                 .fixedSize(horizontal: false, vertical: true)
-
-            Text("To see your own links, log in here or pair with a computer where you are already signed in. \(AccountFlow.promise)")
-                .font(.ui(.subheadline))
-                .foregroundStyle(Palette.muted)
-                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("about-what")
         }
         .padding(.top, 8)
     }

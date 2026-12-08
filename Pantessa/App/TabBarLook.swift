@@ -5,9 +5,12 @@ import UIKit
 // areas, VoiceOver, large-content viewer, the system material all stay); we
 // only give it our own glyphs, drawn from the Cut P tile, and Geist labels.
 // The picked tab takes the app tint (violet); no glow, no custom background.
+//
+// Squad ios-seamless: the bar holds two tabs, Markets and Wallet. Links and About moved
+// to the left menu, and their glyphs went with them.
 
 enum TabGlyph {
-    case markets, wallet, links, about
+    case markets, wallet
 
     /// 25 pt template image: the tab bar tints it (muted, or violet when picked).
     /// Picked tabs get the filled version, like SF Symbols' `.fill` variants.
@@ -48,30 +51,6 @@ enum TabGlyph {
                     body.stroke()
                     clasp.fill()
                 }
-            case .links:
-                // Two cut tiles overlapping on the diagonal: one thing joined to another.
-                let back = Self.cut(CGRect(x: 1.75, y: 1.75, width: 13.5, height: 13.5), cut: 3.4)
-                back.lineWidth = 1.75
-                back.stroke()
-                let front = Self.cut(CGRect(x: 9.75, y: 9.75, width: 13.5, height: 13.5), cut: 3.4)
-                if filled {
-                    front.fill()
-                } else {
-                    front.lineWidth = 1.75
-                    front.stroke()
-                }
-            case .about:
-                // One cut tile with an "i" in it.
-                let tile = Self.cut(CGRect(x: 2.5, y: 2.5, width: 20, height: 20), cut: 5)
-                if filled {
-                    tile.fill()
-                    UIGraphicsGetCurrentContext()?.setBlendMode(.clear)
-                } else {
-                    tile.lineWidth = 1.75
-                    tile.stroke()
-                }
-                UIBezierPath(rect: CGRect(x: 11.25, y: 7.0, width: 2.5, height: 2.5)).fill()
-                UIBezierPath(rect: CGRect(x: 11.25, y: 11.0, width: 2.5, height: 7.0)).fill()
             }
         }
         return image.withRenderingMode(.alwaysTemplate)
