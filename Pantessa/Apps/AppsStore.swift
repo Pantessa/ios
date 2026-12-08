@@ -1,4 +1,3 @@
-#if DEBUG
 import Foundation
 import Observation
 
@@ -117,4 +116,3 @@ final class AppsStore {
         }
     }
 }
-#endif

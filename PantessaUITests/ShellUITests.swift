@@ -6,9 +6,9 @@ import XCTest
 final class ShellUITests: XCTestCase {
     private let app = XCUIApplication()
     /// A stand-in wallet and the sample account.
-    private let on = ["-wallet", "YES", "-walletPreview", "ready", "-demoLinks", "YES", "-walletBalances", "sample"]
+    private let on = ["-walletPreview", "ready", "-demoLinks", "YES", "-walletBalances", "sample"]
     /// The same app with nobody connected.
-    private let nobody = ["-wallet", "YES", "-walletPreview", "signedout", "-resetAccount", "YES"]
+    private let nobody = ["-walletPreview", "signedout", "-resetAccount", "YES"]
 
     override func setUpWithError() throws { continueAfterFailure = false }
 

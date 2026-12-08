@@ -137,35 +137,31 @@ struct AskLinkTests {
     }
 }
 
-/// What the router is asked for. In unit tests the wallet switch is off (as in every
-/// simulator run that does not ask for it), so the switch-on half of `router.ask` is
-/// pinned in `ReachUITests`, in the running app.
+/// What the router is asked for. There is no switch any more (one app, 2026-12-08): an
+/// ask link always reaches the prompt, in every build.
 @MainActor
 struct ReachRouterTests {
     private let link = AskLink(url: URL(string: "pantessa://ask?q=buy%20%245%20of%20ETH")!)!
 
-    @Test func withTheSwitchOffAnAskLinkDoesNothing() {
-        #expect(Features.wallet == false)
-        for tab in [RootView.Tab.markets, .links, .about] {
+    /// Was `withTheSwitchOffAnAskLinkDoesNothing`: there is no state of the app in which
+    /// an ask link does nothing. The words are typed (marked as from outside), never run.
+    @Test func anAskLinkAlwaysReachesThePrompt() {
+        for tab in [RootView.Tab.markets, .wallet, .links, .about] {
             let router = AppRouter(tab: tab)
             router.open(link)
-            #expect(router.ask == nil)
-            #expect(router.tab == tab)
+            #expect(router.ask?.text == "buy $5 of ETH", "\(tab)")
+            #expect(router.ask?.fromOutside == true)
             #expect(router.chart == nil)
             #expect(router.wallet == nil)
         }
-        let router = AppRouter(tab: .links)
-        router.open(link, walletOn: false)
-        #expect(router.tab == .links)
-        #expect(router.ask == nil)
     }
 
-    /// With the switch on, the app goes where the Ask icon is: it stays on Markets or
-    /// Wallet, and leaves Links and About for Markets. Nothing else in the router moves.
-    @Test func withTheSwitchOnItGoesWhereTheAskIconIs() {
+    /// The app goes where the Ask icon is: it stays on Markets or Wallet, and leaves
+    /// Links and About for Markets. Nothing else in the router moves.
+    @Test func itGoesWhereTheAskIconIs() {
         for (from, to) in [(RootView.Tab.markets, RootView.Tab.markets), (.wallet, .wallet), (.links, .markets), (.about, .markets)] {
             let router = AppRouter(tab: from)
-            router.open(link, walletOn: true)
+            router.open(link)
             #expect(router.tab == to, "\(from)")
             #expect(router.chart == nil)
             #expect(router.wallet == nil)
@@ -175,9 +171,9 @@ struct ReachRouterTests {
 
 @MainActor
 struct QuickActionTests {
-    @Test func theMenuHasAskOnlyWithTheSwitchOn() {
-        #expect(QuickAction.items(walletOn: false).isEmpty)
-        let items = QuickAction.items(walletOn: true)
+    /// Was `theMenuHasAskOnlyWithTheSwitchOn`: the menu always has the one line.
+    @Test func theMenuHasAsk() {
+        let items = QuickAction.items()
         #expect(items.count == 1)
         #expect(items.first?.type == QuickAction.askType)
         #expect(items.first?.localizedTitle == "Ask")
@@ -186,18 +182,22 @@ struct QuickActionTests {
     }
 
     @Test func theActionIsTheBlankPromptAndNothingElse() {
-        #expect(QuickAction.request(forType: QuickAction.askType, walletOn: true) == .ask(.blank))
+        #expect(QuickAction.request(forType: QuickAction.askType) == .ask(.blank))
         #expect(AskLink.blank.text == "")
-        #expect(QuickAction.request(forType: QuickAction.askType, walletOn: false) == nil)
-        #expect(QuickAction.request(forType: "com.pantessa.app.send", walletOn: true) == nil)
-        #expect(QuickAction.request(forType: "", walletOn: true) == nil)
+        #expect(QuickAction.request(forType: "com.pantessa.app.send") == nil)
+        #expect(QuickAction.request(forType: "") == nil)
     }
 
-    /// The real switch is off in a unit test run: a press is refused and leaves nothing behind.
-    @Test func aPressWithTheSwitchOffLeavesNothingInTheInbox() {
-        #expect(Features.wallet == false)
+    /// Was `aPressWithTheSwitchOffLeavesNothingInTheInbox`: a press of ours leaves the blank
+    /// prompt in the inbox; a press of anything else is refused and leaves nothing.
+    @Test func aPressLeavesTheBlankPromptInTheInbox() {
+        _ = ReachInbox.shared.take()
+        let other = UIApplicationShortcutItem(type: "com.pantessa.app.send", localizedTitle: "Send")
+        #expect(QuickAction.handle(other) == false)
+        #expect(ReachInbox.shared.pending == nil)
         let item = UIApplicationShortcutItem(type: QuickAction.askType, localizedTitle: "Ask")
-        #expect(QuickAction.handle(item) == false)
+        #expect(QuickAction.handle(item) == true)
+        #expect(ReachInbox.shared.take() == .ask(.blank))
         #expect(ReachInbox.shared.pending == nil)
     }
 }
@@ -224,8 +224,7 @@ struct ReachInboxTests {
         #expect(Mirror(reflecting: ReachRequest.chart(symbol: "ETH")).children.count == 1)
     }
 
-    /// A chart request: Markets, on that chart. It needs no switch (charts are public) and
-    /// asks nothing of the prompt or the wallet.
+    /// A chart request: Markets, on that chart. It asks nothing of the prompt or the wallet.
     @Test func aChartRequestAsksTheRouterForThatChart() {
         for tab in [RootView.Tab.markets, .links, .about] {
             let router = AppRouter(tab: tab)
@@ -237,17 +236,21 @@ struct ReachInboxTests {
         }
     }
 
-    /// An ask request with the switch off (as it is in a unit test run): nothing at all.
-    @Test func anAskRequestWithTheSwitchOffDoesNothing() throws {
-        #expect(Features.wallet == false)
+    /// Was `anAskRequestWithTheSwitchOffDoesNothing`: an ask request is what an ask link
+    /// is, the words typed into the prompt where the Ask icon is.
+    @Test func anAskRequestTypesTheWordsIntoThePrompt() throws {
         let router = AppRouter(tab: .about)
         router.open(.ask(try #require(AskLink(text: "buy $5 of ETH"))))
-        #expect(router.ask == nil)
-        #expect(router.tab == .about)
+        #expect(router.ask?.text == "buy $5 of ETH")
+        #expect(router.ask?.fromOutside == true)
+        #expect(router.tab == .markets)
         #expect(router.chart == nil)
-        router.open(.ask(.blank), walletOn: true)
-        #expect(router.tab == .markets)     // the tab rule; `openAsk` itself still refuses
-        #expect(router.ask == nil)
+        // The Home Screen action: the blank prompt, which carries no words from outside.
+        let blank = AppRouter(tab: .wallet)
+        blank.open(.ask(.blank))
+        #expect(blank.tab == .wallet)
+        #expect(blank.ask?.text == "")
+        #expect(blank.ask?.fromOutside == false)
     }
 }
 

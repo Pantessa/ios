@@ -1,6 +1,3 @@
-#if DEBUG
-// Wallet tab: compiled into Debug builds only and shown only while `Features.wallet`
-// is on, like the wallet's other screens. A Release build has no Wallet tab.
 import Observation
 import SwiftUI
 import UIKit
@@ -192,7 +189,7 @@ struct WalletTabView: View {
     @Environment(AppRouter.self) private var router
     @Environment(\.scenePhase) private var scenePhase
 
-    /// The app's one read of the wallet (made in `RootView` while the switch is on).
+    /// The app's one read of the wallet (made in `RootView`).
     @Environment(WalletStore.self) private var store
     @State private var send: SendPresentation?
     /// The send sheet last opened, kept past its closing so a confirmed send is never missed.
@@ -205,7 +202,13 @@ struct WalletTabView: View {
     /// Apps (2026-12-08): what this wallet holds in Aave, CoW Swap, Uniswap and the rest.
     /// It reads; nothing in it signs.
     @State private var showApps = false
-    @State private var apps = AppsDebug.store()
+    @State private var apps: AppsStore = {
+        #if DEBUG
+        return AppsDebug.store()
+        #else
+        return AppsStore()
+        #endif
+    }()
     /// The holding whose page is open.
     @State private var holding: WalletHoldingRow?
     /// A holding the router asked for before the first read landed.
@@ -327,6 +330,7 @@ struct WalletTabView: View {
         .onChange(of: wallet?.address) { _, ready in
             if ready != nil { showWalletLogIn = false }
         }
+        #if DEBUG
         // `-sendDemo <state>`: the send sheet from fixtures, nothing sent.
         .task {
             if let state = DebugLaunch.sendDemo { present(await SendDemo.model(state)) }
@@ -341,11 +345,14 @@ struct WalletTabView: View {
             }
             router.openWallet(place)
         }
+        #endif
         // On the stack, not the list: the read also runs while Receive or Activity is on top.
         .task(id: LoadKey(address: address, active: scenePhase == .active)) {
             guard scenePhase == .active, let address else { return }
             await store.load(address)
+            #if DEBUG
             if DebugLaunch.walletSent { WalletDebug.noteSampleSend(store, from: address) }
+            #endif
         }
         // Another screen asked for a place here (`AppRouter.openWallet`).
         .onChange(of: router.wallet, initial: true) { _, place in
@@ -735,23 +742,32 @@ struct WalletTabView: View {
     }
 
     private func sendModel(_ symbol: String?, wallet: AppWallet) async -> SendModel {
-        // `-sendDemo`: the form from fixtures, nothing sent (as Ask does).
         let model: SendModel
+        #if DEBUG
+        // `-sendDemo`: the form from fixtures, nothing sent (as Ask does).
         if DebugLaunch.sendDemo != nil {
             model = await SendDemo.model("entry")
         } else {
             let prices = store.view.map(WalletHoldingRows.sendPrices) ?? [:]
             model = SendModel(usd: prices, signer: { wallet.signer })
         }
+        #else
+        let prices = store.view.map(WalletHoldingRows.sendPrices) ?? [:]
+        model = SendModel(usd: prices, signer: { wallet.signer })
+        #endif
         if let symbol = symbol?.uppercased(), SendModel.symbols.contains(symbol) { model.symbol = symbol }
         return model
     }
 
     private func tradeModel(selling symbol: String, wallet: AppWallet) async -> TradeModel {
         // `-tradeDemo`: the sheet from fixtures, nothing sent. Otherwise exactly the model Ask makes.
+        #if DEBUG
         let model = DebugLaunch.tradeDemo != nil
             ? await TradeDemo.model("entry")
             : TradeModel(symbol: "ETH", price: nil, signer: { wallet.signer })
+        #else
+        let model = TradeModel(symbol: "ETH", price: nil, signer: { wallet.signer })
+        #endif
         model.side = symbol.uppercased() == "ETH" ? .sell : .buy
         return model
     }
@@ -940,8 +956,35 @@ private struct ActivityRowView: View {
     }
 }
 
+// MARK: - The app's one read
+
+extension WalletStore {
+    /// The app's one wallet read, made by `RootView`. The store keeps itself read for the
+    /// whole app. In a Debug build `-walletBalances` and `-walletPreview` can swap in a
+    /// stand-in read or address (`WalletDebug.store()`).
+    @MainActor
+    static func forApp() -> WalletStore {
+        #if DEBUG
+        return WalletDebug.store()
+        #else
+        let store = WalletStore()
+        store.keep(address: liveAddress)
+        return store
+        #endif
+    }
+
+    /// Where the kept store finds the wallet's address, the same answer as the tab's own
+    /// `wallet?.address ?? account.address`: the app's wallet, else the address this iPhone's
+    /// connection was made for (`account.address` in UserDefaults, as `AppWallet` reads it).
+    @MainActor
+    static let liveAddress: @MainActor () -> String? = {
+        AppWallet.shared.address ?? UserDefaults.standard.string(forKey: "account.address")
+    }
+}
+
 // MARK: - Debug stand-ins (they talk to nothing)
 
+#if DEBUG
 extension WalletDebug {
     /// The app's one wallet read, made by `RootView`. `-walletBalances sample|empty|error`:
     /// the read without the network. The store keeps itself read for the whole app.
@@ -969,7 +1012,7 @@ extension WalletDebug {
             let address = previewHasAddress(mode: mode, connected: connected) ? Account(demoHandle: "sample").address : nil
             return { address }
         }
-        return { AppWallet.shared.address ?? UserDefaults.standard.string(forKey: "account.address") }
+        return WalletStore.liveAddress
     }
 
     /// The stand-in wallet (`-walletPreview`) is `RootView`'s own object and cannot be asked

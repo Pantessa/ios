@@ -6,9 +6,6 @@ import SwiftUI
 struct AboutView: View {
     /// The frame this page is shown in. Nil in a harness.
     @Environment(ShellState.self) private var shell: ShellState?
-    #if DEBUG
-    @State private var walletOn = Features.wallet
-    #endif
 
     var body: some View {
         NavigationStack {
@@ -37,20 +34,6 @@ struct AboutView: View {
                     // BEGIN spike cdp-wallet: debug builds only, never in Release.
                     #if DEBUG
                     section("Debug") {
-                        // Lane account-flow: the one switch for everything that signs or sends.
-                        Toggle(isOn: $walletOn) {
-                            Text("Wallet (in development)")
-                                .font(.ui(.body))
-                                .foregroundStyle(Palette.text)
-                        }
-                        .tint(Palette.violet)
-                        .frame(minHeight: 48)
-                        .onChange(of: walletOn) { _, on in Features.setWallet(on) }
-                        .accessibilityIdentifier("wallet-toggle")
-                        Text("Takes effect the next time the app opens.")
-                            .font(.ui(.footnote))
-                            .foregroundStyle(Palette.muted)
-                        Hairline()
                         NavigationLink {
                             WalletSpikeView()
                                 // Pushed: a swipe from the left edge is this stack's back swipe.

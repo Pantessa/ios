@@ -4,11 +4,8 @@ import SwiftUI
 import UIKit
 
 // Lane join (squad app-transact, 2026-11-30): the wallet's own screens, reached from
-// the account screen, and only while `Features.wallet` is on. Nothing here sends,
-// swaps or transfers: there is no such button anywhere in this file.
-// Compiled into Debug builds only, like the switch's on position: a Release build
-// has no wallet screens at all (decision 2). Remove the `#if` when the switch ships.
-#if DEBUG
+// the account screen. Nothing here sends, swaps or transfers: there is no such button
+// anywhere in this file.
 
 // MARK: - Where the wallet stands, for the account screen (pure)
 
@@ -132,7 +129,7 @@ enum WalletQR {
 
 // MARK: - The wallet section of the account screen
 
-/// Shown in `AccountScreen` only while `Features.wallet` is on and the app's wallet exists.
+/// Shown in `AccountScreen` when the app's wallet exists.
 struct AccountWalletSection: View {
     let wallet: AppWallet
     @State private var showCard: Bool = ["card", "receive", "methods"].contains(WalletDebug.screen ?? "")
@@ -689,5 +686,4 @@ final class PreviewWalletBackend: WalletBackend, @unchecked Sendable {
         WalletProjectInfo(mfaEnabled: true, verificationWindowSeconds: nil, requireVerificationOnLogin: false, promptEnrollmentOnLogin: false)
     }
 }
-#endif
 #endif
