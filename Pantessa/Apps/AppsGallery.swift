@@ -69,6 +69,8 @@ private struct StripStates: View {
     @State private var picked: WalletApp? = AppCatalog.app("uniswap")
     @State private var pickedOfAll: WalletApp? = AppCatalog.app("lido")
     @State private var edits = 0
+    @State private var inList: WalletApp?
+    @State private var listPicks = 0
 
     private var three: [WalletApp] { AppPicks.on(stored: nil) }
 
@@ -99,6 +101,24 @@ private struct StripStates: View {
         }
         state("No add control") {
             AppStrip(apps: three, picked: nil, onPick: { _ in })
+        }
+        state("In a list row") {
+            // The bar holds the strip in a `List` row: one press must pick one mark only.
+            List {
+                VStack(alignment: .leading, spacing: 8) {
+                    AppStrip(apps: three, picked: inList, onPick: { inList = $0; listPicks += 1 }, onEdit: nil)
+                    Text("Picks \(listPicks)")
+                        .font(.mono(.caption))
+                        .foregroundStyle(Palette.muted)
+                        .accessibilityIdentifier("apps-gallery-list-picks")
+                }
+                .listRowBackground(Palette.background)
+                .listRowInsets(EdgeInsets())
+            }
+            .listStyle(.plain)
+            .scrollDisabled(true)
+            .frame(height: 84)
+            .accessibilityIdentifier("apps-gallery-list")
         }
         state("No app on") {
             AppStrip(apps: [], picked: nil, onPick: { _ in }, onEdit: { edits += 1 })

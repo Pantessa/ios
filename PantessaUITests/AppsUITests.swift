@@ -135,6 +135,25 @@ final class AppsUITests: XCTestCase {
         XCTAssertTrue(cow.isSelected)
     }
 
+    func testInAListRowOnePressPicksOneMark() {
+        // The bar holds the strip in a list row, where a system button fires with any tap
+        // on the row. The strip's own buttons must not.
+        let app = XCUIApplication()
+        app.launchForTest(wallet + ["-walletPlace", "apps", "-appsGallery", "strip"])
+        let list = app.descendants(matching: .any)["apps-gallery-list"]
+        XCTAssertTrue(list.waitForExistence(timeout: 10))
+        app.swipeUp()
+        let cow = list.buttons["app-strip-cow"]
+        XCTAssertTrue(cow.waitForExistence(timeout: 5))
+        cow.tap()
+        XCTAssertTrue(app.staticTexts["Picks 1"].waitForExistence(timeout: 3))
+        XCTAssertTrue(cow.isSelected)
+        XCTAssertFalse(list.buttons["app-strip-uniswap"].isSelected)
+        // A tap on the row beside the marks picks nothing.
+        app.staticTexts["apps-gallery-list-picks"].tap()
+        XCTAssertTrue(app.staticTexts["Picks 1"].exists)
+    }
+
     func testTheStripsPlusAsksForThePicker() {
         let app = XCUIApplication()
         app.launchForTest(wallet + ["-walletPlace", "apps", "-appsGallery", "strip"])
