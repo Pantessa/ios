@@ -100,14 +100,11 @@ struct PantessaApp: App {
                 #endif
                 // END lane history
                 // BEGIN lane talk (squad ios-seamless): `-talk "<question>"` covers the app with the
-                // Talk screen alone (debug only). While the old hook is still in the build
-                // (`Talk/TalkBoot.m`, lane fix deletes it), that one shows the harness and this
-                // line stands back, so the harness is never up twice.
+                // Talk screen alone (debug only). This line is the harness's one way up: the
+                // launch hook it replaced (`Talk/TalkBoot.m`) is deleted.
                 #if DEBUG
                 .overlay {
-                    if let question = DebugLaunch.talk, NSClassFromString("TalkBoot") == nil {
-                        TalkHarness(question: question)
-                    }
+                    if let question = DebugLaunch.talk { TalkHarness(question: question) }
                 }
                 #endif
                 // END lane talk
