@@ -145,7 +145,7 @@ private func approveData(spender: String = routerHex, amount: String) -> String 
         Mutation(name: "intent sells a different token", native: true, step: 0, mutate: { $0 }, intent: { TradeIntent(sell: "USDC", buy: "ETH", amountHuman: $0.amountHuman, from: $0.from) }, expected: .expectMismatch("token to sell")),
         Mutation(name: "50 bps with no link slug sent", native: true, step: 0, mutate: { b in SwapBuild(summary: b.summary, quote: b.quote, fee: SwapFee(bps: 50, usd: nil, creator: nil, creatorBps: nil), steps: b.steps, refresh: b.refresh, expect: b.expect, guardrails: b.guardrails, venue: b.venue) }, expected: .feeBps),
         Mutation(name: "a creator share", native: true, step: 0, mutate: { $0.withCreator() }, intent: { var i = $0; i.linkSlug = "buy-eth"; return i }, expected: .creatorShare),
-                Mutation(name: "unsupported pair", native: true, step: 0, mutate: { $0 }, intent: { TradeIntent(sell: "DAI", buy: "USDC", amountHuman: $0.amountHuman, from: $0.from) }, expected: .unsupportedPair),
+                Mutation(name: "unsupported pair", native: true, step: 0, mutate: { $0 }, intent: { TradeIntent(sell: "CBETH", buy: "USDC", amountHuman: $0.amountHuman, from: $0.from) }, expected: .unsupportedPair),
     ]
 
     @Test(arguments: mutations)

@@ -56,20 +56,24 @@ struct AskReading: Equatable, Sendable {
     }
 
     static func line(_ trade: AskTrade) -> String {
-        switch (trade.spend, trade.amount) {
-        case ("USDC", let amount):
-            // A dollar of USDC is one USDC: "buy $5 of ETH" spends exactly 5 USDC.
-            return "Buy ETH with \(amount.digits) USDC on Base."
-        case (_, .usd(let dollars)):
-            return "Sell $\(dollars) of ETH for USDC on Base."
-        case (_, .token(let units)):
+        let spend = PinnedBase.label(trade.spend), receive = PinnedBase.label(trade.receive)
+        let spendsDollars = PinnedBase.dollarTokens.contains(trade.spend)
+        switch trade.amount {
+        case let amount where spendsDollars:
+            // A dollar of a dollar token is one of it: "buy $5 of ETH" spends exactly 5 USDC.
+            return PinnedBase.dollarTokens.contains(trade.receive)
+                ? "Sell \(amount.digits) \(spend) for \(receive) on Base."
+                : "Buy \(receive) with \(amount.digits) \(spend) on Base."
+        case .usd(let dollars):
+            return "Sell $\(dollars) of \(spend) for \(receive) on Base."
+        case .token(let units):
             // The trade sheet opens on exactly that much ETH (`TradeModel.sellExactly`) when
             // the amount has no more places than the sheet takes. A longer one is priced in
             // dollars to the cent first, so the review may show a hair less: "about".
             let places = units.split(separator: ".", omittingEmptySubsequences: false).dropFirst().first?.count ?? 0
             return places <= TradeModel.ethPlaces
-                ? "Sell \(units) ETH for USDC on Base."
-                : "Sell about \(units) ETH for USDC on Base."
+                ? "Sell \(units) \(spend) for \(receive) on Base."
+                : "Sell about \(units) \(spend) for \(receive) on Base."
         }
     }
 

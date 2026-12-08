@@ -46,7 +46,7 @@ struct AskRunner {
         try? await APIClient.shared.quote(for: symbol)?.last
     }
     var makeTrade: @MainActor (AppWallet?) async -> TradeModel = { wallet in
-        TradeModel(symbol: "ETH", price: nil, signer: { wallet?.signer })
+        TradeModel(symbol: "ETH", price: nil, canPickToken: true, signer: { wallet?.signer })
     }
     var sleep: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     var makeSend: @MainActor (AppWallet) async -> SendModel = { wallet in
@@ -72,7 +72,10 @@ struct AskRunner {
         _ = await settled()
         let model = await makeTrade(wallet)
         if model.price == nil { await model.refreshPrice() }
-        model.side = trade.spend == "ETH" ? .sell : .buy
+        // The pair as typed. A sheet that cannot take it says so; nothing is guessed.
+        guard model.setPair(spend: trade.spend, receive: trade.receive) else {
+            return .problem(GuardRefusal.unsupportedPair.sentence)
+        }
         switch trade.amount {
         case .usd(let dollars):
             model.usdText = dollars

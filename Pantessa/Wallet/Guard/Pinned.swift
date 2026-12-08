@@ -39,6 +39,50 @@ enum PinnedBase {
 
     static func token(_ symbol: String) -> Token? { tokens[symbol.uppercased()] }
 
+    // Apps slice 2 (2026-12-08): the tokens the TRADE sheet may swap, a list of its own.
+    // `tokens` above stays the SEND list (ETH and USDC): a token added here is never
+    // sendable because of it. Every address and every count of decimals is compiled in
+    // from the site's static list, read 2026-12-08:
+    //   GET https://www.pantessa.com/api/swap/allowlist (chains.8453.tokens)
+    //   website lib/chains.ts, Base `tokens`
+    // The site lists cbETH as well. It is left out on purpose: the guard has no price of
+    // its own for it (`/api/quotes` answers ETH and lists CBETH as missing), and the app
+    // does not sign a swap whose price it cannot check itself.
+    static let usdbc = "0xd9aaec86b65d86f6a7b5b1b0c42ffa531710b6ca"
+    static let dai = "0x50c5725949a6f0c72e6c4a641f24049a917db0cb"
+
+    /// The keys are the symbols as the server writes them in a quote: capitals.
+    static let swapTokens: [String: Token] = [
+        "ETH": Token(symbol: "ETH", address: weth, decimals: 18, isNative: true),
+        "WETH": Token(symbol: "WETH", address: weth, decimals: 18, isNative: false),
+        "USDC": Token(symbol: "USDC", address: usdc, decimals: 6, isNative: false),
+        "USDBC": Token(symbol: "USDBC", address: usdbc, decimals: 6, isNative: false),
+        "DAI": Token(symbol: "DAI", address: dai, decimals: 18, isNative: false),
+    ]
+    /// The order a picker lists them in.
+    static let swapOrder = ["ETH", "USDC", "DAI", "USDBC", "WETH"]
+
+    static func swapToken(_ symbol: String) -> Token? { swapTokens[symbol.uppercased()] }
+
+    /// Tokens the guard counts as one dollar each. An assumption, said on the review
+    /// screen: if one of them leaves its dollar by more than the guard's 2%, an honest
+    /// price is refused too (the guard fails closed), never signed.
+    static let dollarTokens: Set<String> = ["USDC", "USDBC", "DAI"]
+    static func isDollar(_ token: Token) -> Bool { dollarTokens.contains(token.symbol) }
+
+    /// A token as people write it: "USDbC", not the wire's "USDBC".
+    static func label(_ symbol: String) -> String {
+        let upper = symbol.uppercased()
+        return upper == "USDBC" ? "USDbC" : upper
+    }
+
+    /// True when the app may swap one for the other: both listed, and not the same
+    /// contract (ETH and WETH are one token to the pool; wrapping is not a swap).
+    static func swappable(_ a: String, _ b: String) -> Bool {
+        guard let a = swapToken(a), let b = swapToken(b) else { return false }
+        return a.address != b.address
+    }
+
     /// Uniswap v3 pool fee tiers the server scans (website lib/uniswap-venue.ts:52 `FEE_TIERS`).
     /// Any other `exactInputSingle` fee is refused (fix-ios #10).
     static let poolFees: Set<String> = ["100", "500", "3000", "10000"]

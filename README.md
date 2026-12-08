@@ -8,8 +8,8 @@ It reads the JSON routes of https://www.pantessa.com.
   message in a market's open chat (see "Chat"). A chart's "Trade X on
   pantessa.com" hands the trade to the site, where the visitor's own wallet signs.
 - **Switch on** (Debug builds only: the default on a real iPhone, `-wallet YES` in a simulator): a wallet inside the app (Coinbase's
-  embedded wallet, `CDPCore`) can sign, and ETH's chart opens a spot-swap sheet (ETH and USDC
-  on Base, through Uniswap). A fourth tab, **Wallet**, shows what the wallet holds and can send
+  embedded wallet, `CDPCore`) can sign, and ETH's chart opens a spot-swap sheet (ETH, WETH,
+  USDC, USDbC and DAI on Base, through Uniswap). A fourth tab, **Wallet**, shows what the wallet holds and can send
   and receive ETH and USDC on Base. Every send is checked by the app and confirmed with Face ID.
   **Ask**, one typed sentence, opens a trade, a send or a screen, and can be reached from the
   Home Screen, Siri and a link. See "The account flow and the wallet switch", "The trade
@@ -425,10 +425,46 @@ before Apple and Google can come back to the app.
 ## The trade sheet (switch on only)
 
 ETH's chart shows "Trade ETH" instead of the hand-off. The sheet (`Pantessa/Trade/`) does
-one thing: a spot swap between ETH and USDC on Base, through Uniswap, at a 0.2% fee. Every
+one thing: a spot swap between two of five tokens on Base (see "The pair" below), through
+Uniswap, at a 0.2% fee. Every
 other market, every other chain, perps, tokenized stocks, bridges, and creator-link trades
 (the 0.5% fee with a creator's share) stay on pantessa.com through the hand-off. The sheet
 is compiled out of Release builds.
+
+### The pair (Apps slice 2, 2026-12-08)
+
+The sheet swaps any two of **ETH, WETH, USDC, USDbC and DAI** on Base, never a token for
+itself and never ETH for WETH (one contract; wrapping is not a swap). One is the sheet's
+token (Buy / Sell), the other is "Pay with" or "Receive". A sheet opened from the Wallet tab,
+from Ask or from Uniswap's page has a "Token" line to pick it; ETH's chart keeps ETH. The
+amount is typed in dollars whatever the pair: a dollar token to the cent, ETH or WETH as that
+many dollars at the app's ETH price.
+
+- **The list is compiled in** (`PinnedBase.swapTokens`): addresses and decimals copied from the
+  site's static list (`GET /api/swap/allowlist`, read 2026-12-08), never taken from an answer.
+  It is a list of its own. The SEND list (`PinnedBase.tokens`) is still ETH and USDC.
+- **The guard is the same guard** (`TradeGuard`), with two things made general. The pair: both
+  tokens on the list and not one contract. The price: what is paid must be worth what is
+  expected back, within 2%, at the app's own prices. ETH and WETH are priced at the app's own
+  ETH quote, which must be under five minutes old. **USDC, USDbC and DAI are counted as one
+  dollar each.** That is an assumption, and the review says so. If one of them leaves its
+  dollar by more than 2%, an honest price is refused as well: the guard stops, it does not sign.
+- **A thin pool is refused.** The site builds on one Uniswap v3 pool. On 2026-12-08 its real
+  DAI to ETH build paid 3.3% under the app's ETH price, and the guard refused it
+  (`aThinPoolIsRefusedNotSigned`). That is the guard working, and it means some honest DAI
+  trades will stop on the review with "more than 2% away".
+- **Left out on purpose: cbETH**, which is on the site's list. The app has no price of its own
+  for it (`/api/quotes` does not carry it), so the guard could not check its price. And every
+  token off the static list (the site's long list from Uniswap's and Coingecko's token lists):
+  the app trusts no address a server sends it.
+- **Not widened:** the wallet's holding rows still offer "Swap" on ETH and USDC only, the chart
+  still offers the sheet on ETH only, a trade from a creator's link is still refused, and
+  nothing here touches the device token (the build route takes none).
+- **Tests.** `PantessaTests/PairFixtures.swift` holds eight REAL builds from the site's own
+  builder (run on a Mac with stand-in balances; nothing funded, signed or sent).
+  `SwapPairsTests.swift` checks each against the guard, every build against every other pair's
+  intent, WETH never taken for ETH, the price both ways, the send list, the sheet's pair and
+  Ask's sentences. `SwapPairsUITests.swift` drives the page and the sheet on stand-ins.
 
 1. **Entry.** Buy ETH (spend USDC) or Sell ETH (in dollars). "In your wallet" shows the
    balance read from Base. No wallet ready: "Log in to trade" opens THE account flow.
@@ -652,7 +688,12 @@ first real send".
 Added 2026-12-08, slice 1 of bringing the site's apps to the phone. The site's apps page lets a
 person pick apps and, for each, see what they hold there and press a sentence that the chat
 turns into a trade. The phone now has the picking and the looking. It does not have the trading:
-the only things the phone signs are still an ETH and USDC swap on Base and a send of either.
+the only things the phone signs are still a swap on Base (see "The trade sheet") and a send of
+ETH or USDC.
+
+**Slice 2 (2026-12-08): Uniswap's page has a "Swap" button.** It opens the Wallet tab's own
+trade sheet, through the same door the wallet's rows use, on "Buy ETH with USDC"; the pair is
+then picked in the sheet ("The pair", under "The trade sheet"). No other app's page has it.
 
 - **Where.** One row, "Apps", on the Wallet tab above Activity, with the marks of up to four
   apps that are on. That row is all the feature adds to a screen at rest.
@@ -664,7 +705,7 @@ the only things the phone signs are still an ETH and USDC swap on Base and a sen
   headline figure, up to six rows, up to six sentences. A card with nothing in it is its short
   title and its sentences. Pull down to read again.
 - **A sentence.** Pressing one types it into Ask (`AppRouter.openAsk`). Ask reads it back and the
-  person presses Go: an ETH and USDC swap on Base opens the trade sheet on its review, and
+  person presses Go: a swap on Base between two tokens the app swaps opens the trade sheet on its review, and
   anything else is offered to pantessa.com with the words typed in. Nothing runs from the page.
 - **The read.** `POST /api/splash` with the wallet's address and the apps' slugs, the same public
   route the site's page uses. No token goes with it. `serversOnly` leaves out the site's
@@ -730,7 +771,7 @@ person pressed the button to pantessa.com and it is two to eleven words long.
 
 | Sentence | Result |
 |---|---|
-| swap / sell / convert / trade / exchange, or buy, between ETH and USDC ("swap $1.32 worth of ETH to USDC on base", "buy $5 of ETH", "sell 0.001 ETH") | the trade sheet, filled in and already on its review when the wallet is ready |
+| swap / sell / convert / trade / exchange, or buy, between two of ETH, WETH, USDC, USDbC and DAI ("swap $1.32 worth of ETH to USDC on base", "buy $5 of ETH", "sell 0.001 ETH", "swap 5 usdc to dai"). ETH for WETH is a wrap and goes to the site | the trade sheet, filled in and already on its review when the wallet is ready |
 | send / transfer / pay ETH or USDC to an `0x` address | the send sheet, filled in and on its review |
 | chart / price / show me / open (and the like) + a market in the app's list, or the market alone ("chart BTC", "SOL price", "show me AAPL", "bitcoin") | that market's chart, on Markets |
 | "receive", "deposit", "my address"; "wallet", "balance"; "activity", "history" | Receive, the Wallet tab, the activity list, through `AppRouter` |
@@ -773,7 +814,7 @@ the chain's mark beside its name (`Wallet/Tab/ChainLogo.swift`, art in `Assets.x
 the site's own set). A chain with no mark shows a quiet dot.
 
 Not built: the apps page's own sections (each app's numbers), the chat's answers to questions,
-any token, chain or app beyond ETH and USDC on Base in the app itself, dollars on the review
+any chain but Base, any token beyond the five the app swaps (and ETH and USDC, the two it sends), dollars on the review
 of a send that was sized in dollars.
 
 ```sh

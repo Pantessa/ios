@@ -279,7 +279,9 @@ struct WalletTabView: View {
                 WalletActivityScreen(store: store)
             }
             .navigationDestination(isPresented: $showApps) {
-                if let address { AppsScreen(store: apps, address: address) }
+                // Apps slice 2: Uniswap's page opens the same trade sheet the wallet's rows do,
+                // through `start`, on "Buy ETH with USDC".
+                if let address { AppsScreen(store: apps, address: address, swap: { start(.swap("USDC")) }) }
             }
             .navigationDestination(item: $holding) { row in
                 WalletHoldingScreen(
@@ -707,7 +709,8 @@ struct WalletTabView: View {
     private enum Act {
         /// The send form, on a token if one is named.
         case send(String?)
-        /// The trade sheet, selling this token for the other one (ETH and USDC on Base).
+        /// The trade sheet, opened on selling this token for the other one of ETH and USDC
+        /// (the sheet itself can then pick any pair the app swaps).
         case swap(String)
     }
 
@@ -751,7 +754,7 @@ struct WalletTabView: View {
         // `-tradeDemo`: the sheet from fixtures, nothing sent. Otherwise exactly the model Ask makes.
         let model = DebugLaunch.tradeDemo != nil
             ? await TradeDemo.model("entry")
-            : TradeModel(symbol: "ETH", price: nil, signer: { wallet.signer })
+            : TradeModel(symbol: "ETH", price: nil, canPickToken: true, signer: { wallet.signer })
         model.side = symbol.uppercased() == "ETH" ? .sell : .buy
         return model
     }

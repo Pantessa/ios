@@ -31,6 +31,9 @@ struct AppMark: View {
 struct AppsScreen: View {
     let store: AppsStore
     let address: String
+    /// Opens the wallet's own trade sheet (slice 2). The Wallet tab owns that sheet and
+    /// its checks; this screen only asks for it. Nil: no "Swap" button.
+    var swap: (() -> Void)? = nil
 
     @State private var open: WalletApp? = AppsDebug.opened
     @State private var picking = false
@@ -70,7 +73,7 @@ struct AppsScreen: View {
         .refreshable { await store.load(address, fresh: true) }
         .task(id: address) { await store.load(address) }
         .navigationDestination(item: $open) { app in
-            AppPage(store: store, app: app, address: address)
+            AppPage(store: store, app: app, address: address, swap: app.id == "uniswap" ? swap : nil)
         }
         .sheet(isPresented: $picking) {
             AppPicker(store: store)
@@ -135,6 +138,7 @@ struct AppPage: View {
     let store: AppsStore
     let app: WalletApp
     let address: String
+    var swap: (() -> Void)? = nil
 
     @Environment(AppRouter.self) private var router: AppRouter?
 
@@ -151,6 +155,15 @@ struct AppPage: View {
                             .foregroundStyle(Palette.text)
                             .accessibilityAddTraits(.isHeader)
                         Text(app.does).font(.ui(.subheadline)).foregroundStyle(Palette.muted)
+                    }
+                }
+                if let swap {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Button(action: swap) { Text("Swap").frame(maxWidth: .infinity) }
+                            .buttonStyle(CutButtonStyle(.primary))
+                            .accessibilityIdentifier("app-swap")
+                        Text("ETH, WETH, USDC, USDbC and DAI on Base. You sign in your own wallet.")
+                            .font(.ui(.footnote)).foregroundStyle(Palette.muted)
                     }
                 }
                 if section.tiles.isEmpty {

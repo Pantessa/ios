@@ -48,7 +48,7 @@ enum GuardRefusal: Error, Hashable, Sendable {
         switch self {
         case .wrongChain: return "This step is not on Base, so the app will not sign it."
         case .expectMismatch(let field): return "Pantessa's server named a \(field) the app does not trust."
-        case .unsupportedPair: return "The app can only trade ETH and USDC on Base for now."
+        case .unsupportedPair: return "The app can only swap ETH, WETH, USDC, USDbC and DAI on Base for now, and not a token for itself."
         case .otherAddress: return "This trade was built for a different wallet than the one signing."
         case .intentMismatch(let field): return "The trade changed (\(field)) from what you reviewed."
         case .approveTarget: return "The approval is not for the token you are selling."
@@ -80,7 +80,7 @@ enum GuardRefusal: Error, Hashable, Sendable {
         case .slippageTooWide: return "This swap allows the price to slip more than Pantessa's 0.5%."
         case .minimumTooLow: return "The least you would get is too far below the price shown."
         case .noFreshPrice: return "The app has no fresh ETH price of its own to check this one against. Close this and try again."
-        case .priceOff: return "This price is more than 2% away from the ETH price the app has. The app will not sign it."
+        case .priceOff: return "This price is more than 2% away from the app's own price for these tokens. The app will not sign it."
         case .buildShape: return "This trade has a different set of steps from the one swap the app expects."
         }
     }
@@ -121,17 +121,19 @@ struct TradeGuard {
     let wallet: String
     var now: () -> Date = Date.init
 
-    private var sell: PinnedBase.Token? { PinnedBase.token(intent.sell) }
-    private var buy: PinnedBase.Token? { PinnedBase.token(intent.buy) }
+    // Apps slice 2: the swap list (`PinnedBase.swapTokens`), not the send list.
+    private var sell: PinnedBase.Token? { PinnedBase.swapToken(intent.sell) }
+    private var buy: PinnedBase.Token? { PinnedBase.swapToken(intent.buy) }
 
     /// Checks the whole build's `expect` against the pinned list and the intent.
     func checkBuild(_ build: SwapBuild) throws {
-        guard let sell, let buy, sell.symbol != buy.symbol else { throw GuardRefusal.unsupportedPair }
+        // Two listed tokens that are not one contract (ETH for WETH is a wrap, not a swap).
+        guard let sell, let buy, sell.address != buy.address else { throw GuardRefusal.unsupportedPair }
         guard same(intent.from, wallet) else { throw GuardRefusal.otherAddress }
         // fix-ios #1: one build, one swap, last. Selling ETH: [swap]. Selling a token: [swap]
         // (allowance already set) or [approve, swap]. The server's allowance reset
-        // (`v3ApprovalSteps` resetTx, website lib/uniswap-venue.ts:804) is only for tokens like
-        // USDT; USDC on Base never needs it, so [approve, approve, swap] is refused too.
+        // (`v3ApprovalSteps` resetTx, website lib/uniswap-venue.ts) is only for tokens like
+        // USDT; none of the listed tokens needs it, so [approve, approve, swap] is refused too.
         let kinds = build.steps.map(\.kind)
         guard kinds == [.swap] || (!sell.isNative && kinds == [.approve, .swap]) else { throw GuardRefusal.buildShape }
         let e = build.expect
@@ -191,7 +193,7 @@ struct TradeGuard {
         guard amount == amountIn else { throw GuardRefusal.approveAmount }
         let human = Atoms.human(amount, decimals: sell.decimals)
         return StepReading(kind: .approve, tx: canonical(to: to, data: data, value: value.canonical),
-                           line: "Allow the Uniswap router to take exactly \(human) \(sell.symbol)",
+                           line: "Allow the Uniswap router to take exactly \(human) \(PinnedBase.label(sell.symbol))",
                            notVerified: [], minimumAtoms: nil, validUntil: nil)
     }
 
@@ -277,7 +279,7 @@ struct TradeGuard {
         let minHuman = Atoms.human(minimum, decimals: buy.decimals)
         return StepReading(
             kind: .swap, tx: canonical(to: to, data: data, value: canonicalValue),
-            line: "Swap \(inHuman) \(sell.symbol) for at least \(minHuman) \(buy.symbol), to your wallet",
+            line: "Swap \(inHuman) \(PinnedBase.label(sell.symbol)) for at least \(minHuman) \(PinnedBase.label(buy.symbol)), to your wallet",
             notVerified: [],
             minimumAtoms: minimum, validUntil: validUntil)
     }
@@ -285,8 +287,9 @@ struct TradeGuard {
     // MARK: Price (fix-ios #4)
 
     /// The minimum the calldata guarantees (before the fee) must be within `floorBps` of the
-    /// build's expected output, and that expected output's implied ETH price within 2% of the
-    /// app's own fresh quote. No fresh quote: refuse, never guess.
+    /// build's expected output, and what is paid must be worth what is expected back, within
+    /// 2%, at the app's own prices: a dollar for a dollar token, the app's fresh ETH quote
+    /// for ETH and WETH. A pair with ETH in it and no fresh quote: refuse, never guess.
     private func checkPrice(quote: SwapQuote, amountIn: Decimal, payoutMin: Decimal,
                             sell: PinnedBase.Token, buy: PinnedBase.Token) throws {
         guard quote.slippageBps <= Self.maxSlippageBps else { throw GuardRefusal.slippageTooWide }
@@ -295,16 +298,25 @@ struct TradeGuard {
             throw GuardRefusal.minimumTooLow
         }
         guard payoutMin * 10_000 >= expected * Decimal(10_000 - Self.floorBps) else { throw GuardRefusal.minimumTooLow }
+        let paid = amountIn / pow(Decimal(10), sell.decimals) * (try dollars(per: sell))
+        let back = expected / pow(Decimal(10), buy.decimals) * (try dollars(per: buy))
+        guard paid > 0, back > 0 else { throw GuardRefusal.priceOff }
+        // The larger over the smaller: the same bound whichever way the trade runs.
+        let off = (paid > back ? paid / back : back / paid) - 1
+        guard off <= Self.priceTolerance else { throw GuardRefusal.priceOff }
+    }
+
+    /// The app's own dollars for one whole token. Dollar tokens are one dollar
+    /// (`PinnedBase.dollarTokens`); every other listed token is ETH or WETH, priced at the
+    /// app's own ETH quote, which must be fresh.
+    private func dollars(per token: PinnedBase.Token) throws -> Decimal {
+        if PinnedBase.isDollar(token) { return 1 }
+        guard token.address == PinnedBase.weth else { throw GuardRefusal.unsupportedPair }
         guard let reference = intent.referencePrice, reference > 0, let at = intent.referenceAt,
               now().timeIntervalSince(at) <= Self.referenceMaxAge, now().timeIntervalSince(at) >= -60 else {
             throw GuardRefusal.noFreshPrice
         }
-        // Dollars per ETH implied by the build (USDC is the dollar here).
-        let sellHuman = amountIn / pow(Decimal(10), sell.decimals)
-        let buyHuman = expected / pow(Decimal(10), buy.decimals)
-        let implied = sell.isNative ? buyHuman / sellHuman : sellHuman / buyHuman
-        let off = implied > reference ? implied / reference - 1 : 1 - implied / reference
-        guard off <= Self.priceTolerance else { throw GuardRefusal.priceOff }
+        return reference
     }
 
     /// How far "At least" (after the fee, `minimum`) sits under "You get about", in percent.
