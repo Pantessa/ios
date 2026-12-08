@@ -175,8 +175,8 @@ struct CrossingWatch: Equatable {
     static func sentence(symbol: String, _ crossings: [Crossing]) -> String? {
         switch crossings.count {
         case 0: return nil
-        case 1: return "\(symbol) crossed \(Format.price(crossings[0].level.price))."
-        case 2: return "\(symbol) crossed \(Format.price(crossings[0].level.price)) and \(Format.price(crossings[1].level.price))."
+        case 1: return "\(symbol) crossed \(Format.price(crossings[0].level.price, symbol: symbol))."
+        case 2: return "\(symbol) crossed \(Format.price(crossings[0].level.price, symbol: symbol)) and \(Format.price(crossings[1].level.price, symbol: symbol))."
         default: return "\(symbol) crossed \(crossings.count) of your levels."
         }
     }

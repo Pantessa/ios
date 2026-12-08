@@ -571,7 +571,7 @@ struct MarketRow: View {
             }
 
             VStack(alignment: .trailing, spacing: 2) {
-                Text(quote.map { Format.price($0.last) } ?? "–")
+                Text(quote.map { Format.price($0.last, symbol: market.symbol) } ?? "–")
                     .font(.mono(.body))
                     .monospacedDigit()
                     .foregroundStyle(Palette.text)
