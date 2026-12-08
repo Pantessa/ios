@@ -666,6 +666,8 @@ struct AskSheet: View {
         .padding(.leading, 16)
         .padding(.trailing, 4)
         .frame(minHeight: 48)
+        // A head is one line at every text size, like the system's own bars.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
     }
 
     // MARK: The bar
@@ -703,6 +705,10 @@ struct AskSheet: View {
         .padding(.bottom, 6)
         .frame(maxWidth: .infinity, alignment: .leading)
         .overlay(alignment: .top) { Hairline() }
+        // Above this size the line read back and the field no longer both fit over the
+        // keyboard (seen at the largest size: the field fell to one line). The sentences
+        // above the bar scroll, so they grow all the way.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility3)
     }
 
     /// Above the field: where the words came from, then the sentence read back, or what
