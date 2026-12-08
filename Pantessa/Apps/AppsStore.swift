@@ -31,12 +31,15 @@ final class AppsStore {
     private(set) var phase: Phase = .idle
     /// The cards by app id, for the wallet in `address`.
     private(set) var tiles: [String: [AppTile]] = [:]
+    /// Apps whose last read failed and that have no cards on screen.
+    private(set) var failed: Set<String> = []
+    /// The wallet the cards are for. A screen showing another wallet shows none of them.
+    private(set) var address: String?
 
     static let failedSentence = "Pantessa could not read your apps just now. Pull down to try again."
 
     @ObservationIgnored private let reader: any AppsReading
     @ObservationIgnored private let defaults: UserDefaults
-    @ObservationIgnored private var address: String?
     @ObservationIgnored private var reading: UUID?
 
     init(reader: any AppsReading = APIClient.shared, defaults: UserDefaults = .standard) {
@@ -45,12 +48,23 @@ final class AppsStore {
         on = AppPicks.read(defaults)
     }
 
-    var sections: [AppSection] {
-        on.map { AppSection(app: $0, tiles: tiles[$0.id] ?? []) }
+    /// Is this the wallet the cards were read for?
+    func holds(_ address: String) -> Bool { self.address?.lowercased() == address.lowercased() }
+
+    /// The apps that are on, with this wallet's cards. Another wallet's cards are never shown.
+    func sections(for address: String) -> [AppSection] {
+        on.map { section($0, for: address) }
     }
 
-    func section(_ id: String) -> AppSection? {
-        AppCatalog.app(id).map { AppSection(app: $0, tiles: tiles[$0.id] ?? []) }
+    func section(_ app: WalletApp, for address: String) -> AppSection {
+        AppSection(app: app, tiles: holds(address) ? tiles[app.id] ?? [] : [])
+    }
+
+    /// Still waiting for this app's first cards.
+    func isReading(_ app: WalletApp, for address: String) -> Bool {
+        guard isOn(app) else { return false }
+        if !holds(address) { return true }
+        return tiles[app.id] == nil && !failed.contains(app.id)
     }
 
     func isOn(_ app: WalletApp) -> Bool { on.contains(app) }
@@ -67,6 +81,7 @@ final class AppsStore {
         if self.address?.lowercased() != address.lowercased() {
             // Another wallet: never show one wallet's positions under another's address.
             tiles = [:]
+            failed = []
             phase = .idle
             self.address = address
         }
@@ -84,14 +99,21 @@ final class AppsStore {
             for app in wanted {
                 // Only cards for a slug that was asked for: an answer cannot add an app.
                 tiles[app.id] = read.filter { app.owns(slug: $0.slug) }
+                failed.remove(app.id)
             }
             phase = .loaded
         } catch is CancellationError {
-            return
+            // The screen that asked went away. Nothing is on its way now, so the next
+            // screen's read starts clean instead of waiting on this one for ever.
+            if reading == id {
+                reading = nil
+                if phase == .loading { phase = .idle }
+            }
         } catch {
-            guard reading == id else { return }
-            // Cards already on screen stay; a first read that fails says so.
-            if tiles.isEmpty { phase = .failed(Self.failedSentence) }
+            guard reading == id, self.address?.lowercased() == address.lowercased() else { return }
+            // Cards already on screen stay; an app with none says its read failed.
+            for app in wanted where tiles[app.id] == nil { failed.insert(app.id) }
+            phase = tiles.isEmpty ? .failed(Self.failedSentence) : .loaded
         }
     }
 }

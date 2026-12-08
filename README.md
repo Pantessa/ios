@@ -671,9 +671,15 @@ the only things the phone signs are still an ETH and USDC swap on Base and a sen
   wallet-wide cards, and the phone drops the recurring-buys card and any sentence about a
   recurring buy (`AppAskRule`): the app does not offer them.
 - **A stranger's text.** A card can hold an NFT's name, a proposal's title or a token's symbol.
-  It is shown as one line of plain text and is never a link. A sentence that names an address
-  or holds a link is not carried to Ask, so a card cannot put somebody's address in the send
-  sheet. An answer cannot add an app that was not asked for (`AppsStore.load`).
+  It is shown as one line of plain text and is never a link. A sentence is not carried to Ask
+  (`AppAskRule.carried`) when Ask would read it as a send, when it asks to move something to
+  someone, or when it names an address ("0x" or "0X", fullwidth digits), a link or a name like
+  "bob.eth". So a card cannot put a recipient in the send sheet or in the site's chat. A
+  sentence Ask would turn into a trade is shown as the sentence itself, whatever label the
+  card gave it. An answer cannot add an app that was not asked for, and one wallet's cards are
+  never shown for another (`AppsStore`).
+- **Release.** No Apps code is in a Release build. The ten marks are in the asset catalog of
+  every build, unused in Release.
 - **Not there yet.** NEAR Intents sends no card, so its page is empty. No card shows a chart of
   its numbers. The app list is compiled in (`AppCatalog`), not read from the site's directory.
 

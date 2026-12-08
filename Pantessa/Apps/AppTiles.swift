@@ -55,7 +55,17 @@ enum AppText {
             .split(separator: " ", omittingEmptySubsequences: true)
             .joined(separator: " ")
         guard !flat.isEmpty else { return nil }
-        return flat.count > max ? String(flat.prefix(max - 1)) + "\u{2026}" : flat
+        return cut(named(flat), max)
+    }
+
+    /// The company's former name never reaches a person: the site's own rule for a server's
+    /// name (`cleanServerName`), applied to everything it sends.
+    private static func named(_ text: String) -> String {
+        text.replacingOccurrences(of: "yeetful", with: "Pantessa", options: .caseInsensitive)
+    }
+
+    private static func cut(_ flat: String, _ max: Int) -> String {
+        flat.count > max ? String(flat.prefix(max - 1)) + "\u{2026}" : flat
     }
 
     /// A token amount the site sent as a long decimal string: "5.836636564042253" → "5.8366".
@@ -69,27 +79,64 @@ enum AppText {
 
 /// Which of the site's sentences the phone carries to its prompt.
 enum AppAskRule {
-    private static let address = try! NSRegularExpression(pattern: "0x[0-9a-fA-F]{8,}")
-    /// The app does not offer recurring buys, so it does not offer the site's sentences
-    /// about them either.
+    private static let address = try! NSRegularExpression(pattern: "0x[0-9a-f]{8,}", options: [.caseInsensitive])
+    /// A name that could stand for an address or a site: "bob.eth", "example.com".
+    private static let name = try! NSRegularExpression(pattern: "[\\p{L}\\p{N}_-]\\.\\p{L}{2,}", options: [.caseInsensitive])
+    /// The app does not offer recurring buys, so it does not show the site's words about
+    /// them either: not a sentence, not a row, not a card.
     private static let recurring = try! NSRegularExpression(
-        pattern: "\\b(dca|dcas|recurring|autopilot|autonomous|daily|weekly|monthly|every\\s+(day|week|month|hour))\\b",
+        pattern: "\\b(dca|dcas|recurring|autopilot|autonomous|auto-?buy|schedule[ds]?|hourly|daily|weekly|monthly|(every|each)\\s+(day|week|month|hour))\\b",
         options: [.caseInsensitive])
+
+    /// The same for a row, a title or a caption, where "daily" alone is innocent
+    /// ("rebasing daily"): only the words that name the product.
+    private static let recurringNamed = try! NSRegularExpression(
+        pattern: "\\b(dca|dcas|recurring|autopilot|auto-?buy)\\b", options: [.caseInsensitive])
+    /// A sentence that asks to move something to someone: "pay 5 USDC to bob".
+    private static let toSomeone = try! NSRegularExpression(
+        pattern: "^\\W*(please\\s+)?(send|transfer|pay)\\b.*\\bto\\b", options: [.caseInsensitive])
+
+    /// Is this sentence or label about a recurring buy?
+    static func isRecurring(_ text: String?) -> Bool { matches(recurring, text) }
+    /// Does this row, title or caption name the recurring-buys product?
+    static func namesRecurring(_ text: String?) -> Bool { matches(recurringNamed, text) }
+
+    private static func matches(_ pattern: NSRegularExpression, _ text: String?) -> Bool {
+        guard let text else { return false }
+        return pattern.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil
+    }
 
     /// The sentence as it will be typed, or nil when it is not carried:
     ///   - longer than the prompt reads, or empty
-    ///   - names an address (a card's text can come from a stranger; a sentence from a
-    ///     card must never arrive at the send sheet with somebody's address in it)
-    ///   - holds a link
+    ///   - the prompt would read it as a send, or it asks to move something to someone (a
+    ///     card's text can come from a stranger; a sentence from a card must never arrive at
+    ///     the send sheet, or at the site's chat, with a recipient in it)
+    ///   - names an address, in any spelling: "0X…", fullwidth digits
+    ///   - holds a link or a name that could stand for one ("bob.eth", "example.com")
     ///   - is about a recurring buy
     static func carried(_ raw: String?) -> String? {
         guard let text = AppText.line(raw, max: .max), text.count <= AskReader.maxLength else { return nil }
-        let range = NSRange(text.startIndex..., in: text)
-        if address.firstMatch(in: text, range: range) != nil { return nil }
-        if recurring.firstMatch(in: text, range: range) != nil { return nil }
-        let lower = text.lowercased()
-        if lower.contains("://") || lower.contains("www.") { return nil }
+        // Decided by what the prompt would do with it, then by what it looks like.
+        switch AskReader.read(text) {
+        case .send, .empty, .problem(AskCommand.needsRecipient): return nil
+        case .trade, .go, .handOff, .problem: break
+        }
+        // Fullwidth and other look-alike letters fold to their plain forms before the look.
+        let folded = text.precomposedStringWithCompatibilityMapping
+        let range = NSRange(folded.startIndex..., in: folded)
+        if address.firstMatch(in: folded, range: range) != nil { return nil }
+        if name.firstMatch(in: folded, range: range) != nil { return nil }
+        if isRecurring(folded) || matches(toSomeone, folded) { return nil }
+        if folded.contains("://") { return nil }
         return text
+    }
+
+    /// What the row says. A sentence the phone itself would turn into a trade is shown as
+    /// the sentence, whatever label came with it: the row is what will be typed.
+    static func label(_ label: String?, for prompt: String) -> String? {
+        if case .trade = AskReader.read(prompt) { return AppText.line(prompt, max: 80) }
+        guard let label = AppText.line(label, max: 40), !isRecurring(label) else { return nil }
+        return label
     }
 
     static func asks(_ raw: [RawAsk]?) -> [AppAsk] {
@@ -97,7 +144,7 @@ enum AppAskRule {
         var seen = Set<String>()
         var labels = Set<String>()
         return (raw ?? []).compactMap { ask in
-            guard let prompt = carried(ask.prompt), let label = AppText.line(ask.label, max: 40),
+            guard let prompt = carried(ask.prompt), let label = label(ask.label, for: prompt),
                   !seen.contains(prompt), labels.insert(label.lowercased()).inserted else { return nil }
             seen.insert(prompt)
             return AppAsk(label: label, prompt: prompt)
@@ -121,7 +168,8 @@ struct AppTilesResponse: Decodable, Sendable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         // One card the phone cannot read never costs the others.
         let raw = try container.decodeIfPresent([Lossy<RawTile>].self, forKey: .tiles) ?? []
-        tiles = raw.compactMap { $0.value.flatMap(AppTile.init(raw:)) }
+        var seen = Set<String>()
+        tiles = raw.compactMap { $0.value.flatMap(AppTile.init(raw:)) }.filter { seen.insert($0.id).inserted }
     }
 }
 
@@ -170,7 +218,7 @@ extension AppTile {
     fileprivate init?(raw: RawTile) {
         // The site's recurring-buys card is not an app's, and the app does not offer them.
         guard !raw.id.lowercased().hasPrefix("dca"), raw.render != "activity" else { return nil }
-        guard let title = AppText.line(raw.title, max: 60) else { return nil }
+        guard let title = AppText.line(raw.title, max: 60), !AppAskRule.namesRecurring(title) else { return nil }
         self.init(id: raw.id, slug: raw.mcpSlug, title: title)
         subtitle = AppText.line(raw.subtitle, max: 80)
 
@@ -218,6 +266,10 @@ extension AppTile {
             // A shape this version does not know: the title and the sentences, no rows.
             break
         }
+        built.removeAll { AppAskRule.namesRecurring($0.label) || AppAskRule.namesRecurring($0.sub) || AppAskRule.namesRecurring($0.value) }
+        if AppAskRule.namesRecurring(caption) { caption = nil }
+        if AppAskRule.namesRecurring(subtitle) { subtitle = nil }
+        if AppAskRule.namesRecurring(message) { message = nil }
         rows = built.prefix(Self.rowLimit).enumerated().map { index, row in
             AppRow(id: index, label: row.label, value: row.value, sub: row.sub, tone: row.tone)
         }

@@ -42,8 +42,8 @@ struct AppsScreen: View {
                     none
                 } else {
                     list
-                    if case .failed(let sentence) = store.phase {
-                        Text(sentence)
+                    if !store.failed.isEmpty, store.holds(address) {
+                        Text(AppsStore.failedSentence)
                             .font(.ui(.footnote))
                             .foregroundStyle(Palette.muted)
                             .fixedSize(horizontal: false, vertical: true)
@@ -70,7 +70,7 @@ struct AppsScreen: View {
         .refreshable { await store.load(address, fresh: true) }
         .task(id: address) { await store.load(address) }
         .navigationDestination(item: $open) { app in
-            AppPage(store: store, app: app)
+            AppPage(store: store, app: app, address: address)
         }
         .sheet(isPresented: $picking) {
             AppPicker(store: store)
@@ -80,7 +80,7 @@ struct AppsScreen: View {
     private var list: some View {
         VStack(spacing: 0) {
             Hairline()
-            ForEach(store.sections) { section in
+            ForEach(store.sections(for: address)) { section in
                 Button { open = section.app } label: {
                     HStack(spacing: 12) {
                         AppMark(app: section.app)
@@ -96,7 +96,7 @@ struct AppsScreen: View {
                                 .monospacedDigit()
                                 .foregroundStyle(Palette.text)
                                 .lineLimit(1)
-                        } else if store.phase == .loading {
+                        } else if store.isReading(section.app, for: address) {
                             ProgressView().controlSize(.small)
                         }
                         Image(systemName: "chevron.right").font(.footnote).foregroundStyle(Palette.muted)
@@ -134,11 +134,11 @@ struct AppsScreen: View {
 struct AppPage: View {
     let store: AppsStore
     let app: WalletApp
+    let address: String
 
     @Environment(AppRouter.self) private var router: AppRouter?
-    @Environment(\.openURL) private var openURL
 
-    private var section: AppSection { store.section(app.id) ?? AppSection(app: app, tiles: []) }
+    private var section: AppSection { store.section(app, for: address) }
 
     var body: some View {
         ScrollView {
@@ -154,10 +154,11 @@ struct AppPage: View {
                     }
                 }
                 if section.tiles.isEmpty {
-                    if store.phase == .loading || store.phase == .idle {
+                    if store.isReading(app, for: address) {
                         MosaicLoader(size: 36).frame(maxWidth: .infinity, minHeight: 120)
                     } else {
-                        Text(Self.nothing)
+                        Text(store.failed.contains(app.id) ? AppsStore.failedSentence : Self.nothing)
+                            .fixedSize(horizontal: false, vertical: true)
                             .font(.ui(.body))
                             .foregroundStyle(Palette.muted)
                             .accessibilityIdentifier("app-nothing")
@@ -177,6 +178,9 @@ struct AppPage: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) { AskButton() }
         }
+        // The page reads for itself: the list's own read stops when this page covers it.
+        .refreshable { await store.load(address, fresh: true) }
+        .task(id: address) { await store.load(address) }
     }
 
     static let nothing = "Nothing to show for this wallet."
@@ -242,7 +246,8 @@ struct AppPage: View {
                     ForEach(tile.asks) { ask in
                         Button { type(ask) } label: {
                             HStack(spacing: 8) {
-                                Text(ask.label).font(.ui(.body)).foregroundStyle(Palette.violet).lineLimit(1)
+                                Text(ask.label).font(.ui(.body)).foregroundStyle(Palette.violet)
+                                    .lineLimit(2).multilineTextAlignment(.leading)
                                 Spacer(minLength: 8)
                                 Image(systemName: "chevron.right").font(.footnote).foregroundStyle(Palette.muted)
                                     .accessibilityHidden(true)
@@ -261,14 +266,12 @@ struct AppPage: View {
 
     /// Types the sentence into the prompt. The person reads it there and presses Go; the
     /// prompt runs what the phone can do behind its own review, and offers the rest to
-    /// pantessa.com. With no prompt to open (a harness), the site's chat with the words typed in.
+    /// pantessa.com. With no prompt to open (a harness with no router) nothing happens: a
+    /// card's words never open a page by themselves.
     private func type(_ ask: AppAsk) {
+        guard let router, Features.wallet else { return }
         Haptics.tap()
-        if let router, Features.wallet {
-            router.openAsk(ask.prompt)
-        } else {
-            openURL(Site.ask(ask.prompt))
-        }
+        router.openAsk(ask.prompt)
     }
 }
 
@@ -339,7 +342,7 @@ struct SampleApps: AppsReading {
     static let tiles: [AppTile] = [
         AppTile(id: "uniswap-free-preview", slug: "uniswap-free", title: "Ready when you are",
                 message: "Your holdings are on the Wallet tab. Here is what Uniswap can do with them.",
-                asks: [AppAsk(label: "Swap 0.01 ETH to USDC", prompt: "Swap 0.01 ETH for USDC on Base"),
+                asks: [AppAsk(label: "Swap 0.01 ETH for USDC on Base", prompt: "Swap 0.01 ETH for USDC on Base"),
                        AppAsk(label: "Quote a swap", prompt: "Quote swapping 100 USDC to ETH on Base")]),
         AppTile(id: "cow-free-preview", slug: "cow-free", title: "Nothing here yet",
                 message: "No CoW trades from this wallet yet.",
@@ -360,10 +363,12 @@ struct SampleApps: AppsReading {
 enum AppsDebug {
     @MainActor
     static func store() -> AppsStore {
-        // A stand-in wallet (`-walletPreview`) has a made-up address: it never reads the live
-        // site for it, so it gets the stand-in cards whether or not `-appsDemo` was passed.
+        // A stand-in wallet, read or account (`-walletPreview`, `-walletBalances`, `-demoLinks`)
+        // has a made-up address: it never reads the live site for it, so it gets the stand-in
+        // cards whether or not `-appsDemo` was passed.
         let asked = DebugLaunch.appsDemo.flatMap({ SampleApps.Mode(rawValue: $0) })
-        guard let mode = asked ?? (DebugLaunch.walletPreview != nil ? .sample : nil) else { return AppsStore() }
+        let standIn = DebugLaunch.walletPreview != nil || DebugLaunch.walletBalances != nil || DebugLaunch.demoLinks
+        guard let mode = asked ?? (standIn ? .sample : nil) else { return AppsStore() }
         // A stand-in run keeps its picks to itself: nothing is written to the app's own.
         let defaults = UserDefaults(suiteName: "apps.demo") ?? .standard
         defaults.removePersistentDomain(forName: "apps.demo")
