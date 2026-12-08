@@ -352,7 +352,7 @@ enum DebugLaunch {
     /// `-talk "<question>"`: cover the app with the Talk screen alone, asking that question
     /// (`Talk/TalkDemo.swift`). It answers from a fixture and never from the network, unless
     /// `-talkLive YES` is there too. The same holds for the Talk screen wherever it is shown
-    /// in a launch on a stand-in wallet (`-walletPreview`).
+    /// in a launch on a stand-in wallet (any simulator launch without `-wallet YES`).
     static var talk: String? { defaults.string(forKey: "talk") }
     /// `-talkFixture reply|clarify|chart|added|sign|order|vote|plan|payment|connect|signin|rate|answers|empty|unreadable|hostile|long|slow|waiting|offline|timeout|down`:
     /// the Talk screen answers from that fixed answer, wherever it is shown. A second

@@ -21,7 +21,8 @@ struct TalkDemo: TalkTransport {
 
     /// `-talkFixture <name>`: the screen answers from that fixture wherever it is shown.
     /// Without it, the harness (`-talk`) and any launch on a stand-in wallet
-    /// (`-walletPreview`, which every test and screenshot run passes) answer from `reply`:
+    /// (`Features.walletStandIn`: every simulator launch without `-wallet YES`, so every
+    /// test and screenshot run) answer from `reply`:
     /// a made-up wallet's address and a test's sentence never reach the live site
     /// (security L9). `-talkLive YES` is the one way to the real chat from such a launch.
     static func transport() -> TalkTransport? {
@@ -31,7 +32,7 @@ struct TalkDemo: TalkTransport {
         return nil
     }
 
-    static var standIn: Bool { DebugLaunch.talk != nil || DebugLaunch.walletPreview != nil }
+    static var standIn: Bool { DebugLaunch.talk != nil || Features.walletStandIn != nil }
 
     func post(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         let turn = counter.next()
