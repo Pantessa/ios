@@ -1,4 +1,3 @@
-#if DEBUG
 import Foundation
 import Observation
 
@@ -49,10 +48,32 @@ final class AppsStore {
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private var reading: UUID?
 
+    @ObservationIgnored private var watch: PicksWatch?
+
+    /// The app's one list of apps. The Wallet tab's screens, the prompt and the bar show
+    /// and change this one, so an app switched on in one place is on in the others.
+    static let shared: AppsStore = {
+        #if DEBUG
+        return AppsDebug.made()
+        #else
+        return AppsStore()
+        #endif
+    }()
+
     init(reader: any AppsReading = APIClient.shared, defaults: UserDefaults = .standard) {
         self.reader = reader
         self.defaults = defaults
         on = AppPicks.read(defaults)
+        // A store made beside the shared one (a screen that was not handed it) still shows
+        // the same list: it follows the saved picks whenever another store writes them.
+        watch = PicksWatch(defaults) { [weak self] in self?.follow() }
+    }
+
+    /// The saved list changed under this store: show that list. Cards already read stay;
+    /// a screen reads the apps that are new to it (`load`).
+    func follow() {
+        let saved = AppPicks.read(defaults)
+        if saved != on { on = saved }
     }
 
     /// Is this the wallet the cards were read for?
@@ -124,4 +145,16 @@ final class AppsStore {
         }
     }
 }
-#endif
+
+/// Tells a store when its saved picks were written. It stops when the store goes.
+private final class PicksWatch {
+    private let token: NSObjectProtocol
+
+    init(_ defaults: UserDefaults, _ changed: @escaping @MainActor @Sendable () -> Void) {
+        token = NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: defaults, queue: .main) { _ in
+            MainActor.assumeIsolated { changed() }
+        }
+    }
+
+    deinit { NotificationCenter.default.removeObserver(token) }
+}

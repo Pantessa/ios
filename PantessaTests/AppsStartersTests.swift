@@ -163,3 +163,57 @@ import UIKit
         }
     }
 }
+
+/// One list of apps for the whole app: the Wallet tab's screens, the prompt and the bar.
+@MainActor
+@Suite struct AppsOneListTests {
+    private struct NoRead: AppsReading {
+        func appTiles(address: String, slugs: [String]) async throws -> [AppTile] { [] }
+    }
+
+    private func defaults() -> UserDefaults {
+        let name = "apps.onelist.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        defaults.removePersistentDomain(forName: name)
+        return defaults
+    }
+
+    @Test func thereIsOneSharedStore() {
+        #expect(AppsStore.shared === AppsStore.shared)
+        #expect(AppsDebug.store() === AppsStore.shared)
+    }
+
+    @Test func aStoreMadeBesideAnotherShowsTheSameApps() async {
+        let kept = defaults()
+        let wallet = AppsStore(reader: NoRead(), defaults: kept)
+        let prompt = AppsStore(reader: NoRead(), defaults: kept)
+        #expect(wallet.on.map(\.id) == ["uniswap", "cow", "aave"])
+        await prompt.toggle(AppCatalog.app("lido")!)
+        // Switched on in the prompt's picker: on in the Wallet tab's list at once.
+        #expect(wallet.on.map(\.id) == ["uniswap", "cow", "aave", "lido"])
+        await wallet.toggle(AppCatalog.app("uniswap")!)
+        #expect(prompt.on.map(\.id) == ["cow", "aave", "lido"])
+    }
+
+    @Test func aStoreOnOtherDefaultsIsLeftAlone() async {
+        let one = AppsStore(reader: NoRead(), defaults: defaults())
+        let two = AppsStore(reader: NoRead(), defaults: defaults())
+        await one.toggle(AppCatalog.app("lido")!)
+        #expect(two.on.map(\.id) == ["uniswap", "cow", "aave"])
+    }
+
+    @Test func followingKeepsTheCardsAlreadyRead() async {
+        struct Aave: AppsReading {
+            func appTiles(address: String, slugs: [String]) async throws -> [AppTile] {
+                [AppTile(id: "aave-position", slug: "aave", title: "Your Aave position", headline: "$1.00")]
+            }
+        }
+        let kept = defaults()
+        let wallet = AppsStore(reader: Aave(), defaults: kept)
+        await wallet.load("0x7eCA937acC3E65a7f12bF50dBA2015E551Ab261c")
+        let prompt = AppsStore(reader: NoRead(), defaults: kept)
+        await prompt.toggle(AppCatalog.app("snapshot")!)
+        #expect(wallet.on.map(\.id).contains("snapshot"))
+        #expect(wallet.tiles["aave"]?.first?.headline == "$1.00")
+    }
+}

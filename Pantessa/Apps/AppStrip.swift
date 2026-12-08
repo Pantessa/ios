@@ -113,17 +113,20 @@ struct AppStrip: View {
             Haptics.tap()
             action()
         } label: {
-            HStack(spacing: 8) {
-                Image(systemName: "plus")
-                    .font(.system(size: side * 0.4, weight: .medium))
+            Group {
                 if alone {
-                    Text("Add apps").font(.ui(.subheadline, weight: .semibold)).lineLimit(1).fixedSize()
+                    HStack(spacing: 8) {
+                        Image(systemName: "plus").font(.system(size: side * 0.4, weight: .medium))
+                        Text("Add apps").font(.ui(.subheadline, weight: .semibold)).lineLimit(1).fixedSize()
+                    }
+                    .foregroundStyle(Palette.violet)
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: side)
+                    .overlay(Rectangle().strokeBorder(Palette.line, lineWidth: 1))
+                } else {
+                    AddMark(size: side)
                 }
             }
-            .foregroundStyle(alone ? Palette.violet : Palette.muted)
-            .padding(.horizontal, alone ? 12 : 0)
-            .frame(minWidth: side, minHeight: side)
-            .overlay(Rectangle().strokeBorder(Palette.line, lineWidth: 1))
             .frame(minHeight: height)
             .contentShape(Rectangle().inset(by: -Self.gap / 2))
         }
@@ -164,8 +167,8 @@ enum AppStarters {
 
     /// What the prompt shows for an app: the sentences the site wrote for THIS wallet
     /// (`AppSection.asks`, from `AppsStore`) when there are any, then the starters, without
-    /// repeats, at most `limit`.
-    static func asks(for app: WalletApp, live: [AppAsk]) -> [AppAsk] {
+    /// repeats, at most `limit` (an app's own page has room for more than a prompt).
+    static func asks(for app: WalletApp, live: [AppAsk], limit: Int = AppStarters.limit) -> [AppAsk] {
         var seen = Set<String>()
         var labels = Set<String>()
         return (live + asks(for: app))
