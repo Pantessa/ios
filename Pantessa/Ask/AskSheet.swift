@@ -1,6 +1,3 @@
-#if DEBUG
-// Ask: compiled into Debug builds only and shown only while `Features.wallet` is on,
-// like the trade sheet and the Wallet tab it leads to. A Release build has no Ask.
 import SwiftUI
 import UIKit
 
@@ -295,6 +292,7 @@ struct AskButton: View {
         .onChange(of: wallet?.address) { _, ready in
             if ready != nil { showWalletLogIn = false }
         }
+        #if DEBUG
         .task {
             // `-ask "<sentence>"`: open the prompt once, on the first screen that has the icon.
             if let text = AskDebug.takeLaunchText() {
@@ -309,6 +307,7 @@ struct AskButton: View {
                 }
             }
         }
+        #endif
         .task(id: Waiting(request: router?.ask?.id, arrivals: arrivals)) { await answerRouter() }
     }
 
@@ -332,12 +331,14 @@ struct AskButton: View {
 
     private var runner: AskRunner {
         var runner = AskRunner(wallet: wallet)
+        #if DEBUG
         // `-tradeDemo` / `-sendDemo`: the sheets from fixtures, nothing sent.
         if DebugLaunch.tradeDemo != nil { runner.makeTrade = { _ in await TradeDemo.model("entry") } }
         if DebugLaunch.sendDemo != nil {
             runner.makeSend = { _ in await SendDemo.model("entry") }
             runner.price = { _ in 1709.9 }
         }
+        #endif
         return runner
     }
 
@@ -539,12 +540,14 @@ struct AskSheet: View {
         }
         .task {
             if runAtOnce, !text.isEmpty { go() }
+            #if DEBUG
             // `-askPaste "<text>"`: one second in, the field gets that text in ONE change,
             // as a paste does.
             if let pasted = DebugLaunch.askPaste {
                 try? await Task.sleep(for: .seconds(1))
                 text = pasted
             }
+            #endif
         }
     }
 
@@ -710,6 +713,7 @@ struct AskSheet: View {
 
 // MARK: - Debug launch
 
+#if DEBUG
 enum AskDebug {
     @MainActor private static var taken = false
     @MainActor private static var routed = false

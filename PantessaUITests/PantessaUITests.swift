@@ -80,7 +80,8 @@ final class PantessaUITests: XCTestCase {
             // Apple first, then Google, then email, then pairing, then the key.
             let order = ["connect-apple", "connect-google", "connect-email", "connect-pair", "connect-key"].map { app.buttons[$0].frame.minY }
             XCTAssertEqual(order, order.sorted())
-            XCTAssertTrue(app.staticTexts["This iPhone can read your account. It cannot trade or move money."].exists)
+            // One app (2026-12-08): the app has a wallet in every build, so the flow makes the wallet's promise.
+            XCTAssertTrue(app.staticTexts["Your wallet is yours alone. Pantessa never holds your money, and every trade asks you first."].exists)
         }
 
         // Markets: the account button.

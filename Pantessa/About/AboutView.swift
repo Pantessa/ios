@@ -3,9 +3,6 @@ import SwiftUI
 struct AboutView: View {
     @Environment(Account.self) private var account
     @State private var showAccount = false
-    #if DEBUG
-    @State private var walletOn = Features.wallet
-    #endif
     private var version: String {
         let info = Bundle.main.infoDictionary
         let short = info?["CFBundleShortVersionString"] as? String ?? "1.0"
@@ -76,20 +73,6 @@ struct AboutView: View {
                     // BEGIN spike cdp-wallet: debug builds only, never in Release.
                     #if DEBUG
                     section("Debug") {
-                        // Lane account-flow: the one switch for everything that signs or sends.
-                        Toggle(isOn: $walletOn) {
-                            Text("Wallet (in development)")
-                                .font(.ui(.body))
-                                .foregroundStyle(Palette.text)
-                        }
-                        .tint(Palette.violet)
-                        .frame(minHeight: 48)
-                        .onChange(of: walletOn) { _, on in Features.setWallet(on) }
-                        .accessibilityIdentifier("wallet-toggle")
-                        Text("Takes effect the next time the app opens.")
-                            .font(.ui(.footnote))
-                            .foregroundStyle(Palette.muted)
-                        Hairline()
                         NavigationLink {
                             WalletSpikeView()
                         } label: {
@@ -123,14 +106,10 @@ struct AboutView: View {
             .debugScrollBottom()
             .background(Palette.background)
             .screenTitle("About")
-            // Squad ios-act: Ask is on every tab. Switch on only.
-            #if DEBUG
+            // Squad ios-act: Ask is on every tab.
             .toolbar {
-                if Features.wallet {
                     ToolbarItem(placement: .topBarTrailing) { AskButton() }
-                }
             }
-            #endif
             .accountFlow(isPresented: $showAccount, reason: .manual)
         }
     }

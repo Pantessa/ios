@@ -33,8 +33,8 @@ struct NativeSignInShown: Error {}
 
 /// What `AccountFlow` needs from a sign-in that happens INSIDE the app (lane
 /// `wallet-core`'s `AppWallet`, through a small adapter). It is used only when
-/// `Features.wallet` is on AND one was injected with `.nativeSignIn(_:)`;
-/// otherwise the buttons open the web sign-in sheet.
+/// one was injected with `.nativeSignIn(_:)`; otherwise the buttons open the web
+/// sign-in sheet.
 ///
 /// The conforming class must be `@Observable` (or publish `state` some other
 /// way SwiftUI tracks), so the flow redraws when `state` changes.
@@ -72,8 +72,8 @@ extension EnvironmentValues {
 
 extension View {
     /// Joins an in-app sign-in to the one account flow: put it once, at the app's
-    /// root, INSIDE `.environment(account)`. The flow uses it while `Features.wallet`
-    /// is on, and `Account.signOut()` resets it.
+    /// root, INSIDE `.environment(account)`. The flow uses it, and `Account.signOut()`
+    /// resets it.
     func nativeSignIn(_ native: (any NativeSignIn)?) -> some View {
         modifier(NativeSignInJoin(native: native))
     }
@@ -91,7 +91,7 @@ private struct NativeSignInJoin: ViewModifier {
 }
 
 #if DEBUG
-/// `-accountFlowNative email|code|working|failed` (with `-wallet YES`): a stand-in that
+/// `-accountFlowNative email|code|working|failed`: a stand-in that
 /// never talks to anything, to SEE the in-app states of the flow. Not a wallet.
 @MainActor
 @Observable

@@ -69,19 +69,17 @@ final class AppRouter {
         tab = .markets
     }
 
-    /// The Ask prompt, with `text` typed in. Only while the wallet switch is on.
+    /// The Ask prompt, with `text` typed in.
     /// `submit` runs the words as if Go were pressed; it is dropped for words from outside.
     func openAsk(_ text: String = "", context: AskContext? = nil, fromOutside: Bool = false, submit: Bool = false) {
-        guard Features.wallet else { return }
         ask = AskRequest(text: text, context: context, fromOutside: fromOutside, submit: submit && !fromOutside)
     }
 
     /// The left menu.
     func openMenu() { menu = true }
 
-    /// The Wallet tab, at a place on it. Only while the wallet switch is on.
+    /// The Wallet tab, at a place on it.
     func openWallet(_ place: WalletPlace? = nil) {
-        guard Features.wallet else { return }
         wallet = place
         tab = .wallet
     }
