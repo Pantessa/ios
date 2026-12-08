@@ -121,8 +121,10 @@ final class TalkUITests: XCTestCase {
         XCTAssertTrue(element(app, "talk.answer").waitForExistence(timeout: 5))
         let field = element(app, "talk.field")
         field.tap()
-        // Twelve made-up words, pasted one per line with a line break at the end.
-        UIPasteboard.general.string = "lamp\nriver\nstone\ncloud\napple\ntrain\ngreen\ncandle\nwindow\nforest\nsilver\nbutton\n"
+        // Twelve words from the standard list's own published test phrase (nobody's
+        // wallet), pasted one per line with a line break at the end. The prompt's check
+        // (`AskSecret`) looks for words from that list; the older narrow one refuses them too.
+        UIPasteboard.general.string = "legal\nwinner\nthank\nyear\nwave\nsausage\nworth\nuseful\nlegal\nwinner\nthank\nyellow\n"
         field.press(forDuration: 1.2)
         let paste = app.menuItems["Paste"]
         XCTAssertTrue(paste.waitForExistence(timeout: 5))
@@ -130,14 +132,14 @@ final class TalkUITests: XCTestCase {
         // Nothing was sent by the paste: still one question on screen.
         let asked = app.staticTexts.matching(identifier: "talk.asked")
         XCTAssertFalse(asked.element(boundBy: 1).waitForExistence(timeout: 2))
-        XCTAssertTrue((field.value as? String ?? "").hasPrefix("lamp river stone"))
+        XCTAssertTrue((field.value as? String ?? "").hasPrefix("legal winner thank"))
         // Pressing Send does not send it either, and says why.
         app.buttons["talk.send"].tap()
         let notice = app.staticTexts["talk.notice"]
         XCTAssertTrue(notice.waitForExistence(timeout: 5))
         XCTAssertTrue(notice.label.contains("recovery phrase"))
         XCTAssertFalse(asked.element(boundBy: 1).exists)
-        XCTAssertFalse(probe(app, "talk-probe-sent").contains("lamp"))
+        XCTAssertFalse(probe(app, "talk-probe-sent").contains("legal"))
     }
 
     func testTheHourlyLimitIsSaidPlainly() {

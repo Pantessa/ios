@@ -123,7 +123,9 @@ enum AskSecret {
         }
         guard !hex.isEmpty else { return false }
         if pieces.count == hex.count { return true }
-        return pieces.contains { keyWords.contains(String($0)) }
+        // A word that names a key counts with punctuation around it too ("key;", "(key)",
+        // "key."): the same trimming the hex piece gets above (security L7, round 2).
+        return pieces.contains { keyWords.contains(String($0).trimmingCharacters(in: CharacterSet.alphanumerics.inverted)) }
     }
 
     private static func isHex(_ scalar: Unicode.Scalar) -> Bool {
