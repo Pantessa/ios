@@ -1,0 +1,178 @@
+import Foundation
+import Observation
+
+// Squad ios-seamless, lane talk. One conversation: the person's questions and the site's
+// answers, for as long as the screen is open. Nothing is written to disk: closing the
+// screen ends the conversation.
+
+struct TalkTurn: Identifiable, Equatable, Sendable {
+    enum State: Equatable, Sendable {
+        case waiting
+        case answered(TalkAnswer)
+        case failed(TalkFailure)
+    }
+
+    let id: UUID
+    /// The words as the person wrote them (or the choice they pressed).
+    let asked: String
+    /// The words as sent: `asked`, with the market named when the question was asked
+    /// from a chart or a holding and did not name it.
+    let sent: String
+    /// "About ETH", when `sent` says more than `asked`.
+    let note: String?
+    var state: State = .waiting
+
+    var answer: TalkAnswer? {
+        if case .answered(let answer) = state { return answer }
+        return nil
+    }
+}
+
+/// How a question is worded for the site. Pure.
+enum TalkWords {
+    /// The words, trimmed and flattened to one paragraph. Nil when there is nothing to ask.
+    static func clean(_ raw: String) -> String? {
+        let text = TalkText.strip(raw)
+            .split(whereSeparator: \.isNewline).joined(separator: " ")
+            .trimmingCharacters(in: .whitespaces)
+        guard !text.isEmpty else { return nil }
+        return String(text.prefix(TalkBody.messageMax))
+    }
+
+    /// A question asked from a market's chart or a holding often leaves the market out
+    /// ("why is it down today?"). The site has no idea which screen was open, so the
+    /// market is named at the end, and the screen says so under the question.
+    static func worded(_ asked: String, context: AskContext?) -> (sent: String, note: String?) {
+        let symbol: String
+        switch context {
+        case .market(let market, _): symbol = market
+        case .holding(let holding, _): symbol = holding
+        case nil: return (asked, nil)
+        }
+        let clean = symbol.uppercased()
+        guard clean.range(of: "^[A-Z0-9][A-Z0-9.]{0,11}$", options: .regularExpression) != nil else { return (asked, nil) }
+        let words = asked.uppercased().split(whereSeparator: { !($0.isLetter || $0.isNumber || $0 == ".") }).map(String.init)
+        if words.contains(clean) { return (asked, nil) }
+        return ("\(asked) (about \(clean))", "About \(clean)")
+    }
+}
+
+@MainActor @Observable
+final class TalkStore {
+    private(set) var turns: [TalkTurn] = []
+    /// The apps that are on for this conversation: the ones it opened with, then any the
+    /// site switched on along the way. Not saved: the person's own picks are theirs.
+    private(set) var apps: [WalletApp]
+
+    @ObservationIgnored private let client: TalkClient
+    @ObservationIgnored private var context: AskContext?
+    @ObservationIgnored private var running: Task<Void, Never>?
+    @ObservationIgnored private var workingContext: Data?
+    /// The wallet's public address at the moment of a turn. The screen provides it.
+    @ObservationIgnored var address: () -> String? = { nil }
+
+    init(client: TalkClient, apps: [WalletApp], context: AskContext? = nil) {
+        self.client = client
+        self.apps = apps
+        self.context = context
+    }
+
+    var isWaiting: Bool { turns.last?.state == .waiting }
+    var canAsk: Bool { !isWaiting }
+
+    /// The first question, once.
+    func begin(_ question: String) {
+        guard turns.isEmpty else { return }
+        ask(question)
+    }
+
+    /// Ask `text` as the next turn. False when there was nothing to ask or an answer is
+    /// still on its way.
+    @discardableResult
+    func ask(_ text: String) -> Bool {
+        guard canAsk, let asked = TalkWords.clean(text) else { return false }
+        // The place the question was asked from is said once, on the first turn.
+        let worded = TalkWords.worded(asked, context: turns.isEmpty ? context : nil)
+        turns.append(TalkTurn(id: UUID(), asked: asked, sent: worded.sent, note: worded.note))
+        run()
+        return true
+    }
+
+    /// Ask the last question again after a failure.
+    func retry() {
+        guard let last = turns.indices.last, case .failed = turns[last].state else { return }
+        turns[last].state = .waiting
+        run()
+    }
+
+    /// The screen closed: stop waiting for an answer nobody will read.
+    func stop() {
+        running?.cancel()
+        running = nil
+    }
+
+    /// The lines before turn `index`, as the route reads them: only turns that were answered.
+    func history(before index: Int) -> [TalkLine] {
+        var lines: [TalkLine] = []
+        for turn in turns.prefix(index) {
+            guard let answer = turn.answer else { continue }
+            lines.append(TalkLine(role: .user, content: turn.sent))
+            let said = TalkText.spoken(answer.text)
+            if !said.isEmpty { lines.append(TalkLine(role: .assistant, content: said)) }
+        }
+        return TalkBody.history(lines)
+    }
+
+    func request(for index: Int) -> TalkAsk {
+        TalkAsk(
+            message: turns[index].sent,
+            history: history(before: index),
+            slugs: apps.flatMap(\.slugs),
+            turnId: UUID().uuidString,
+            walletAddress: TalkBody.address(address()),
+            workingContext: workingContext
+        )
+    }
+
+    private func run() {
+        guard let index = turns.indices.last else { return }
+        let id = turns[index].id
+        let ask = request(for: index)
+        running?.cancel()
+        running = Task { [client] in
+            let state: TalkTurn.State
+            do {
+                state = .answered(try await client.ask(ask))
+            } catch is CancellationError {
+                return
+            } catch let failure as TalkFailure {
+                state = .failed(failure)
+            } catch {
+                state = .failed(.offline)
+            }
+            guard !Task.isCancelled, let at = turns.firstIndex(where: { $0.id == id }), turns[at].state == .waiting else { return }
+            turns[at].state = state
+            if case .answered(let answer) = state { took(answer) }
+        }
+    }
+
+    private func took(_ answer: TalkAnswer) {
+        workingContext = answer.workingContext
+        // The site switched an app on for this ask: it stays on for the rest of the
+        // conversation, as it does in the site's own chat.
+        for slug in answer.added {
+            guard let app = AppCatalog.app(slug: slug), !apps.contains(app) else { continue }
+            apps.append(app)
+        }
+    }
+
+    /// The apps an answer switched on that the phone knows by name.
+    static func addedApps(_ answer: TalkAnswer) -> [WalletApp] {
+        var apps: [WalletApp] = []
+        for slug in answer.added {
+            guard let app = AppCatalog.app(slug: slug), !apps.contains(app) else { continue }
+            apps.append(app)
+        }
+        return apps
+    }
+}
