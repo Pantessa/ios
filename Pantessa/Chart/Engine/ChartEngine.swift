@@ -85,6 +85,11 @@ final class ChartEngine {
     @ObservationIgnored var livePrice: Double?
     /// The day's change from the screen's quote; its sign colours the last-price tag.
     @ObservationIgnored var dayChange: Double?
+    /// The decimals the venue prints this market at (`PriceTicks`), for the tags on the price
+    /// axis. Nil: the tags follow the grid, as before.
+    @ObservationIgnored var priceDecimals: Int? {
+        didSet { if priceDecimals != oldValue { axisChars = Self.axisChars(candles, decimals: priceDecimals) } }
+    }
     @ObservationIgnored var onPressPrice: ((Double, Int) -> Void)?
     @ObservationIgnored var onTapMark: ((ChartMark) -> Void)?
     @ObservationIgnored var onDragMark: ((ChartMark, Double, DragPhase) -> Void)?
@@ -194,7 +199,7 @@ final class ChartEngine {
             seriesVersion &+= 1
         }
         dayReference = ChartAxis.dayReference(new, timeframe: tf)
-        axisChars = Self.axisChars(new)
+        axisChars = Self.axisChars(new, decimals: priceDecimals)
         if !started || !sameSeries {
             started = !new.isEmpty
             stopMotion()
@@ -292,10 +297,11 @@ final class ChartEngine {
 
     /// Characters in the widest tag the series can show (its extremes, one digit finer than
     /// the grid). Fixed per series so the plot never changes width while panning.
-    static func axisChars(_ candles: [Candle]) -> Int {
+    static func axisChars(_ candles: [Candle], decimals: Int? = nil) -> Int {
         guard let hi = candles.map(\.h).max(), let lo = candles.map(\.l).min() else { return 6 }
         let step = ChartAxis.niceStep(span: max(hi - lo, abs(hi) * 0.001), target: 8)
-        return max(ChartAxis.tagLabel(hi, step: step).count, ChartAxis.tagLabel(lo, step: step).count, 4)
+        return max(ChartAxis.tagLabel(hi, step: step, decimals: decimals).count,
+                   ChartAxis.tagLabel(lo, step: step, decimals: decimals).count, 4)
     }
 
     func axisWidth(fontSize: CGFloat) -> CGFloat {

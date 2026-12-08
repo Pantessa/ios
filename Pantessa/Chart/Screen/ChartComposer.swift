@@ -248,10 +248,10 @@ final class ChartComposer {
             return "\(ids.count) calls on this candle, listed below the chart."
         case .price:
             guard let p = levels.press else { return nil }
-            return "\(Format.price(p.price)). Keep it as a level, measure from it, or trade, below the chart."
+            return "\(Format.price(p.price, symbol: symbol)). Keep it as a level, measure from it, or trade, below the chart."
         case .measure:
             guard let m = levels.measure else { return nil }
-            return "Measuring from \(Format.price(m.from.price)). The readout is below the chart."
+            return "Measuring from \(Format.price(m.from.price, symbol: symbol)). The readout is below the chart."
         }
     }
 }

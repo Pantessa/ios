@@ -143,6 +143,7 @@ struct ChartCanvas: View {
         engine.reduceMotion = reduceMotion
         engine.livePrice = livePrice.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
         engine.dayChange = dayChange.flatMap { $0.isFinite ? $0 : nil }
+        engine.priceDecimals = PriceTicks.decimals(for: symbol)
         engine.onPressPrice = onPressPrice
         engine.onTapMark = onTapMark
         engine.onDragMark = onDragMark
@@ -181,6 +182,7 @@ private struct ChartSurface: View {
                 layers: layers, panes: panes, marks: marks, cross: engine.cross,
                 timeTicks: engine.candles.isEmpty ? [] : engine.timeTicks(),
                 dayReference: engine.dayReference, dayChange: engine.dayChange, lastPrice: engine.livePrice ?? engine.candles.last?.c,
+                priceDecimals: engine.priceDecimals,
                 timeframe: timeframe,
                 env: ChartEnv(colorScheme: colorScheme, displayScale: displayScale, reduceMotion: reduceMotion))
             #if DEBUG

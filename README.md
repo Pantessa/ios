@@ -270,6 +270,21 @@ VoiceOver's scrub (two-finger Z) closes the card under the chart and dismisses t
   (1,254 candles); stock 15m holds about a week (244 candles); stocks have no 1m. The left edge
   says why it stops.
 - **Live**: the quote every 20 s; candles every 20 s (1m), 45 s (15m) or 60 s (1h, 4h, 1d).
+  Since 2026-12-08, while a crypto or perp chart is on screen the app also listens to the
+  venue's own public trade stream for that one market (`Chart/Live/LiveFeed.swift`): Coinbase's
+  `ticker` for `<SYM>-USD`, Hyperliquid's `trades` for the coin. Each trade moves the price,
+  the day's change and the tag on the axis (at most four times a second) and the newest candle
+  (at most once a second); a trade in the next candle opens it without waiting for the poll.
+  The socket closes when the chart leaves the screen or the app leaves the front, and comes
+  back by itself after a drop (4 s, then longer, a minute at most). The poll keeps running: it
+  is the fallback, and it carries the day's reference price. Stocks and indexes have no stream
+  and move on the poll only. A Hyperliquid stream whose first trade is more than 5% from the
+  polled price is another market answering to the same name, and is dropped.
+- **Decimals**: a market Coinbase lists reads at Coinbase's own price step everywhere its
+  price shows (UNI "$3.9767", DOGE "$0.14253", BTC "$93,412.55"): the board rows, the chart's
+  price line, the held candle, the tags on the axis, the level cards. The table is in
+  `Support/PriceTicks.swift` (read off Coinbase on 2026-12-08) and opening a Coinbase chart
+  reads that market's step again. Any other market keeps the size rule in `Format.priceDecimals`.
   A failing route waits longer each time (doubling, at most 5 minutes). A series read in
   the last poll interval is shown from memory when you come back to it. After the app sleeps
   past the window, the chart reloads the series (never splices a hole) and drops the
@@ -282,6 +297,7 @@ Start with `-onboarding off -skipLaunch YES -chart ETH` (any symbol), then add:
 | Argument | Does |
 |---|---|
 | `-chart.timeframe 1m\|15m\|1h\|4h\|1d` | the timeframe |
+| `-liveTicks NO` | no trade stream: the price moves on the 20-second poll only (screenshots that must match between runs) |
 | `-chartZoom 12...240`, `-chartScrollTo i`, `-chartCrosshair i` (negative counts from the end) | zoom, left edge, a held candle |
 | `-chartHistoryPages n` (≤ 8) | read n older pages before the first frame; logs `[history]` to `tmp/chart-history.log` |
 | `-studies ma20,ma50,ma200,vwap,vol,rsi` or `none` | studies on (not saved) |
@@ -986,6 +1002,9 @@ Only the account owner can do these:
       iPhone ties those requests to a wallet. The camera is used only to scan a
       pairing code, on the device. Answer for what the server keeps.
 - [ ] The privacy page should say the iPhone app exists and what it sends.
+- [ ] The privacy page and the App Store privacy answers should say that an open crypto or perp
+      chart reads prices straight from Coinbase or Hyperliquid (since 2026-12-08). They see the
+      phone's address and which market is open, as they do for a visitor on the website.
 - [ ] Review notes and a demo account. Reviewers need a way to see the connected Links
       screen (guideline 2.1). The simplest is an email sign-in on a wallet that has a
       few links, or an access key for it ("Use an access key instead"), in the review
@@ -1033,7 +1052,7 @@ Pantessa/
   Called/     "Called it" record screen
   API/        APIClient (every route the app calls) and the JSON models
   Markets/    catalog, live quotes, list
-  Chart/      candle store, candle chart, chart screen
+  Chart/      candle store, candle chart, chart screen, Live/ (the venue's trade stream for the open chart)
   Account/    THE account flow, the account screen, the wallet switch (Features)
   Apps/       the apps a wallet uses: the catalog, the site's cards, the store, the list, an app's page, the picker (Debug only)
   Ask/        the prompt: the sentence reader, the line that reads it back, examples, recents, the sheet, the icon
@@ -1044,7 +1063,7 @@ Pantessa/
   Links/      account and Keychain, connecting (sign in, pair, key), links store and screens
   About/      about screen
   Theme/      colours and button styles
-  Support/    number and date formatting, debug launch arguments
+  Support/    number and date formatting, Coinbase's price steps (PriceTicks), debug launch arguments
   Resources/  markets.json
 PantessaTests/     unit tests and saved responses
 PantessaUITests/   UI tests against the live site
@@ -1063,8 +1082,11 @@ What you can check by reading it:
 - The app never stores, logs or sends a private key or a seed phrase. With the wallet switch
   on, the key is held by Coinbase's embedded wallet kit (`CDPCore`), which ships as a closed
   binary; this code asks it to sign and checks every request first (`Pantessa/Wallet/Guard/`).
-- The app talks to `https://www.pantessa.com` and, with the wallet on, to Coinbase. The website
-  that builds each trade is a separate, private codebase.
+- The app talks to `https://www.pantessa.com` and, with the wallet on, to Coinbase. While a
+  crypto or perp chart is open it also reads public market data straight from the venue
+  (`ws-feed.exchange.coinbase.com` and `api.exchange.coinbase.com`, or `api.hyperliquid.xyz`):
+  it sends the market's name and nothing about the person. The website that builds each trade
+  is a separate, private codebase.
 
 What it does not prove: that a build on a phone was made from this exact source.
 
