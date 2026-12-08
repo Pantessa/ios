@@ -42,12 +42,10 @@ struct OneBarAskRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(WalletRowButtonStyle())
-        .accessibilityElement(children: .ignore)
         .accessibilityLabel("Ask Pantessa: \(text)")
-        .accessibilityHint(leads ? "Return asks this" : "Asks this instead of opening a market")
-        .accessibilityAddTraits(.isButton)
+        // Spoken after the words when this row is what Return does.
+        .accessibilityValue(leads ? "Return asks" : "")
         .accessibilityIdentifier("one-bar-ask")
-        .accessibilityValue(leads ? "first" : "last")
     }
 }
 

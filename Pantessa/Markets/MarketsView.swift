@@ -146,9 +146,9 @@ struct MarketsView: View {
             // sentence (`AppRouter.ask`).
             .background {
                 AskButton()
+                    .accessibilityRepresentation { EmptyView() }
                     .opacity(0)
                     .allowsHitTesting(false)
-                    .accessibilityHidden(true)
             }
             .debugScrollBottom()
             .listStyle(.plain)
@@ -258,14 +258,20 @@ struct MarketsView: View {
     /// The question goes to the prompt, which runs it as if Go were pressed there. The
     /// words were typed here by this person (or typed in by a starter they pressed and
     /// then sent with Return): `submit` is never set for words from anywhere else. The
-    /// bar closes first, as the site's does, so Markets is at rest under the answer.
+    /// bar closes, as the site's does, so Markets is at rest under the answer.
     private func ask(_ text: String) {
         returnWaits = nil
         guard let router else { return }
         Haptics.tap()
         router.openAsk(text, submit: true)
-        search = ""
-        searching = false
+        // Cleared once the prompt is over it, so the keyboard passes from the bar to the
+        // prompt without dropping in between.
+        Task {
+            try? await Task.sleep(for: .milliseconds(450))
+            guard OneBar.typed(search) == text else { return }
+            search = ""
+            searching = false
+        }
     }
 
     /// The rows while something is typed. In market mode the matches lead and the Ask row
