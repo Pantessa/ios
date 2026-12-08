@@ -105,11 +105,11 @@ xcodebuild -project Pantessa.xcodeproj -scheme Pantessa \
   -destination 'platform=iOS Simulator,name=iPhone 18 Pro' test
 ```
 
-That runs the unit tests (922 in 158 suites on 2026-12-08: decoding against saved real
+That runs the unit tests (977 in 173 suites on 2026-12-08: decoding against saved real
 responses, number formatting, the market list, connecting (PKCE, pair codes, `pantessa://`
 links, sign out, 401), the wallet against a `MockSigner`, every check the trade and send
 guards make, the Ask reader, the one bar's rule, the apps' sentences, the chat client against
-fixtures, the ask link, the chart's maths) and the UI tests (166 in 20 classes on
+fixtures, the ask link, the live price and Coinbase's decimals, the chart's maths) and the UI tests (182 in 22 classes on
 2026-12-08): the live-site tests, the account flow's doors and sign-out (`OneFlowUITests`),
 the trade and send demos, the Wallet tab, the menu (`ShellUITests`), the one bar
 (`OneBarUITests`), Ask, Apps, Talk, the chart, the Home Screen action and the Shortcuts app
@@ -816,7 +816,7 @@ one bar"). The Ask icon (the cut tile with a prompt in it) is at the top right o
 tab, in a chart's bar and on a holding's page; Links and About have none. The icon opens a
 sheet with one text field, "Go", the apps that are on as a row of marks (`AppStrip`), and
 examples that only fill the field. Pick an app and its sentences replace the examples; the
-plus ("Add or remove apps") opens the picker, a sheet whose head is the prompt's and whose
+plus ("Add or remove apps"; with every app off it is the strip's only item and reads "Add apps") opens the picker, a sheet whose head is the prompt's and whose
 way out is an X (`apps-done`, "Close") (`-askApp <id>` opens the prompt with an app picked).
 
 The prompt is presented ONCE, at the root (`.answersAsk()` on `RootView`, defined in
