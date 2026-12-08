@@ -12,12 +12,15 @@ final class TradeSheetUITests: XCTestCase {
 
     override func setUpWithError() throws { continueAfterFailure = false }
 
-    /// Switch off: ETH's chart keeps the pantessa.com hand-off and has no in-app trade button.
-    func testSwitchOffKeepsTheHandOff() {
-        app.launchForTest(["-chart", "ETH", "-wallet", "NO", "-features.wallet", "NO", "-chartScroll", "bottom"])
-        XCTAssertTrue(app.links["Trade ETH on pantessa.com"].waitForExistence(timeout: 15)
-                      || app.buttons["Trade ETH on pantessa.com"].waitForExistence(timeout: 1))
-        XCTAssertFalse(app.buttons["chart.trade"].exists)
+    /// Was `testSwitchOffKeepsTheHandOff`. One app (2026-12-08): with no wallet argument,
+    /// and with `-wallet NO` (now ignored), ETH's chart offers the in-app trade button and
+    /// not the pantessa.com hand-off. A simulator launch like this runs on the stand-in
+    /// wallet, signed out; nothing is pressed here.
+    func testAPlainLaunchOffersTheInAppTrade() {
+        app.launchForTest(["-chart", "ETH", "-wallet", "NO", "-chartScroll", "bottom"])
+        XCTAssertTrue(app.buttons["chart.trade"].waitForExistence(timeout: 20))
+        XCTAssertFalse(app.links["Trade ETH on pantessa.com"].exists)
+        XCTAssertFalse(app.buttons["Trade ETH on pantessa.com"].exists)
     }
 
     /// Review → confirm step 1 → step 2 → done, all in the demo.

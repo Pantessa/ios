@@ -1,5 +1,3 @@
-#if DEBUG
-// Ask, squad ios-act (2026-12-01). Debug builds only, like the prompt it serves.
 import Foundation
 
 // The line under the prompt's field: the sentence read back, and what Go will do with
@@ -95,4 +93,3 @@ struct AskReading: Equatable, Sendable {
         return "\(address.prefix(6))\u{2026}\(address.suffix(4))"
     }
 }
-#endif

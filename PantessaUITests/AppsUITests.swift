@@ -4,7 +4,7 @@ import XCTest
 /// nothing), `-walletBalances sample` and `-appsDemo sample` (made-up cards). Nothing is
 /// read from the site and nothing is signed.
 final class AppsUITests: XCTestCase {
-    private let wallet = ["-wallet", "YES", "-walletPreview", "ready", "-demoLinks", "YES", "-walletBalances", "sample",
+    private let wallet = ["-walletPreview", "ready", "-demoLinks", "YES", "-walletBalances", "sample",
                           "-tab", "wallet", "-appsDemo", "sample"]
 
     override func setUp() { continueAfterFailure = false }

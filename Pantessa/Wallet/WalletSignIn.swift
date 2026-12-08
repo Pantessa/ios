@@ -6,7 +6,7 @@ import Observation
 // gives the flow the `NativeSignIn` it draws, and gets the device token by
 // wire B (nonce, SIWE message signed by the wallet, `POST /api/app/siwe/token`).
 //
-// It is created only while `Features.wallet` is on (see `RootView`). Creating it
+// It is created once, by `RootView`. Creating it
 // starts nothing: the CDP client is made on the first sign-in or restore.
 
 @MainActor

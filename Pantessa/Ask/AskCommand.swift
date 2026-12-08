@@ -1,6 +1,3 @@
-#if DEBUG
-// Debug builds only, like the prompt that is its one caller: a Release build carries
-// none of these sentences (security L16, 2026-12-01).
 import Foundation
 
 // Ask (2026-12-01): one typed sentence, read on the phone. Pure, no network.
@@ -437,4 +434,3 @@ extension Site {
         return components.url ?? base.appending(path: "chat")
     }
 }
-#endif
