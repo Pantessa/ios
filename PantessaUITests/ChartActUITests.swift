@@ -53,13 +53,18 @@ final class ChartActUITests: XCTestCase {
         XCTAssertFalse(app.descendants(matching: .any)["chart.share"].exists)
     }
 
-    /// With the switch on and ETH in the (sample) wallet: Ask is in the bar, the market's name is
-    /// still there, and one row under the chart says what is held and leads to the Wallet tab.
+    /// With the switch on and ETH in the (sample) wallet: Ask is in the bar, the market's symbol
+    /// is still there whole, and one row under the chart says what is held and leads to the
+    /// Wallet tab. Since Chat (PR 8) the bar holds four icons, so on an 18 Pro the name
+    /// ("Ethereum") gives way and the symbol stays (`ViewThatFits` in `ChartScreen`); with
+    /// three icons the name fitted. Whether the bar goes back to three is Nate's call.
     func testAHoldingShowsUnderTheChartAndLeadsToTheWallet() {
         openChart(walletOn + ["-chartScroll", "bottom"])
         XCTAssertTrue(app.descendants(matching: .any)["ask-button"].waitForExistence(timeout: 5), "Ask is in the chart's bar")
-        XCTAssertTrue(app.navigationBars.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Ethereum'")).firstMatch.exists,
-                      "the market's name keeps its place in the bar (on a phone as wide as the 18 Pro)")
+        XCTAssertTrue(app.navigationBars.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'ETH'")).firstMatch.exists,
+                      "the market's symbol keeps its place in the bar, whole")
+        XCTAssertFalse(app.navigationBars.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS '\u{2026}'")).firstMatch.exists,
+                       "and nothing in the bar is cut short")
         XCTAssertFalse(app.buttons["Share"].exists, "Share has left the bar")
         XCTAssertTrue(app.descendants(matching: .any)["chart.share"].exists, "and waits at the foot of the page")
 
