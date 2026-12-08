@@ -1,7 +1,8 @@
 import XCTest
 
-/// Lane wallet-core (2026-11-30): the wallet diagnostics screen. With the switch off it
-/// starts nothing; with `-wallet YES` an obviously bad address is refused locally with a
+/// Lane wallet-core (2026-11-30): the wallet diagnostics screen. In a simulator launched
+/// without `-wallet YES` the real client starts nothing (one app, 2026-12-08: there is no
+/// switch, only this rule); with `-wallet YES` an obviously bad address is refused locally with a
 /// readable error. It never types a real email or code and never presses Apple or Google.
 /// Optional: TEST_RUNNER_SHOTS_DIR=/folder writes screenshots.
 final class WalletSpikeUITests: XCTestCase {
@@ -11,10 +12,16 @@ final class WalletSpikeUITests: XCTestCase {
         continueAfterFailure = false
     }
 
-    func testSwitchedOffStartsNothing() {
-        app.launchForTest(["-walletSpike", "YES", "-wallet", "NO", "-features.wallet", "NO"])
+    /// Was `testSwitchedOffStartsNothing`. The diagnostics screen drives `AppWallet.shared`
+    /// (the real client), which a simulator launch without `-wallet YES` leaves off. The
+    /// "SDK starts this launch" count is no longer checked here: it counts every backend, and
+    /// the app's own stand-in wallet (`PreviewWalletBackend`, talks to nothing) now makes it 1.
+    /// That the REAL client is never made is pinned in the unit suite
+    /// (`inASimulatorTheRealWalletCreatesNoCDPClient`).
+    func testASimulatorWithoutTheArgumentStartsNoRealClient() {
+        app.launchForTest(["-walletSpike", "YES"])
         XCTAssertTrue(app.staticTexts["wallet.off"].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.staticTexts["SDK starts this launch  0"].exists)
+        XCTAssertEqual(app.descendants(matching: .any)["wallet.switch"].label, "Coinbase client, Stand-in (simulator)")
         XCTAssertFalse(app.textFields["wallet.email"].exists)
         shot("wallet-core-diagnostics-off")
     }

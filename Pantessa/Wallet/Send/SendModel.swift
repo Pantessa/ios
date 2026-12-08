@@ -1,5 +1,3 @@
-#if DEBUG
-// Wallet tab: compiled into Debug builds only, like the trade sheet.
 import Foundation
 import Observation
 
@@ -204,4 +202,3 @@ final class SendModel {
     func demoSet(held: [String: TransferBalances]) { self.held = held }
     #endif
 }
-#endif

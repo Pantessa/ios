@@ -1,5 +1,3 @@
-#if DEBUG
-// Ask, squad ios-act (2026-12-01). Debug builds only, like the prompt it serves.
 import Foundation
 import Observation
 
@@ -73,12 +71,14 @@ enum AskRecents {
 @MainActor @Observable
 final class AskRecentsStore {
     static let shared: AskRecentsStore = {
+        #if DEBUG
         // `-askRecents "Chart BTC|Buy $5 of ETH"` (or `none`): a list for this launch
         // only, never written to the phone, so screenshots and UI tests start the same.
         if let seed = DebugLaunch.askRecents {
             let list = seed.lowercased() == "none" ? [] : seed.split(separator: "|").map(String.init)
             return AskRecentsStore(defaults: nil, seed: list)
         }
+        #endif
         return AskRecentsStore(defaults: .standard)
     }()
 
@@ -106,4 +106,3 @@ final class AskRecentsStore {
         defaults?.removeObject(forKey: AskRecents.key)
     }
 }
-#endif

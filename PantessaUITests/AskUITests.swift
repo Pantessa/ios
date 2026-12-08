@@ -19,11 +19,16 @@ final class AskUITests: XCTestCase {
 
     override func setUpWithError() throws { continueAfterFailure = false }
 
-    /// Switch off: Markets has no Ask icon.
-    func testSwitchOffHasNoAskIcon() {
-        app.launchForTest(["-wallet", "NO", "-features.wallet", "NO"])
+    /// Was `testSwitchOffHasNoAskIcon`. One app (2026-12-08): Markets has the Ask icon with
+    /// no wallet argument at all, and `-wallet NO` (now ignored) does not take it away.
+    func testAPlainLaunchHasTheAskIcon() {
+        app.launchForTest(["-askRecents", "none"])
         XCTAssertTrue(app.buttons["account-button"].waitForExistence(timeout: 15))
-        XCTAssertFalse(app.buttons["ask-button"].exists)
+        XCTAssertTrue(app.buttons["ask-button"].waitForExistence(timeout: 5))
+        app.terminate()
+        app.launchForTest(["-wallet", "NO", "-askRecents", "none"])
+        XCTAssertTrue(app.buttons["account-button"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["ask-button"].waitForExistence(timeout: 5))
     }
 
     /// The icon is on the home screen (Markets) and on Wallet, and opens the prompt.

@@ -1,6 +1,3 @@
-#if DEBUG
-// Wallet tab: compiled into Debug builds only, like the trade sheet. Release has
-// `Features.wallet` as the constant false and carries no send at all.
 import Foundation
 import Observation
 
@@ -234,4 +231,3 @@ final class SendExecutor {
         phase = .done(hash)
     }
 }
-#endif

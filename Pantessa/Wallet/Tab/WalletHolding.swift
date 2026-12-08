@@ -1,6 +1,3 @@
-#if DEBUG
-// Wallet tab: compiled into Debug builds only and reached only while `Features.wallet`
-// is on, like the tab itself. A Release build has no holding page.
 import SwiftUI
 
 // Squad ios-act (2026-12-01): one holding's own page. The wallet is a place to act, so a
@@ -167,4 +164,3 @@ struct WalletHoldingScreen: View {
         }
     }
 }
-#endif
