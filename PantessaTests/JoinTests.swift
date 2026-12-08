@@ -121,9 +121,10 @@ final class JoinBackend: WalletBackend, @unchecked Sendable {
         #expect(WalletAmount.format(hex: "0xf423f", decimals: 6, shown: 2) == "0.99") // 0.999999
     }
 
-    @Test func thePromiseFollowsTheSwitch() {
-        #expect(Features.wallet == false)
-        #expect(AccountFlow.promise == "This iPhone can read your account. It cannot trade or move money.")
+    /// Was `thePromiseFollowsTheSwitch`: one app, so one promise. The read-only line is
+    /// never shown by the flow any more (the app has a wallet in every build).
+    @Test func thePromiseIsTheWalletPromise() {
+        #expect(AccountFlow.promise == AccountFlow.walletPromise)
         #expect(AccountFlow.walletPromise == "Your wallet is yours alone. Pantessa never holds your money, and every trade asks you first.")
     }
 

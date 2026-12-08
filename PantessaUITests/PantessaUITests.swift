@@ -66,7 +66,9 @@ final class PantessaUITests: XCTestCase {
         XCTAssertTrue(row("NVDA").waitForExistence(timeout: 10))
     }
 
-    /// The Links door, the account button on Markets and About all open the SAME flow.
+    /// The menu's head and the Links door open the SAME flow. Re-pinned (squad
+    /// ios-seamless, 2026-12-08): the account button became the menu's head (`menu-account`),
+    /// Links is a page behind the menu, and About no longer carries an account row.
     func testEveryDoorOpensTheOneAccountFlow() {
         app.launchForTest(["-resetAccount", "YES"])
 
@@ -80,19 +82,24 @@ final class PantessaUITests: XCTestCase {
             // Apple first, then Google, then email, then pairing, then the key.
             let order = ["connect-apple", "connect-google", "connect-email", "connect-pair", "connect-key"].map { app.buttons[$0].frame.minY }
             XCTAssertEqual(order, order.sorted())
-            XCTAssertTrue(app.staticTexts["This iPhone can read your account. It cannot trade or move money."].exists)
+            // One app (2026-12-08): the app has a wallet in every build, so the flow makes the wallet's promise.
+            XCTAssertTrue(app.staticTexts["Your wallet is yours alone. Pantessa never holds your money, and every trade asks you first."].exists)
         }
 
-        // Markets: the account button.
-        XCTAssertTrue(app.buttons["account-button"].waitForExistence(timeout: 10))
-        app.buttons["account-button"].tap()
+        // Markets: the menu's head.
+        XCTAssertTrue(app.buttons["menu-button"].waitForExistence(timeout: 10))
+        app.buttons["menu-button"].tap()
+        XCTAssertTrue(app.buttons["menu-account"].waitForExistence(timeout: 5))
+        app.buttons["menu-account"].tap()
         expectTheFlow("Create an account or log in")
         app.buttons["Cancel"].tap()
 
-        // Links: the door.
-        app.tabBars.buttons["Links"].tap()
+        // Links (a page behind the menu): the door.
+        XCTAssertTrue(app.buttons["menu-button"].waitForExistence(timeout: 10))
+        app.buttons["menu-button"].tap()
+        XCTAssertTrue(app.buttons["menu-links"].waitForExistence(timeout: 5))
+        app.buttons["menu-links"].tap()
         XCTAssertTrue(app.buttons["links-door"].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.buttons["account-button"].exists, "the same button, on Links too")
         app.buttons["links-door"].tap()
         expectTheFlow("Log in to see your links")
 
@@ -106,12 +113,15 @@ final class PantessaUITests: XCTestCase {
         app.navigationBars.buttons.firstMatch.tap()
         app.buttons["Cancel"].tap()
 
-        // About: the account row.
-        app.tabBars.buttons["About"].tap()
-        XCTAssertTrue(app.buttons["about-account"].waitForExistence(timeout: 10))
-        app.buttons["about-account"].tap()
-        expectTheFlow("Create an account or log in")
-        app.buttons["Cancel"].tap()
+        // About carries no account row now: the menu's head is the one door.
+        XCTAssertTrue(app.buttons["shell-back"].waitForExistence(timeout: 5))
+        app.buttons["shell-back"].tap()
+        XCTAssertTrue(app.buttons["menu-button"].waitForExistence(timeout: 10))
+        app.buttons["menu-button"].tap()
+        XCTAssertTrue(app.buttons["menu-about"].waitForExistence(timeout: 5))
+        app.buttons["menu-about"].tap()
+        XCTAssertTrue(app.navigationBars["About"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["about-account"].exists)
     }
 
     /// A removed phone: one sentence and "Log in again", which opens the same flow.
@@ -126,15 +136,22 @@ final class PantessaUITests: XCTestCase {
         XCTAssertTrue(app.buttons["connect-apple"].exists)
     }
 
-    /// Connected (sample account): the account screen from the same button, and its one Sign out.
+    /// Connected (sample account): the account screen from the menu's head, and its one Sign out.
     func testSignOutFromTheAccountScreenLandsOnTheDoor() {
-        app.launchForTest(["-demoLinks", "YES", "-tab", "links"])
-        XCTAssertTrue(app.buttons["account-button"].waitForExistence(timeout: 10))
-        app.buttons["account-button"].tap()
+        app.launchForTest(["-demoLinks", "YES", "-menu", "YES"])
+        XCTAssertTrue(app.buttons["menu-account"].waitForExistence(timeout: 10))
+        app.buttons["menu-account"].tap()
         XCTAssertTrue(app.buttons["copy-address"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["manage-sign-in"].exists || app.links["manage-sign-in"].exists)
         app.buttons["sign-out"].tap()
         app.buttons.matching(identifier: "Sign out").allElementsBoundByIndex.last?.tap()
-        XCTAssertTrue(app.buttons["links-door"].waitForExistence(timeout: 10), "signed out, the sheet closed by itself")
+        let gone = NSPredicate(format: "exists == false")
+        expectation(for: gone, evaluatedWith: app.buttons["sign-out"])
+        waitForExpectations(timeout: 10)
+        XCTAssertTrue(app.buttons["menu-button"].waitForExistence(timeout: 10), "signed out, the sheet closed by itself")
+        app.buttons["menu-button"].tap()
+        XCTAssertTrue(app.buttons["menu-links"].waitForExistence(timeout: 5))
+        app.buttons["menu-links"].tap()
+        XCTAssertTrue(app.buttons["links-door"].waitForExistence(timeout: 10))
     }
 }

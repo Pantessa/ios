@@ -4,9 +4,10 @@ import UIKit
 
 // Lane wallet-core (squad app-transact, 2026-11-30): the app's one wallet object.
 //
-// Switched OFF by default (decision 2). With `Features.wallet` false, nothing here
-// creates the Coinbase client: every entry point answers `.switchedOff` before the
-// lazy starter runs, so no CDP code runs and no request goes to Coinbase.
+// On in every build. The one exception is a Debug build in a simulator launched without
+// `-wallet YES` (`Features.realWalletClient` is false there): nothing here creates the
+// Coinbase client, every entry point answers `.switchedOff` before the lazy starter runs,
+// so no CDP code runs and no request goes to Coinbase.
 // `WalletStarter.started` counts starts; `switchedOffTouchesNoBackend` pins it at zero.
 
 /// What the wallet needs from Coinbase's SDK. `CDPWallet` is the real one; tests use a fake.
@@ -156,7 +157,7 @@ final class AppWallet {
     static let freshFor: TimeInterval = 300
 
     init(
-        isOn: @escaping () -> Bool = { Features.wallet },
+        isOn: @escaping () -> Bool = { Features.realWalletClient },
         makeBackend: @escaping () throws -> WalletBackend = { try CDPWallet() },
         rpc: EvmRPC = EvmRPC(),
         now: @escaping () -> Date = Date.init,

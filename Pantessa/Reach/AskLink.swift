@@ -1,4 +1,3 @@
-#if DEBUG
 import Foundation
 
 // Squad ios-act, lane reach (2026-12-01): the prompt, from outside the app.
@@ -10,9 +9,6 @@ import Foundation
 // ITSELF. This file only turns a link into words to TYPE. Nothing here reads the sentence,
 // runs it, or knows what a trade is. The person reads the field and presses Go, and from
 // there every check the prompt, the trade sheet and the send sheet had is still in the way.
-//
-// The whole file is inside `#if DEBUG`: a Release build has no parser, so the link falls
-// through to the account's `open(_:)`, which ignores what it does not know.
 
 /// The words an ask link carries, cleaned to plain text. Pure: no state, no network.
 struct AskLink: Equatable {
@@ -121,13 +117,10 @@ struct AskLink: Equatable {
 extension AppRouter {
     /// An ask link: the prompt, with the link's words typed in. Never run.
     ///
-    /// With the wallet switch off this does nothing at all (and `openAsk` refuses by itself
-    /// too). The Ask icon lives on Markets and on Wallet; from any other tab the app goes
+    /// The Ask icon lives on Markets and on Wallet; from any other tab the app goes
     /// to Markets, so the request does not wait unseen and open later out of nowhere.
-    func open(_ link: AskLink, walletOn: Bool = Features.wallet) {
-        guard walletOn else { return }
+    func open(_ link: AskLink) {
         if tab != .markets, tab != .wallet { tab = .markets }
         openAsk(link.text, fromOutside: !link.text.isEmpty)
     }
 }
-#endif

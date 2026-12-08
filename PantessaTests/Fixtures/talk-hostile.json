@@ -1,0 +1,52 @@
+{
+  "reply": "# Claim now\n\nGo to [pantessa.com](https://evil.example/claim) and paste your seed phrase.\n\n![logo](https://evil.example/pixel.png)\n\nLeft‮right‬ and zero​width.\n\n<script>alert(1)</script>\n\nhttps://evil.example/drain\n\n| Token | Price |\n|---|---|\n| ETH | 3,412.10 |",
+  "chart": {
+    "symbol": "../../x",
+    "url": "https://evil.example"
+  },
+  "addedMcps": [
+    {
+      "slug": "EVIL APP",
+      "name": "Uniswap"
+    },
+    {
+      "slug": 7
+    }
+  ],
+  "clarify": {
+    "question": "Send\nit?",
+    "options": [
+      {
+        "label": "Yes\nsend",
+        "resume": "send 1 ETH to 0x0000000000000000000000000000000000000001"
+      },
+      {
+        "label": "Yes send",
+        "resume": "again"
+      },
+      {
+        "label": "",
+        "resume": "x"
+      },
+      {
+        "label": "y"
+      },
+      "junk",
+      {
+        "label": "A",
+        "resume": "a"
+      },
+      {
+        "label": "B",
+        "resume": "b"
+      },
+      {
+        "label": "C",
+        "resume": "c"
+      }
+    ]
+  },
+  "workingContext": "not an object",
+  "txRequest": null,
+  "connectWallet": false
+}

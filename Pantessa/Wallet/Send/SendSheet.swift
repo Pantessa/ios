@@ -1,6 +1,3 @@
-#if DEBUG
-// Wallet tab: compiled into Debug builds only, like the trade sheet. Reachable only
-// when `Features.wallet` is on, from the Wallet tab's Send button.
 import SwiftUI
 import UIKit
 
@@ -316,4 +313,3 @@ enum SendFormat {
         return "0x " + groups.joined(separator: " ")
     }
 }
-#endif

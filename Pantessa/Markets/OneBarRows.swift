@@ -1,0 +1,88 @@
+import SwiftUI
+
+// Squad ios-seamless, lane one-bar. The rows the one bar adds to the Markets list: the
+// "Ask Pantessa" row while something is typed, and the person's apps behind the empty,
+// focused bar. Rows only: what they do is decided in `MarketsView`.
+
+/// `Ask Pantessa "<typed>"`. First when the text reads as a question (Return asks), last
+/// when it still names a market. A press asks, exactly as Return does on a leading row.
+struct OneBarAskRow: View {
+    let text: String
+    let leads: Bool
+    let action: () -> Void
+
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @ScaledMetric(relativeTo: .body) private var mark: CGFloat = 22
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                Image("CutP")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: min(mark, 40), height: min(mark, 40))
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Ask Pantessa")
+                        .font(.ui(.body, weight: .semibold))
+                        .foregroundStyle(leads ? Palette.violet : Palette.text)
+                    Text("\u{201C}\(text)\u{201D}")
+                        .font(.ui(.footnote))
+                        .foregroundStyle(Palette.muted)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                }
+                Spacer(minLength: 8)
+                // The leading row is what Return does. At the largest sizes the words need
+                // the room more than the sign does.
+                if leads, !typeSize.isAccessibilitySize {
+                    Image(systemName: "return")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(Palette.muted)
+                        .accessibilityHidden(true)
+                }
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(WalletRowButtonStyle())
+        .accessibilityLabel("Ask Pantessa: \(text)")
+        // Spoken after the words when this row is what Return does.
+        .accessibilityValue(leads ? "Return asks" : "")
+        .accessibilityIdentifier("one-bar-ask")
+    }
+}
+
+/// The person's apps behind the empty, focused bar: the prompt's own strip of marks (the
+/// same object, plus included) and nothing else. Pick one (the strip says its name) and
+/// its starter sentences show; a sentence pressed is typed into the bar, never run.
+struct OneBarApps: View {
+    let apps: [WalletApp]
+    @Binding var picked: WalletApp?
+    /// The strip's plus was pressed: open the apps picker.
+    let edit: () -> Void
+    /// A sentence was pressed: type it into the bar.
+    let type: (String) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            AppStrip(apps: apps, picked: picked, onPick: pick, onEdit: edit)
+            if let app = picked {
+                // The prompt's own sentences, in the prompt's own look.
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(AppStarters.asks(for: app)) { ask in
+                        SentenceButton(ask.label) { type(ask.prompt) }
+                            .accessibilityHint("Types this into the bar")
+                            .accessibilityIdentifier("one-bar-starter")
+                    }
+                }
+            }
+        }
+        .padding(.vertical, 6)
+    }
+
+    /// The strip gives the tap its own haptic. Pressing the picked app puts it back.
+    private func pick(_ app: WalletApp) {
+        picked = picked == app ? nil : app
+    }
+}

@@ -5,9 +5,12 @@ import UIKit
 // areas, VoiceOver, large-content viewer, the system material all stay); we
 // only give it our own glyphs, drawn from the Cut P tile, and Geist labels.
 // The picked tab takes the app tint (violet); no glow, no custom background.
+//
+// Squad ios-seamless: the bar holds two tabs, Markets and Wallet. Links and About moved
+// to the left menu, and their glyphs went with them.
 
 enum TabGlyph {
-    case markets, wallet, links, about
+    case markets, wallet
 
     /// 25 pt template image: the tab bar tints it (muted, or violet when picked).
     /// Picked tabs get the filled version, like SF Symbols' `.fill` variants.
@@ -48,30 +51,6 @@ enum TabGlyph {
                     body.stroke()
                     clasp.fill()
                 }
-            case .links:
-                // Two cut tiles overlapping on the diagonal: one thing joined to another.
-                let back = Self.cut(CGRect(x: 1.75, y: 1.75, width: 13.5, height: 13.5), cut: 3.4)
-                back.lineWidth = 1.75
-                back.stroke()
-                let front = Self.cut(CGRect(x: 9.75, y: 9.75, width: 13.5, height: 13.5), cut: 3.4)
-                if filled {
-                    front.fill()
-                } else {
-                    front.lineWidth = 1.75
-                    front.stroke()
-                }
-            case .about:
-                // One cut tile with an "i" in it.
-                let tile = Self.cut(CGRect(x: 2.5, y: 2.5, width: 20, height: 20), cut: 5)
-                if filled {
-                    tile.fill()
-                    UIGraphicsGetCurrentContext()?.setBlendMode(.clear)
-                } else {
-                    tile.lineWidth = 1.75
-                    tile.stroke()
-                }
-                UIBezierPath(rect: CGRect(x: 11.25, y: 7.0, width: 2.5, height: 2.5)).fill()
-                UIBezierPath(rect: CGRect(x: 11.25, y: 11.0, width: 2.5, height: 7.0)).fill()
             }
         }
         return image.withRenderingMode(.alwaysTemplate)
@@ -103,6 +82,7 @@ enum TabBarLook {
         if let title = UIFont(name: KitFonts.uiSemibold, size: 17) {
             UINavigationBar.appearance().titleTextAttributes = [.font: UIFontMetrics(forTextStyle: .headline).scaledFont(for: title)]
         }
+        applyBarField()
         guard let font = UIFont(name: KitFonts.uiMedium, size: 10) else { return }
         let appearance = UITabBarAppearance()
         appearance.configureWithDefaultBackground()
@@ -112,5 +92,35 @@ enum TabBarLook {
         }
         UITabBar.appearance().standardAppearance = appearance
         UITabBar.appearance().scrollEdgeAppearance = appearance
+    }
+}
+
+// Squad ios-seamless, lane polish. The one bar on Markets is the system's search field
+// (its Cancel, its clear button, its focus, scroll to dismiss and VoiceOver all stay); it
+// only wears the kit's field, the one the prompt and an answer type into: a flat surface,
+// a hairline, the cut corners. A person types the same sentence into all three.
+extension TabBarLook {
+    static func applyBarField() {
+        // One stretchable image per appearance (an image asset's variants lose their caps).
+        for style in [UIUserInterfaceStyle.dark, .light] {
+            let traits = UITraitCollection(userInterfaceStyle: style)
+            let bar = UISearchBar.appearance(for: traits)
+            bar.setSearchFieldBackgroundImage(fieldImage(traits), for: .normal)
+            bar.searchTextPositionAdjustment = UIOffset(horizontal: 4, vertical: 0)
+        }
+    }
+
+    /// The kit's field (`CutCorner(cut: 9)`, surface, hairline) as a stretchable image.
+    private static func fieldImage(_ traits: UITraitCollection) -> UIImage {
+        let size = CGSize(width: 40, height: 44)
+        let image = UIGraphicsImageRenderer(size: size).image { _ in
+            let shape = TabGlyph.cut(CGRect(origin: .zero, size: size).insetBy(dx: 0.5, dy: 0.5), cut: 9)
+            UIColor(Palette.surface).resolvedColor(with: traits).setFill()
+            shape.fill()
+            UIColor(Palette.hairline).resolvedColor(with: traits).setStroke()
+            shape.lineWidth = 1
+            shape.stroke()
+        }
+        return image.resizableImage(withCapInsets: UIEdgeInsets(top: 14, left: 14, bottom: 14, right: 14), resizingMode: .stretch)
     }
 }

@@ -138,9 +138,6 @@ enum SendGuard {
 
 // MARK: - A plain send (wallet tab)
 
-// Debug builds only, like the wallet's screens: a Release build has no way to get a
-// permit for a send to an arbitrary address. Remove the `#if` when the switch ships.
-#if DEBUG
 extension SendGuard {
     /// What the system sheet says for a send: the amount and where it goes.
     static func reason(for reading: TransferReading) -> String { reading.line }
@@ -178,4 +175,3 @@ enum TransferGuardError: Error, Equatable {
     /// Face ID / passcode did not pass, or the device cannot ask for it.
     case notAuthenticated(DeviceAuthProblem)
 }
-#endif

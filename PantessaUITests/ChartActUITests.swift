@@ -6,7 +6,7 @@ import XCTest
 /// for candles and the price.
 final class ChartActUITests: XCTestCase {
     private let app = XCUIApplication()
-    private let walletOn = ["-wallet", "YES", "-walletPreview", "ready", "-demoLinks", "YES", "-walletBalances", "sample"]
+    private let walletOn = ["-walletPreview", "ready", "-demoLinks", "YES", "-walletBalances", "sample"]
 
     override func setUpWithError() throws { continueAfterFailure = false }
 
@@ -44,13 +44,16 @@ final class ChartActUITests: XCTestCase {
         shot("chart-act-chips")
     }
 
-    /// With the switch off the chart is as it was: Share in the bar, no Ask, nothing about a wallet.
-    func testSwitchOffNothingOfTheWalletShows() {
+    /// Was `testSwitchOffNothingOfTheWalletShows`. One app (2026-12-08): with `-wallet NO`
+    /// (now ignored) the chart is the same chart: Ask in the bar, Share at the foot. The
+    /// stand-in wallet of a plain simulator launch is signed out and holds nothing, so no
+    /// "You hold" row shows.
+    func testAPlainLaunchHasAskInTheBarAndShareAtTheFoot() {
         openChart(["-wallet", "NO", "-chartScroll", "bottom"])
-        XCTAssertTrue(app.buttons["Share"].exists, "Share stays in the bar")
-        XCTAssertFalse(app.descendants(matching: .any)["ask-button"].exists)
+        XCTAssertTrue(app.descendants(matching: .any)["ask-button"].waitForExistence(timeout: 5), "Ask is in the chart's bar")
+        XCTAssertFalse(app.buttons["Share"].exists, "Share has left the bar")
+        XCTAssertTrue(app.descendants(matching: .any)["chart.share"].exists, "and waits at the foot of the page")
         XCTAssertFalse(app.descendants(matching: .any)["chart.holding"].exists)
-        XCTAssertFalse(app.descendants(matching: .any)["chart.share"].exists)
     }
 
     /// With the switch on and ETH in the (sample) wallet: Ask is in the bar, the market's symbol

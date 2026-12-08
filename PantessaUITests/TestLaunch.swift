@@ -8,6 +8,11 @@ extension XCUIApplication {
 
     /// Launches the app for a UI test: the shared arguments, then the test's own.
     func launchForTest(_ extra: [String] = []) {
+        // Squad ios-seamless (2026-12-08): `-wallet YES` is the one argument that lets the
+        // REAL Coinbase client start in a simulator. No test may pass it.
+        if let i = extra.firstIndex(of: "-wallet"), i + 1 < extra.count, extra[i + 1] == "YES" {
+            preconditionFailure("UI tests never launch with -wallet YES: it starts the real Coinbase client.")
+        }
         launchArguments = Self.testArguments + extra
         launch()
     }

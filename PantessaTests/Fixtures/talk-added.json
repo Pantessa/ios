@@ -1,0 +1,20 @@
+{
+  "reply": "Aave pays suppliers a rate that moves with how much is borrowed.",
+  "addedMcps": [
+    {
+      "id": "srv_aave",
+      "slug": "aave",
+      "name": "Aave"
+    },
+    {
+      "id": "srv_morpho",
+      "slug": "morpho-free",
+      "name": "Morpho"
+    },
+    {
+      "id": "srv_x",
+      "slug": "not-an-app-the-phone-knows",
+      "name": "Uniswap"
+    }
+  ]
+}

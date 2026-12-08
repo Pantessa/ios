@@ -1,42 +1,34 @@
 import Foundation
 
-/// The switches for work that is not ready to ship. Everything that can sign
-/// or send sits behind `wallet`. In a Release build it is the constant `false`,
-/// so nothing behind it is reachable there. In Debug it is off in a simulator
-/// and on, by default, on a real iPhone.
+/// There is ONE app: every build, Debug and Release, has the wallet, Ask, Apps and Reach,
+/// always on. Nothing here hides a screen. The one decision left is which Coinbase client
+/// a launch may start, so that a simulator (agents, screenshots, every test) never starts
+/// the real one by accident.
 enum Features {
-    #if DEBUG
-    /// The About screen's "Wallet (in development)" toggle writes this key.
-    static let walletKey = "features.wallet"
-
-    /// What the switch is when nobody has set it. A Debug build on a real iPhone is
-    /// the founder's own test build, so the wallet is on there with no flag. In a
-    /// simulator (agents, screenshots, every test) it stays off, so no run there
-    /// creates a Coinbase client unless it asks to.
-    static var walletDefault: Bool {
-        #if targetEnvironment(simulator)
-        false
+    /// May this launch start the real Coinbase client? A Release build: always. A Debug
+    /// build on a real iPhone: always. A Debug build in a simulator: only when launched
+    /// with `-wallet YES` (the founder's scheme passes it). `AppWallet.shared` reads this,
+    /// and answers `.switchedOff` before anything from Coinbase is made when it is false.
+    static var realWalletClient: Bool {
+        #if DEBUG && targetEnvironment(simulator)
+        return UserDefaults.standard.object(forKey: "wallet") != nil && UserDefaults.standard.bool(forKey: "wallet")
         #else
-        true
+        return true
         #endif
     }
 
-    /// The launch argument `-wallet YES|NO` wins for that launch; then the debug
-    /// toggle in About; then `walletDefault`.
-    static var wallet: Bool {
-        wallet(in: .standard, fallback: walletDefault)
+    #if DEBUG
+    /// The stand-in wallet this launch runs on (`PreviewWalletBackend`: it talks to nothing),
+    /// or nil for the real client. `RootView.makeWalletSignIn()` is its one reader.
+    static var walletStandIn: String? {
+        walletStandIn(preview: DebugLaunch.walletPreview, realClient: realWalletClient)
     }
 
-    static func wallet(in defaults: UserDefaults, fallback: Bool) -> Bool {
-        if defaults.object(forKey: "wallet") != nil { return defaults.bool(forKey: "wallet") }
-        if defaults.object(forKey: walletKey) != nil { return defaults.bool(forKey: walletKey) }
-        return fallback
+    /// `-walletPreview ready|mfa|signedout` picks a stand-in, in a simulator and on an
+    /// iPhone. Without it: the real client where one may start, else the signed-out stand-in
+    /// (a simulator launched with no `-wallet YES`). `-wallet NO` hides nothing.
+    static func walletStandIn(preview: String?, realClient: Bool) -> String? {
+        preview ?? (realClient ? nil : "signedout")
     }
-
-    static func setWallet(_ on: Bool) {
-        UserDefaults.standard.set(on, forKey: walletKey)
-    }
-    #else
-    static let wallet = false
     #endif
 }
