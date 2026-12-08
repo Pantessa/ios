@@ -46,7 +46,10 @@ final class ChartScreenUITests: XCTestCase {
         rsi.tap()
 
         // 3. A held press on a price: the price card, and nothing else, under the chart.
-        for _ in 0..<3 where !chart.isHittable { app.swipeDown() }
+        // Lane chart (squad ios-act): the study chips are under the fold at rest now, so tapping
+        // one scrolled the page and left the chart's top under the bar. Bring the whole chart
+        // back before pressing near its top.
+        for _ in 0..<3 where !chart.isHittable || chart.frame.minY < app.navigationBars.firstMatch.frame.maxY { app.swipeDown() }
         chart.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.12)).press(forDuration: 1.4)
         XCTAssertTrue(app.buttons["levels.keep"].waitForExistence(timeout: 5), "the price card opens")
         XCTAssertFalse(closeCall.exists)

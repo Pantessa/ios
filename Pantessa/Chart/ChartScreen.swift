@@ -19,9 +19,17 @@ struct ChartScreen: View {
     /// The market's open chat (Pantessa/Chat): behind one icon in the bar, never on the screen at rest.
     @State private var chatOpen = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// What stands above the chart at rest (one price line) and the timeframe row under it,
-    /// at the person's text size. The chart takes the rest.
-    @ScaledMetric(relativeTo: .body) private var chromeReserve: CGFloat = 128
+    /// The timeframe row's own height, measured (it follows the person's text size). At rest
+    /// the screen is the price line, the chart and this row; the chart takes the rest.
+    @State private var timeframeRowHeight: CGFloat = 55
+    // BEGIN lane chart (squad ios-act): what the wallet holds of this market. Debug only.
+    #if DEBUG
+    @Environment(AppRouter.self) private var router: AppRouter?
+    @Environment(WalletStore.self) private var walletStore: WalletStore?
+    @Environment(AppWallet.self) private var appWallet: AppWallet?
+    @Environment(Account.self) private var account: Account?
+    #endif
+    // END lane chart
     // BEGIN lane trade
     @State private var tradeOpen = false
     #if DEBUG
@@ -74,17 +82,22 @@ struct ChartScreen: View {
         let active: Bool
     }
 
-    /// The chart takes what the screen has left after the lines above it and one row of
-    /// controls under it; never under 300 points (the small phone).
+    /// The chart takes what the screen has left after the price line above it and the
+    /// timeframe row under it (and the stack's two gaps), so that row ends exactly where the
+    /// screen's safe area does, on every phone. Never under 300 points (a small phone at a
+    /// large text size); never over 760 (an iPad).
     private func chartHeight(_ available: CGFloat) -> CGFloat {
-        min(max(available - chromeReserve, 300), 760)
+        min(max(available - headerHeight - 2 * Self.gap - timeframeRowHeight, 300), 760)
     }
+
+    /// Between the screen's blocks.
+    private static let gap: CGFloat = 8
 
     var body: some View {
         GeometryReader { geo in
         ScrollViewReader { proxy in
         ScrollView {
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: Self.gap) {
                 CrossingBanner(model: composer.levels)
                     .padding(.horizontal, 16)
                 ChartHeader(symbol: market.symbol, name: name, quote: quote,
@@ -99,7 +112,8 @@ struct ChartScreen: View {
                 ChartDock(composer: composer, candles: candles, timeframe: timeframe, quote: quote, isStock: isStock)
                     .padding(.horizontal, 12)
                     .id("dock")
-                controls
+                controls(restGap: geo.safeAreaInsets.bottom)
+                    .id("controls")
                 below
                     .padding(.horizontal, 16)
             }
@@ -123,9 +137,11 @@ struct ChartScreen: View {
         #if DEBUG
         // `-chartScroll bottom` shows the hand-off, for screenshots.
         .task(id: store?.candles.count) {
-            guard UserDefaults.standard.string(forKey: "chartScroll") == "bottom", store?.candles.isEmpty == false else { return }
+            // `-chartScroll controls` (lane chart, squad ios-act) stops one short scroll down: the study chips.
+            guard let to = UserDefaults.standard.string(forKey: "chartScroll"), to == "bottom" || to == "controls",
+                  store?.candles.isEmpty == false else { return }
             try? await Task.sleep(for: .milliseconds(600))
-            proxy.scrollTo("chart-bottom", anchor: .bottom)
+            proxy.scrollTo(to == "bottom" ? "chart-bottom" : "controls", anchor: .bottom)
         }
         #endif
         }
@@ -154,17 +170,12 @@ struct ChartScreen: View {
         .toolbar {
             // One identity line: the symbol and its name are the bar's title.
             ToolbarItem(placement: .principal) {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(market.symbol)
-                        .font(.mono(.subheadline, weight: .semibold))
-                        .foregroundStyle(Palette.text)
-                    if name != market.symbol {
-                        Text(name)
-                            .font(.ui(.subheadline))
-                            .foregroundStyle(Palette.muted)
-                    }
+                // Lane chart (squad ios-act): on a bar too narrow for both, the name goes whole
+                // and the symbol stays, rather than "Ethere…".
+                ViewThatFits(in: .horizontal) {
+                    titleLine(named: true)
+                    titleLine(named: false)
                 }
-                .lineLimit(1)
                 .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(.isHeader)
             }
@@ -178,8 +189,13 @@ struct ChartScreen: View {
                     Label("Chat about \(market.symbol)", systemImage: "bubble.left")
                 }
                 .accessibilityIdentifier("chart.chat")
-                ShareLink(item: Site.chart(market.symbol)) {
-                    Label("Share", systemImage: "square.and.arrow.up")
+                // Lane chart (squad ios-act): with the switch on, Ask takes Share's place in the
+                // bar and Share waits at the foot of the page. Since Chat (PR 8) the bar holds
+                // four icons either way, which shortens a long market name.
+                if !askInBar {
+                    ShareLink(item: Site.chart(market.symbol)) {
+                        Label("Share", systemImage: "square.and.arrow.up")
+                    }
                 }
                 Button {
                     markets.toggleWatch(market.symbol)
@@ -187,6 +203,13 @@ struct ChartScreen: View {
                     let watched = markets.isWatched(market.symbol)
                     Label(watched ? "Stop watching" : "Watch", systemImage: watched ? "star.fill" : "star")
                 }
+                // Ask, where Markets and Wallet have it (the bar's far end), opened knowing the
+                // market on screen. Switch on only; it types words, it never runs them.
+                #if DEBUG
+                if askInBar {
+                    AskButton(context: .market(symbol: market.symbol, price: quote?.last), compact: true)
+                }
+                #endif
             }
         }
         .refreshable { await store?.reload(timeframe: timeframe) }
@@ -220,6 +243,20 @@ struct ChartScreen: View {
         }
         #if DEBUG
         .task(id: debugKey) { await applyDebugLaunch() }
+        // Lane chart (squad ios-act): the app's one read of the wallet, asked for here too, so
+        // the chart knows what is held without a visit to the Wallet tab first. The store
+        // rests 30 seconds between reads, so this never doubles one. It reads; nothing signs.
+        .task(id: walletAddress) {
+            guard Features.wallet, let walletStore, let walletAddress else { return }
+            await walletStore.load(walletAddress)
+        }
+        // When the trade sheet closes, read again at once (lane wallet's request): a swap just
+        // made should not leave "You hold" half a minute behind. This only watches the sheet's
+        // flag; the trade block itself is untouched.
+        .onChange(of: tradeOpen) { _, open in
+            guard !open, Features.wallet, let walletStore, let walletAddress else { return }
+            Task { await walletStore.load(walletAddress, fresh: true) }
+        }
         // `-chartChat YES`: the chat sheet opens by itself, for screenshots.
         .task {
             guard DebugLaunch.chartChat else { return }
@@ -230,6 +267,20 @@ struct ChartScreen: View {
     }
 
     // MARK: Pieces
+
+    private func titleLine(named: Bool) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Text(market.symbol)
+                .font(.mono(.subheadline, weight: .semibold))
+                .foregroundStyle(Palette.text)
+            if named, name != market.symbol {
+                Text(name)
+                    .font(.ui(.subheadline))
+                    .foregroundStyle(Palette.muted)
+            }
+        }
+        .lineLimit(1)
+    }
 
     /// The studies' values for the held candle (or the latest), one quiet line over the chart.
     private var legend: some View {
@@ -280,13 +331,20 @@ struct ChartScreen: View {
 
     /// Everything the thumb changes, directly under the chart: the timeframe, the studies,
     /// and whose calls are pinned. Rows, never a toolbar or a menu.
-    private var controls: some View {
+    ///
+    /// Lane chart (squad ios-act): at rest only the timeframes show. The chart is sized so
+    /// that row ends at the safe area's edge, and `restGap` (the home indicator's strip)
+    /// keeps the study chips from peeking into it, cut off. They are one short scroll away,
+    /// whole, on every phone.
+    private func controls(restGap: CGFloat) -> some View {
         // Lane polish: one panel, not three toolbars. The timeframes, then two chip rows that
         // share a left column (a glyph names each row), one chip shape and one picked state.
         VStack(alignment: .leading, spacing: 0) {
             SectionSwitch(title: "Timeframe", options: timeframes, selection: timeframeBinding, uppercase: false) { $0.label }
                 .padding(.horizontal, 16)
                 .padding(.bottom, 4)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { timeframeRowHeight = $0 }
+            Color.clear.frame(height: restGap)
             // The studies scroll sideways; the price scale's chip stays put at the row's end.
             HStack(spacing: 0) {
                 StudyChips(studies: composer.studies, timeframe: timeframe)
@@ -312,6 +370,19 @@ struct ChartScreen: View {
             }
             if let quote { stats(quote) }
             actions
+            // Lane chart (squad ios-act): Share, when Ask has its place in the bar. Debug only.
+            #if DEBUG
+            if askInBar {
+                ShareLink(item: Site.chart(market.symbol)) {
+                    Label("Share this chart", systemImage: "square.and.arrow.up")
+                        .font(.ui(.subheadline, weight: .medium))
+                        .foregroundStyle(Palette.violet)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityIdentifier("chart.share")
+            }
+            #endif
             Text("Prices can lag the market. Nothing here is investment advice.")
                 .font(.ui(.footnote))
                 .foregroundStyle(Palette.muted)
@@ -330,6 +401,13 @@ struct ChartScreen: View {
         ].compactMap { $0 }
 
         VStack(spacing: 0) {
+            // Lane chart (squad ios-act): what is yours, first among the numbers. Debug only.
+            #if DEBUG
+            if let holding {
+                ChartHoldingRow(holding: holding) { open(holding) }
+                Rectangle().fill(Palette.hairline).frame(height: 1)
+            }
+            #endif
             ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
                 HStack {
                     Text(row.0).font(.ui(.subheadline)).foregroundStyle(Palette.muted)
@@ -344,6 +422,37 @@ struct ChartScreen: View {
         }
     }
 
+    /// True while the wallet switch is on: Ask takes Share's place in the bar. Always false in Release.
+    private var askInBar: Bool {
+        #if DEBUG
+        return Features.wallet
+        #else
+        return false
+        #endif
+    }
+
+    // MARK: What is yours (lane chart, squad ios-act). Debug only, switch on only.
+
+    #if DEBUG
+    /// The wallet on this iPhone, or (signed out of it) the account's own address, as the Wallet tab reads it.
+    private var walletAddress: String? {
+        guard Features.wallet else { return nil }
+        return appWallet?.address ?? account?.address
+    }
+
+    /// What the wallet holds of this market, or nil (the row is then absent, not empty).
+    private var holding: ChartHolding? {
+        guard Features.wallet, let walletStore else { return nil }
+        return ChartHolding.of(walletStore.holdings(of: market.symbol), symbol: market.symbol, price: quote?.last)
+    }
+
+    /// To the wallet: the holding's own page, or the tab when it is held on several chains.
+    private func open(_ holding: ChartHolding) {
+        Haptics.tap()
+        if let id = holding.holdingId { router?.openWallet(.holding(id: id)) } else { router?.openWallet() }
+    }
+    #endif
+
     // MARK: Debug launch arguments, on the real screen
 
     #if DEBUG
@@ -356,6 +465,11 @@ struct ChartScreen: View {
     private func applyDebugLaunch() async {
         guard !candles.isEmpty else { return }
         let levels = composer.levels
+        // Lane chart (squad ios-act): `-levels none` now means none. It used to leave whatever an
+        // earlier launch had kept, so a test or a screenshot depended on the simulator's past.
+        if UserDefaults.standard.string(forKey: "levels") == "none", !levels.levels.isEmpty {
+            levels.store.removeAll(for: levels.symbol)
+        }
         if !DebugLaunch.levels.isEmpty, levels.levels.map(\.price).sorted() != DebugLaunch.levels.sorted() {
             levels.store.removeAll(for: levels.symbol)
             for p in DebugLaunch.levels { levels.store.add(p, for: levels.symbol, at: Date().addingTimeInterval(-86_400 * 2)) }

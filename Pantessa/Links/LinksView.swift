@@ -39,6 +39,12 @@ struct LinksView: View {
             .screenTitle("Links")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { AccountButton() }
+                // Squad ios-act: Ask is on every tab, so a request is answered where the person is.
+                #if DEBUG
+                if Features.wallet {
+                    ToolbarItem(placement: .topBarTrailing) { AskButton() }
+                }
+                #endif
             }
             .navigationDestination(for: CreatorLink.self) { LinkDetailView(link: $0) }
             .refreshable { await store.refresh(key: account.bearer) }

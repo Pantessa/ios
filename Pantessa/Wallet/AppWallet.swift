@@ -26,8 +26,9 @@ protocol WalletBackend: AnyObject, Sendable {
     func currentUser() async throws -> WalletUser
     func createEoa() async throws -> String
     func signMessage(address: String, message: String) async throws -> String
-    /// Base only; `nonce` nil lets the SDK choose.
-    func sendTransaction(address: String, tx: EvmTx, nonce: Int?) async throws -> String
+    /// Base only; `nonce` nil lets the SDK choose (the app's signer never passes nil).
+    /// `idempotencyKey`: the same key twice is the same request to Coinbase, not a second send.
+    func sendTransaction(address: String, tx: EvmTx, nonce: Int?, idempotencyKey: String?) async throws -> String
     func link(_ provider: WalletOAuthProvider) async throws
     func signOut() async throws
     func projectInfo() async throws -> WalletProjectInfo
@@ -137,9 +138,22 @@ final class AppWallet {
     /// fix-ios #5/#7: Face ID or passcode for the dangerous actions that are not sends.
     @ObservationIgnored private let authenticator: DeviceAuthenticator
     /// True right after a deliberate sign-in in this launch (Apple, Google or an email
-    /// code), until the device token it was for is asked for. A session that was merely
-    /// restored, or that outlived its device token, needs Face ID or the passcode first.
-    @ObservationIgnored private(set) var freshSignIn = false
+    /// code), until the device token it was for is asked for, and for `freshFor` at most
+    /// (security.md L5: it used to last the whole launch, so a log-in that never asked for
+    /// a token left it true for as long as the app stayed in memory). A session that was
+    /// merely restored, or that outlived its device token, needs Face ID or the passcode first.
+    var freshSignIn: Bool {
+        guard let freshSince else { return false }
+        let age = now().timeIntervalSince(freshSince)
+        // A clock set back does not make an old sign-in fresh again.
+        return age >= 0 && age < Self.freshFor
+    }
+    /// security.md L4: true while an email code this app sent is being checked and its account loaded.
+    @ObservationIgnored private var emailSignInRunning = false
+    /// When the deliberate sign-in happened; nil once its token was asked for.
+    @ObservationIgnored private var freshSince: Date?
+    /// How long a deliberate sign-in may connect with no further question.
+    static let freshFor: TimeInterval = 300
 
     init(
         isOn: @escaping () -> Bool = { Features.wallet },
@@ -257,6 +271,10 @@ final class AppWallet {
             return
         }
         state = .working("Checking the code")
+        // security.md L4: from here until the account is loaded, this function owns the
+        // sign-in. The kit's own "signed in" event must not start a second, unchecked load.
+        emailSignInRunning = true
+        defer { emailSignInRunning = false }
         do {
             let isNew = try await backend.verifyEmailCode(flowId: flowId, code: code)
             accountOrigin = isNew ? "new" : "existing"
@@ -355,7 +373,7 @@ final class AppWallet {
             }
             methods = user.methods
             mfaEnrolled = user.mfaEnrolled
-            freshSignIn = afterSignIn
+            freshSince = afterSignIn ? now() : nil
             signer = BackendSigner(address: address, backend: backend, rpc: rpc)
             state = .ready(address)
         } catch {
@@ -368,6 +386,12 @@ final class AppWallet {
         switch event {
         case .signedIn:
             if case .ready = state { return }
+            // security.md L4: an email code is being checked right now. `verifyEmail` loads
+            // the account itself, once, with the different-wallet stop. A second load
+            // started here would run without the stop and could interleave with it.
+            if emailSignInRunning { return }
+            // The stop just signed a session out: a late event about that session is not a sign-in.
+            if case .failed(let problem) = state, problem.kind == .differentWallet { return }
             // A sign-in this app started finishing through the listener is still a sign-in:
             // the different-wallet stop applies (fix-ios #3).
             let started = pendingOAuth != nil
@@ -408,7 +432,7 @@ final class AppWallet {
         awaitingCode = false
         flowId = nil
         pendingOAuth = nil
-        freshSignIn = false
+        freshSince = nil
         state = .signedOut
     }
 
@@ -500,15 +524,20 @@ final class BackendSigner: WalletSigner {
         }
     }
 
-    func send(_ tx: EvmTx, permit: SendPermit?) async throws -> String {
+    func send(_ tx: EvmTx, permit: SendPermit?, nonce: Int?) async throws -> String {
         try SendFloor.check(tx, permit: permit)
         guard let address else { throw SendRefusal.noAccount }
-        // CDP's own nonce was found stale on the website (13 minutes). Name the
-        // chain's count including pending, as `SendTxButton.tsx` does; if the read
-        // fails, let the SDK choose, as the website does.
-        let nonce = try? await rpc.pendingNonce(address)
+        // security.md M2 (2026-12-01): ONE number. The executor read the chain's count
+        // from two nodes, wrote it in its hold marker and hands it here; the transaction
+        // carries exactly that. This signer no longer reads a count of its own, and it
+        // never lets the SDK choose: without a number it refuses before anything leaves
+        // the phone. (CDP's own nonce was found stale on the website, 13 minutes.)
+        guard let nonce, nonce >= 0 else { throw SendRefusal.noNonce }
         do {
-            return try await backend.sendTransaction(address: address, tx: tx, nonce: nonce)
+            // The permit's id is single use, so a retry of this same request inside the
+            // SDK or on the wire cannot become a second transaction.
+            return try await backend.sendTransaction(address: address, tx: tx, nonce: nonce,
+                                                     idempotencyKey: permit?.id.uuidString.lowercased())
         } catch {
             throw AppWallet.problem(error, during: .sign)
         }
@@ -571,7 +600,7 @@ extension AppWallet {
             throw WalletProblem(.addressMismatch, detail: "site: \(response.address) wallet: \(address)")
         }
         // The sign-in has done its one job; the next token needs Face ID or the passcode.
-        freshSignIn = false
+        freshSince = nil
         return response
     }
 

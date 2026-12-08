@@ -97,13 +97,13 @@ final class CDPWallet: WalletBackend, @unchecked Sendable {
         }
     }
 
-    func sendTransaction(address: String, tx: EvmTx, nonce: Int?) async throws -> String {
+    func sendTransaction(address: String, tx: EvmTx, nonce: Int?, idempotencyKey: String?) async throws -> String {
         // Belt and braces: `BackendSigner` already refused anything but Base.
         guard tx.chainId == WalletChain.base else { throw SendRefusal.wrongChain(tx.chainId) }
         let transaction = EvmTransaction(chainId: tx.chainId, nonce: nonce, to: tx.to, value: tx.value, data: tx.data)
         return try await run {
             try await self.client.sendEvmTransaction(SendEvmTransactionOptions(
-                evmAccount: address, network: .base, transaction: transaction
+                evmAccount: address, network: .base, transaction: transaction, idempotencyKey: idempotencyKey
             )).transactionHash
         }
     }

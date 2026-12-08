@@ -30,10 +30,21 @@ struct TradeSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Close") { model.executor?.cancel(); dismiss() }
+                    // security.md M1: while a step is in flight (the count, Face ID, the
+                    // send, the receipt, a re-quote) Close is off, as on the send sheet.
+                    // A swap that is on its way is never left behind a closed sheet.
+                    Button("Close") {
+                        guard model.executor?.isBusy != true else { return }
+                        model.executor?.cancel()
+                        dismiss()
+                    }
+                    .disabled(model.executor?.isBusy == true)
+                    .accessibilityIdentifier("trade.close")
                 }
             }
         }
+        // A swap in flight is not abandoned by a swipe.
+        .interactiveDismissDisabled(model.executor?.isBusy == true)
         .accountFlow(isPresented: $showAccount, reason: .trade)
         .task(id: model.side) { await model.loadBalance() }
     }
@@ -118,7 +129,9 @@ private struct AmountEntry: View {
                 }
                 Rectangle().fill(Palette.hairline).frame(height: 1)
                 if model.side == .sell, let eth = model.amountHuman {
-                    Text("About \(eth) ETH").font(.mono(.footnote)).foregroundStyle(Palette.muted)
+                    Text(model.exactSell != nil ? "Exactly \(eth) ETH" : "About \(eth) ETH")
+                        .font(.mono(.footnote)).foregroundStyle(Palette.muted)
+                        .accessibilityIdentifier("trade.eth-amount")
                 }
             }
 
@@ -284,7 +297,12 @@ private struct SigningView: View {
             switch executor.phase {
             case .ready(let index):
                 stepLine(index)
-                Button { Task { await executor.confirm() } } label: {
+                Button {
+                    // Busy from this instant, before any task runs: Close pressed in the
+                    // same moment finds the button off.
+                    guard executor.claim() else { return }
+                    Task { await executor.run() }
+                } label: {
                     Label(executor.build.steps.count > 1 ? "Confirm step \(index + 1) with Face ID" : "Confirm with Face ID",
                           systemImage: "faceid").frame(maxWidth: .infinity)
                 }
@@ -364,10 +382,12 @@ private struct SigningView: View {
             }
             ForEach(Array(hashes.enumerated()), id: \.offset) { index, hash in
                 let kind = executor.build.steps.indices.contains(index) ? executor.build.steps[index].kind : .swap
-                Link(destination: URL(string: "https://basescan.org/tx/\(hash)")!) {
-                    Label("See the \(kind == .approve ? "approval" : "swap") on basescan", systemImage: "arrow.up.right.square")
+                if let link = EvmRPC.basescan(tx: hash) {
+                    Link(destination: link) {
+                        Label("See the \(kind == .approve ? "approval" : "swap") on basescan", systemImage: "arrow.up.right.square")
+                    }
+                    .font(.ui(.subheadline))
                 }
-                .font(.ui(.subheadline))
             }
             Button { close() } label: { Text("Close").frame(maxWidth: .infinity) }.buttonStyle(CutButtonStyle(.secondary))
         }
@@ -388,8 +408,8 @@ private struct SigningView: View {
         VStack(alignment: .leading, spacing: 14) {
             Text(failure.what).font(.ui(.title3, weight: .semibold)).foregroundStyle(Palette.text)
             Text(failure.money).font(.ui(.body)).foregroundStyle(Palette.text)
-            if let hash = failure.hash {
-                Link("See it on basescan", destination: URL(string: "https://basescan.org/tx/\(hash)")!).font(.ui(.subheadline))
+            if let link = failure.hashLink {
+                Link("See it on basescan", destination: link).font(.ui(.subheadline))
             }
             // fix2: no hash (the app cannot tell whether a send went out): the wallet's own activity.
             if let link = failure.walletLink {

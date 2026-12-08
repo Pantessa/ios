@@ -291,5 +291,61 @@ enum DebugLaunch {
       }
     }
     """#
+
+    // BEGIN lane ask (squad ios-act)
+    /// `-askRoute "<sentence>"` (needs `-wallet YES`): half a second after the first Ask icon is
+    /// on screen, ask `AppRouter` to open the prompt with those words typed in. They are not run.
+    static var askRoute: String? { defaults.string(forKey: "askRoute") }
+    /// `-askRouteAfter 4`: wait that many seconds instead (a UI test changes tab meanwhile).
+    static var askRouteAfter: Double { let v = defaults.double(forKey: "askRouteAfter"); return v > 0 ? min(v, 20) : 0.5 }
+    /// `-askContext market:AAPL` or `-askContext holding:USDC:42161`: the same request, opened
+    /// as if from that market's chart or that holding, so the prompt's examples are about it.
+    static var askContext: String? { defaults.string(forKey: "askContext") }
+    /// `-askRecents "Show me BTC|Buy $5 of ETH"` (or `none`): the prompt's recent sentences for
+    /// this launch only. Nothing is read from or written to the phone's own list.
+    static var askRecents: String? { defaults.string(forKey: "askRecents") }
+    /// `-askPaste "<text>"`: one second after the prompt opens, put that text into its field in
+    /// one change, as a paste does. Write a line break as the two characters `\n` (a real one
+    /// does not survive the argument list). Nothing may run because of it.
+    static var askPaste: String? { defaults.string(forKey: "askPaste")?.replacingOccurrences(of: "\\n", with: "\n") }
+    // END lane ask
+
+    // BEGIN lane reach (squad ios-act)
+    /// `-reachProbe YES`: put two invisible accessibility elements on the root. `reach-probe`
+    /// reads the last Ask request the router was given (`ask=<text>`, or `ask=nil`) and
+    /// `reach-probe-chart` the last chart (`chart=ETH`, or `chart=nil`). For UI tests of the
+    /// ask link, the Home Screen action and the intents.
+    static var reachProbe: Bool { defaults.bool(forKey: "reachProbe") }
+    // END lane reach
+
+    // BEGIN lane wallet (squad ios-act)
+    /// `-walletPlace receive|activity|apps|send|send:ETH|holding:<row id>` (with `-tab wallet`): ask the
+    /// router for that place on the Wallet tab, as another screen would. A row id is
+    /// `<chain id>:<token address>:<symbol>`, e.g. `holding:8453:0x0000000000000000000000000000000000000000:ETH`.
+    static var walletPlace: WalletPlace? {
+        guard let raw = defaults.string(forKey: "walletPlace") else { return nil }
+        let parts = raw.split(separator: ":", maxSplits: 1).map(String.init)
+        switch (parts.first?.lowercased(), parts.count > 1 ? parts[1] : nil) {
+        case ("receive", nil): return .receive
+        case ("activity", nil): return .activity
+        case ("apps", nil): return .apps
+        case ("send", let symbol): return .send(symbol: symbol)
+        case ("holding", let id?): return .holding(id: id)
+        default: return nil
+        }
+    }
+    /// `-appsDemo sample|empty|error`: the Apps screen's read without the network.
+    static var appsDemo: String? { defaults.string(forKey: "appsDemo")?.lowercased() }
+    /// `-appsOn uniswap,aave` (with `-appsDemo`): which apps are on, by id. `none` for no app.
+    static var appsOn: [String]? {
+        guard let raw = defaults.string(forKey: "appsOn")?.lowercased() else { return nil }
+        return raw == "none" ? [] : raw.split(separator: ",").map(String.init)
+    }
+    /// `-appsOpen aave` (with `-walletPlace apps`): the Apps screen opens on that app's page.
+    static var appsOpen: String? { defaults.string(forKey: "appsOpen")?.lowercased() }
+    /// `-walletSent YES` (with `-walletBalances sample`): the Wallet tab as it is right after a
+    /// send of 5 USDC, before the site's activity list has it. Nothing is sent.
+    static var walletSent: Bool { defaults.bool(forKey: "walletSent") }
+    // END lane wallet
 }
 #endif
