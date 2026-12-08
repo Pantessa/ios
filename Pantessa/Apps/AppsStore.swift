@@ -13,6 +13,13 @@ struct AppSection: Equatable, Identifiable, Sendable {
 
     /// The app answered with nothing but "nothing here yet" cards, or with none.
     var isQuiet: Bool { tiles.allSatisfy { $0.rows.isEmpty && $0.headline == nil } }
+
+    /// Every sentence the site wrote for this wallet in this app, in the cards' order, each
+    /// once. They passed `AppAskRule` when the cards were read.
+    var asks: [AppAsk] {
+        var seen = Set<String>()
+        return tiles.flatMap(\.asks).filter { seen.insert($0.prompt).inserted }
+    }
 }
 
 /// The apps that are on, and what the wallet holds in each. It reads; nothing here signs.

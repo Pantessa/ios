@@ -7,25 +7,6 @@ import SwiftUI
 //   The picker every app, each with a switch.
 // At rest nothing here explains itself. A sentence is typed into the prompt (Ask), never run.
 
-/// An app's mark on a flat square. One colour, the text colour: the mark names the app,
-/// it is not decoration, and the palette's colours stay Pantessa's and the market's.
-struct AppMark: View {
-    let app: WalletApp
-    var size: CGFloat = 36
-
-    var body: some View {
-        Image(app.mark)
-            .renderingMode(.template)
-            .resizable()
-            .scaledToFit()
-            .foregroundStyle(Palette.text)
-            .padding(size * 0.24)
-            .frame(width: size, height: size)
-            .background(Palette.surface)
-            .accessibilityHidden(true)
-    }
-}
-
 // MARK: - The list
 
 struct AppsScreen: View {
@@ -36,6 +17,18 @@ struct AppsScreen: View {
     @State private var picking = false
 
     var body: some View {
+        #if DEBUG
+        if let gallery = AppsGallery.asked {
+            AppsGallery(kind: gallery).navigationTitle("Apps").navigationBarTitleDisplayMode(.inline)
+        } else {
+            screen
+        }
+        #else
+        screen
+        #endif
+    }
+
+    private var screen: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 if store.on.isEmpty {
