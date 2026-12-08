@@ -7,7 +7,7 @@ import XCTest
 /// it is read here only to see that NOTHING was asked.
 final class OneBarUITests: XCTestCase {
     private let app = XCUIApplication()
-    private let base = ["-wallet", "YES", "-walletPreview", "ready", "-demoLinks", "YES", "-walletBalances", "sample",
+    private let base = ["-walletPreview", "ready", "-demoLinks", "YES", "-walletBalances", "sample",
                         "-askRecents", "none", "-reachProbe", "YES", "-talkFixture", "reply"]
 
     override func setUpWithError() throws { continueAfterFailure = false }
