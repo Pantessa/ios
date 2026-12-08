@@ -1,0 +1,16 @@
+{
+  "phase": "awaiting-signatures",
+  "plan": [
+    {
+      "id": "p1",
+      "role": "data",
+      "name": "Example data",
+      "host": "example.com",
+      "priceUsd": "0.01",
+      "endpoint": "/v1",
+      "prepared": null
+    }
+  ],
+  "ticket": "fixture",
+  "capabilities": ""
+}

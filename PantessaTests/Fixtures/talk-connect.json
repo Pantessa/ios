@@ -1,0 +1,6 @@
+{
+  "reply": "To swap, a wallet has to be connected.",
+  "connectWallet": true,
+  "connectLabel": "Connect to swap",
+  "connectAsk": "Swap 5 USDC for ETH on Base"
+}

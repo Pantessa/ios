@@ -1,0 +1,7 @@
+{
+  "reply": "🚦 This connection has hit the hourly guest cap. **Sign in** (one free signature) and your own plan takes over.",
+  "rateGate": {
+    "scope": "ip",
+    "signInLifts": true
+  }
+}

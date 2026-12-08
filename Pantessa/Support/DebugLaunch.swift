@@ -369,5 +369,37 @@ enum DebugLaunch {
     /// opens that page, which is behind the menu now and no longer a tab.
     static var menu: Bool { defaults.bool(forKey: "menu") }
     // END lane shell
+
+    // BEGIN lane talk (squad ios-seamless)
+    /// `-talk "<question>"`: cover the app with the Talk screen alone, asking that question
+    /// (`Talk/TalkDemo.swift`). It answers from a fixture and never from the network, unless
+    /// `-talkLive YES` is there too. The same holds for the Talk screen wherever it is shown
+    /// in a launch on a stand-in wallet (any simulator launch without `-wallet YES`).
+    static var talk: String? { defaults.string(forKey: "talk") }
+    /// `-talkFixture reply|clarify|chart|added|sign|order|vote|plan|payment|connect|signin|rate|answers|empty|unreadable|hostile|long|slow|waiting|offline|timeout|down`:
+    /// the Talk screen answers from that fixed answer, wherever it is shown. A second
+    /// question gets a plain follow-up. Nothing is sent anywhere.
+    static var talkFixture: String? { defaults.string(forKey: "talkFixture")?.lowercased() }
+    /// `-talkThen "<question>"`: half a second after the first answer, ask this as the next question.
+    static var talkThen: String? { defaults.string(forKey: "talkThen") }
+    /// `-talkLive YES` (without `-talkFixture`): a harness or stand-in launch asks the real site.
+    static var talkLive: Bool { defaults.bool(forKey: "talkLive") }
+    /// `-talkDelay 2`: seconds a fixture waits before it answers (default 0.6).
+    static var talkDelay: Double? { defaults.object(forKey: "talkDelay") == nil ? nil : max(0, min(defaults.double(forKey: "talkDelay"), 30)) }
+    /// `-talkApps uniswap,aave` (or `none`): the apps that are on in the harness (default: the starting three).
+    static var talkApps: [String]? {
+        guard let raw = defaults.string(forKey: "talkApps")?.lowercased() else { return nil }
+        return raw == "none" ? [] : raw.split(separator: ",").map(String.init)
+    }
+    /// `-talkContext market:ETH` or `holding:USDC:8453`: the harness asks as if from that chart or holding.
+    static var talkContext: AskContext? {
+        let parts = (defaults.string(forKey: "talkContext") ?? "").split(separator: ":").map(String.init)
+        switch (parts.first?.lowercased(), parts.count) {
+        case ("market", 2): return .market(symbol: parts[1].uppercased(), price: nil)
+        case ("holding", 3): return Int(parts[2]).map { .holding(symbol: parts[1].uppercased(), chainId: $0) }
+        default: return nil
+        }
+    }
+    // END lane talk
 }
 #endif
