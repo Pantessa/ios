@@ -1,0 +1,20 @@
+{
+  "reply": "There are three DAOs with that name on Snapshot.",
+  "clarify": {
+    "question": "Which one do you mean?",
+    "options": [
+      {
+        "label": "Aave DAO",
+        "resume": "Show the open proposals for Aave DAO (aavedao.eth) on Snapshot"
+      },
+      {
+        "label": "Aave Grants",
+        "resume": "Show the open proposals for Aave Grants on Snapshot"
+      },
+      {
+        "label": "Aavegotchi",
+        "resume": "Show the open proposals for Aavegotchi on Snapshot"
+      }
+    ]
+  }
+}

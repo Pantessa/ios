@@ -35,13 +35,15 @@ struct TalkDemo: TalkTransport {
         // `waiting` never answers: the waiting state, for a screenshot.
         if name == "waiting", turn == 1 { try await Task.sleep(for: .seconds(600)) }
         try await Task.sleep(for: .seconds(name == "slow" && turn == 1 ? 9.5 : delay))
-        // `offline` and `down` fail once, then "Try again" works.
+        // `offline`, `timeout` and `down` fail once, then "Try again" gets the answer.
+        let failsOnce = ["offline", "timeout", "down"].contains(name)
         if turn == 1 {
             if name == "offline" { throw URLError(.notConnectedToInternet) }
             if name == "timeout" { throw URLError(.timedOut) }
             if name == "down" { return (Data("{}".utf8), response(request, 503)) }
         }
-        let json = turn == 1 ? (Self.answers[name] ?? Self.answers["reply"]!) : Self.answers["followup"]!
+        let first = turn == (failsOnce ? 2 : 1)
+        let json = first ? (Self.answers[name] ?? Self.answers["reply"]!) : Self.answers["followup"]!
         return (Data(json.utf8), response(request, 200))
     }
 

@@ -167,7 +167,7 @@ final class TalkStore {
     }
 
     /// The apps an answer switched on that the phone knows by name.
-    static func addedApps(_ answer: TalkAnswer) -> [WalletApp] {
+    nonisolated static func addedApps(_ answer: TalkAnswer) -> [WalletApp] {
         var apps: [WalletApp] = []
         for slug in answer.added {
             guard let app = AppCatalog.app(slug: slug), !apps.contains(app) else { continue }

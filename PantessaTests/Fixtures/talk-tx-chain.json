@@ -1,0 +1,26 @@
+{
+  "reply": "Two steps: approve, then supply.",
+  "txChain": {
+    "steps": [
+      {
+        "label": "Approve USDC",
+        "tx": {
+          "chainId": 1,
+          "to": "0x0000000000000000000000000000000000000001",
+          "data": "0x",
+          "value": "0x0"
+        }
+      },
+      {
+        "label": "Supply",
+        "tx": {
+          "chainId": 1,
+          "to": "0x0000000000000000000000000000000000000001",
+          "data": "0x",
+          "value": "0x0"
+        }
+      }
+    ]
+  },
+  "buildPath": "native-aave"
+}
