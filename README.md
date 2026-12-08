@@ -40,7 +40,7 @@ Two tabs in the bar (Markets, Wallet); Links and About are pages behind the left
 | **Chat** (the speech-bubble icon in a chart's bar) | That market's open room, the same one as `pantessa.com/t/<SYMBOL>?tab=chat`. Anyone reads it, logged in or not. A connected account writes one line of up to 500 characters and can take its own message down. Read again every 2 seconds while open. | `GET /api/symbol-chat`, `POST` and `DELETE /api/app/chat` |
 | **Wallet** (tab) | The total in dollars, Send and Receive, and every holding on every chain the site covers, richest first. A holding opens its own page: send it, swap it, see its chart, or move it on pantessa.com. Small balances and the activity list are one tap away. Send: ETH or USDC on Base to an address, checked by the app and confirmed with Face ID. | `GET /api/wallet`, Base RPC |
 | **Apps** (one row on the Wallet tab; a row of marks behind the bar and the prompt) | The apps a wallet uses through Pantessa: Uniswap, CoW Swap, Aave, Morpho, Lido, Hyperliquid, Robinhood Chain, NEAR Intents, OpenSea, Snapshot. A picker switches each on or off. An app's page shows what the wallet holds there and the sentences for it; a sentence is typed into Ask. It reads; nothing in it builds or signs. | `POST /api/splash` |
-| **Ask** (the bar's Return on Markets; an icon on the Wallet tab, a chart and a holding's page) | One typed sentence, read back under the field before Go. "Swap $1.32 worth of ETH to USDC on base" opens the trade sheet on its review; "send 5 USDC to 0x…" opens the send sheet on its review; "show me BTC" or "receive" opens that screen; anything else is a question, answered in the app (Talk), with "pantessa.com" one tap away. | `GET /api/quotes` |
+| **Ask** (the bar's Return on Markets; an icon on the Wallet tab, a chart and a holding's page; answered over any screen) | One typed sentence, read back under the field before Go. "Swap $1.32 worth of ETH to USDC on base" opens the trade sheet on its review; "send 5 USDC to 0x…" opens the send sheet on its review; "show me BTC" or "receive" opens that screen; anything else is a question, answered in the app (Talk), with "pantessa.com" one tap away. | `GET /api/quotes` |
 | **Talk** (a question from the prompt) | The question, the answer arriving, a field for the next one. Answers are plain text. Anything that needs a signature the phone cannot make is one card: "Continue on pantessa.com". | `POST /api/chat` |
 | **The menu** (the top-left button, or a drag from the left edge) | The account at its head ("Log in", or who is connected), then Links and About, then the site, X, Telegram, privacy, terms and the version. | |
 | **Links** (a page behind the menu) | Signed out: the public board, and the door to connect (sign in, or pair with a computer). Connected: earnings, the funnel across all links (opened, connected, built, signed, settled), signed volume by week, and each link's own progress. | `GET /api/links/board`, `GET /api/intent-links`, `GET /api/intent-links/handle`, `/api/app/token`, `/api/app/me` |
@@ -82,7 +82,7 @@ A person who finished or skipped once (any flow, old or new) never sees a flow a
 |---|---|
 | `pantessa://t/<SYMBOL>` | that market's chart |
 | `pantessa://x/<handle>/<SYMBOL>` | that account's "Called it" record on that market |
-| `pantessa://connect?…`, `pantessa://pair?code=…` | the account (sign-in return, pair), unchanged |
+| `pantessa://connect?…`, `pantessa://pair?code=…` | the account (sign-in return, pair). A pair link under a sheet or the first-run cover waits until Links is opened |
 | `pantessa://ask?q=<sentence>`, `pantessa://ask` | the Ask prompt with the words typed in (or empty), in every build. It types; it never runs them. See "Reach" |
 | anything else | nothing visible |
 
@@ -105,11 +105,11 @@ xcodebuild -project Pantessa.xcodeproj -scheme Pantessa \
   -destination 'platform=iOS Simulator,name=iPhone 18 Pro' test
 ```
 
-That runs the unit tests (922 in 158 suites on 2026-12-08: decoding against saved real
+That runs the unit tests (977 in 173 suites on 2026-12-08: decoding against saved real
 responses, number formatting, the market list, connecting (PKCE, pair codes, `pantessa://`
 links, sign out, 401), the wallet against a `MockSigner`, every check the trade and send
 guards make, the Ask reader, the one bar's rule, the apps' sentences, the chat client against
-fixtures, the ask link, the chart's maths) and the UI tests (166 in 20 classes on
+fixtures, the ask link, the live price and Coinbase's decimals, the chart's maths) and the UI tests (182 in 22 classes on
 2026-12-08): the live-site tests, the account flow's doors and sign-out (`OneFlowUITests`),
 the trade and send demos, the Wallet tab, the menu (`ShellUITests`), the one bar
 (`OneBarUITests`), Ask, Apps, Talk, the chart, the Home Screen action and the Shortcuts app
@@ -126,6 +126,8 @@ and the Shortcuts app, which are slow on a simulator that was just made.
 Debug launch runs on a stand-in wallet that talks to nothing (signed out; `-walletPreview
 ready|mfa|signedout` picks one). The one argument that lets the real client start in a
 simulator is `-wallet YES`; `launchForTest` (`PantessaUITests/TestLaunch.swift`) refuses it.
+Every `launchForTest` also passes `-liveTicks NO`, so a chart in a test never opens the
+venue's trade stream (Coinbase, Hyperliquid) and reads only pantessa.com.
 Talk answers from a fixture in any stand-in launch (`-talkFixture`; `-talkLive YES` is the one
 way a simulator asks the real site, never in a test). Skipped, each with its reason in the
 test: `WalletSpikeUITests.testBadEmailIsRefusedWithReadableError` (needs the real client) and
@@ -196,7 +198,7 @@ Every launch argument (Debug only, `Support/DebugLaunch.swift` and the files it 
 | `-walletSent YES` | with `-walletBalances sample`: the Wallet tab as it is right after a send of 5 USDC. Nothing is sent |
 | `-appsDemo sample\|empty\|error`, `-appsOn uniswap,aave\|none`, `-appsOpen aave` | the Apps screen's read without the network (a `-walletPreview` run gets `sample` by itself and never reads the site); which apps are on; open on one app's page. With `-tab wallet -walletPlace apps` |
 | `-ask "<sentence>"`, `-askGo YES` | open the Ask prompt with a sentence typed in; run it. With `-tradeDemo entry` or `-sendDemo entry` the sheet it opens is the demo one |
-| `-askRoute "<sentence>"`, `-askRouteAfter 5` | half a second (or that many seconds) after the first Ask icon is on screen, ask the router to open the prompt with those words. They are typed in, not run. `-askRoute ""` opens it empty |
+| `-askRoute "<sentence>"`, `-askRouteAfter 5` | half a second (or that many seconds) after the prompt's presenter is on screen, ask the router to open the prompt with those words. They are typed in, not run. `-askRoute ""` opens it empty |
 | `-askContext market:AAPL` · `holding:USDC:42161` | the same request, as if from that chart or that holding |
 | `-askRecents "Show me BTC\|Buy $10 of AAPL"` · `none` | the prompt's recent sentences for this launch only; the phone's own list is neither read nor written. UI tests pass `none` |
 | `-askPaste "<text>"` | one second after the prompt opens, set the field in one change, as a paste does. Write a line break as the two characters `\n` |
@@ -243,6 +245,13 @@ Links and About are pages over the app: they slide in from the right, and Back
 `router.openWallet` and `router.tab = .markets|.wallet` close it. `RootView.Tab` keeps its four
 cases. Tests: `ShellTests`, `ShellUITests`.
 
+The walk that crosses every lane (the bar, an app's sentence, a chart, a question answered,
+the menu, Links, About, Wallet, Apps, back to the prompt) is `SeamlessUITests`. The security
+fixes of the same squad (a waiting Return, the secret check in both fields, a pair link under
+a sheet, the Talk harness without an Objective-C hook) are pinned in
+`PantessaTests/FixSeamlessTests.swift` (suites "Fix L1" to "Fix L10"), `FixSecretTests` and
+`FixSeamlessUITests`.
+
 ## The one bar
 
 Markets has one field, "Search a market, or ask anything" (`Markets/OneBar.swift`, the site's
@@ -255,8 +264,16 @@ leads. Return does the leading thing: opens the first market, or asks
 (`router.openAsk(typed, submit: true)`, the one place `submit` is set). The keyboard does not
 force capitals. With the field focused and empty, the apps that are on show as `AppStrip`;
 a pick shows that app's starter sentences, and a sentence pressed is typed into the bar,
-never run. Typing alone sends nothing except the `LiveSearch` lookup for a ticker the bundled
-list lacks, and that lookup is not made for a word that opens a sentence.
+never run. The bar's cancel is the word "Cancel".
+
+**What typing sends** (`OneBar.lookup`, `OneBar.afterWaiting(for:leading:standing:)`). Typing
+in the bar sends one thing only: after a pause of 0.4 seconds, a single word of 2 to 10
+letters and digits that the bundled list does not have is sent to pantessa.com's public quotes
+route as a symbol, with no token and no wallet address. Not sent: anything with a space, a `?`
+or a `$`; a word that opens a sentence (`OneBar.askLead`); a word that starts `0x`; digits
+alone. A sentence is never sent by typing; a single word can be (`alice`, or `wh` on the way
+to `why`). Return pressed while that lookup is out waits for it for at most 3 seconds, and
+only while the bar is still open on Markets with nothing over it.
 
 ## Chart
 
@@ -798,12 +815,15 @@ question, then Return, opens the prompt and runs it as if Go were pressed (`subm
 one bar"). The Ask icon (the cut tile with a prompt in it) is at the top right of the Wallet
 tab, in a chart's bar and on a holding's page; Links and About have none. The icon opens a
 sheet with one text field, "Go", the apps that are on as a row of marks (`AppStrip`), and
-examples that only fill the field. Pick an app and its sentences replace the examples; "add"
-opens the picker (`-askApp <id>` opens the prompt with an app picked).
+examples that only fill the field. Pick an app and its sentences replace the examples; the
+plus ("Add or remove apps"; with every app off it is the strip's only item and reads "Add apps") opens the picker, a sheet whose head is the prompt's and whose
+way out is an X (`apps-done`, "Close") (`-askApp <id>` opens the prompt with an app picked).
 
-`View.answersAsk(context:)` (`Ask/AskSheet.swift`) is the prompt's presenter with no icon:
-whichever presenter is in front with nothing over it answers `router.openAsk`. Markets keeps
-one hidden behind its list.
+The prompt is presented ONCE, at the root (`.answersAsk()` on `RootView`, defined in
+`Ask/AskSheet.swift`): a request (`router.openAsk`, from the bar, a link, the Home Screen
+action, an app's sentence) is answered where the person is, over Links and About too, and
+never moves them. The Apps list and an app's page have no Ask icon: their sentences are the
+way in.
 
 **It says what Go will do, before Go** (`Ask/AskReading.swift`). As words are typed, two quiet
 lines under the field read the sentence back and say where it happens: "Sell $1.32 of ETH for
@@ -924,7 +944,7 @@ the app by the site's chat. Code: `Pantessa/Talk/` (`TalkClient`, `TalkAnswer`, 
   offers "Try again" and "Continue on pantessa.com". The conversation lives while the screen
   is open; it is not kept across launches.
 
-Tests: the five "Talk: …" suites in `PantessaTests/TalkTests.swift`, fixtures
+Tests: the "Talk: …" suites in `PantessaTests/TalkTests.swift`, fixtures
 `PantessaTests/Fixtures/talk-*.json` (made by hand from the route's code), `TalkUITests`.
 A stand-in launch (any simulator launch without `-wallet YES`) answers from a fixture unless
 `-talkLive YES`.
@@ -1051,7 +1071,9 @@ What to know when changing this:
 - `pantessa://` is the app's URL scheme. `pantessa://pair?code=…` also opens the app
   from the system Camera app, but **a link never pairs by itself**: anyone can make
   such a link, so it only opens the pair screen with the code filled in, and the
-  person presses "Pair" ("Only pair with a code from your own computer"). Typing,
+  person presses "Pair" ("Only pair with a code from your own computer"). With a sheet
+  up (a trade, a send, the prompt) or the first-run cover, the link opens nothing: it waits
+  until the person opens Links themselves (security L3, 2026-12-08). Typing,
   pasting or scanning inside the app is the person's own act and sends the code
   directly. A `pantessa://connect` link whose `state` this app did not make is
   ignored, and its code is never sent anywhere.
