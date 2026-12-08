@@ -352,6 +352,8 @@ enum DebugLaunch {
     /// `-appsGallery marks|strip` (with `-tab wallet -walletPlace apps`): the Apps screen shows
     /// every mark at 20, 28, 36 and 56 points, or the strip in each of its states.
     static var appsGallery: String? { defaults.string(forKey: "appsGallery")?.lowercased() }
+    /// `-appsPicker YES` (with `-tab wallet -walletPlace apps`): the Apps screen opens with its picker up.
+    static var appsPicker: Bool { defaults.bool(forKey: "appsPicker") }
     // END lane apps
 }
 #endif

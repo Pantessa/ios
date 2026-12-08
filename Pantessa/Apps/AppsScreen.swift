@@ -22,7 +22,13 @@ struct AppsScreen: View {
         return nil
         #endif
     }()
-    @State private var picking = false
+    @State private var picking: Bool = {
+        #if DEBUG
+        return DebugLaunch.appsPicker
+        #else
+        return false
+        #endif
+    }()
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
@@ -381,6 +387,8 @@ struct AppPicker: View {
                             }
                         }
                         .tint(Palette.violet)
+                        // The system's switch is drawn a hair wider than its frame.
+                        .padding(.trailing, 2)
                         .frame(minHeight: 60)
                         .accessibilityIdentifier("apps-toggle-\(app.id)")
                         Hairline()
