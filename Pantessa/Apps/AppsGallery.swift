@@ -33,19 +33,17 @@ struct AppsGallery: View {
         ForEach([20, 28, 36, 56] as [CGFloat], id: \.self) { size in
             VStack(alignment: .leading, spacing: 6) {
                 Text("\(Int(size))").kitLabel()
-                HStack(spacing: size >= 56 ? 6 : 8) {
-                    ForEach(size >= 56 ? Array(AppCatalog.all.prefix(5)) : AppCatalog.all) { AppMark(app: $0, size: size) }
-                }
-                if size >= 56 {
-                    HStack(spacing: 6) {
-                        ForEach(AppCatalog.all.suffix(5)) { AppMark(app: $0, size: size) }
-                    }
+                if size > 28 {
+                    HStack(spacing: 6) { ForEach(AppCatalog.all.prefix(5)) { AppMark(app: $0, size: size) } }
+                    HStack(spacing: 6) { ForEach(AppCatalog.all.suffix(5)) { AppMark(app: $0, size: size) } }
+                } else {
+                    HStack(spacing: 6) { ForEach(AppCatalog.all) { AppMark(app: $0, size: size) } }
                 }
             }
         }
         VStack(alignment: .leading, spacing: 6) {
             Text("No square").kitLabel()
-            HStack(spacing: 8) {
+            HStack(spacing: 6) {
                 ForEach(AppCatalog.all) { AppMark(app: $0, size: 28, plate: false) }
             }
         }
