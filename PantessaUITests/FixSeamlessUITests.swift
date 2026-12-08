@@ -1,3 +1,4 @@
+import Foundation
 import XCTest
 
 /// Squad ios-seamless, round 2, lane fix: what the security fixes look like in the running
@@ -54,19 +55,48 @@ final class FixSeamlessUITests: XCTestCase {
         XCTAssertTrue(element("talk-probe-sent").label.contains("\"message\":\"What does Lido do with my ETH?\""))
     }
 
-    /// Security L1, the other side of it: a Return that waits still does its job when the
-    /// person stays on the bar. The lookup is pointed at a closed local port, so it fails
-    /// at once; the word then becomes the question, and the fixture answers it.
-    func testAWaitingReturnStillAsksWhenThePersonStays() {
-        app.launchForTest(["-walletPreview", "ready", "-talkFixture", "reply", "-talkDelay", "0.3", "-apiBase", "http://127.0.0.1:9"])
-        let bar = app.searchFields.firstMatch
+    // MARK: L1, a Return that waited
+
+    private var bar: XCUIElement { app.searchFields.firstMatch }
+    private var asked: Bool {
+        element("talk-screen").exists || app.textFields["ask.field"].exists || app.textViews["ask.field"].exists
+    }
+
+    /// Markets, with the lookup pointed at a listener inside this test that answers "not
+    /// now" after `delay` seconds. Then one word the bundled list lacks, and Return while
+    /// the bar still says it is asking.
+    private func pressReturnOnAnUnknownWord(lookupTakes delay: TimeInterval) throws -> SlowLocalServer {
+        let server = try SlowLocalServer(delay: delay)
+        app.launchForTest(["-walletPreview", "ready", "-talkFixture", "reply", "-talkDelay", "0.3",
+                           "-apiBase", "http://127.0.0.1:\(server.port)"])
         XCTAssertTrue(bar.waitForExistence(timeout: 20))
         bar.tap()
         bar.typeText("zzzzqq\n")
-        let answered = element("talk-screen")
-        let prompt = app.textFields["ask.field"]
-        XCTAssertTrue(answered.waitForExistence(timeout: 10) || prompt.exists || app.textViews["ask.field"].exists,
-                      "the word was asked once the lookup had failed")
+        return server
+    }
+
+    /// The person stays on the bar and the answer lands a second later: the press does
+    /// what Return meant. The site does not chart the word, so it is asked.
+    func testAWaitingReturnStillAsksWhenThePersonStays() throws {
+        let server = try pressReturnOnAnUnknownWord(lookupTakes: 1.2)
+        defer { server.stop() }
+        XCTAssertTrue(element("talk-screen").waitForExistence(timeout: 10), "the word was asked once the lookup had answered")
+    }
+
+    /// Security L1. The lookup answers long after the press. Before the fix the word was
+    /// then submitted by itself, with nothing pressed at that moment. Now the press is
+    /// forgotten: nothing opens, the rows only change, and a second Return asks.
+    func testALateAnswerDoesNotFireAnOldReturn() throws {
+        let server = try pressReturnOnAnUnknownWord(lookupTakes: 5)
+        defer { server.stop() }
+        // Well past the lookup's answer (0.4 seconds of pause, then 5).
+        for _ in 0..<18 where !asked { usleep(500_000) }
+        XCTAssertFalse(asked, "a Return pressed nine seconds ago did not fire")
+        XCTAssertEqual(bar.value as? String, "zzzzqq")
+        // The person is still here and presses Return now: that one counts.
+        bar.tap()
+        bar.typeText("\n")
+        XCTAssertTrue(element("talk-screen").waitForExistence(timeout: 10))
     }
 
     /// Security L7, in the running app: a recovery phrase inside a longer sentence, typed
@@ -84,4 +114,53 @@ final class FixSeamlessUITests: XCTestCase {
         XCTAssertEqual(app.staticTexts.matching(identifier: "talk.asked").count, 1, "no second question was asked")
         XCTAssertFalse(element("talk-probe-sent").label.contains("sausage"))
     }
+}
+
+/// A listener on this machine's loopback that reads a request, waits, and answers 503.
+/// It stands in for a slow site so a test never needs the network. Loopback only
+/// (bound to 127.0.0.1, any free port). Plain sockets: nothing to configure.
+final class SlowLocalServer {
+    private let socketFD: Int32
+    let port: UInt16
+
+    init(delay: TimeInterval) throws {
+        let fd = socket(AF_INET, SOCK_STREAM, 0)
+        guard fd >= 0 else { throw XCTSkip("no local listener could be started") }
+        var yes: Int32 = 1
+        setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &yes, socklen_t(MemoryLayout<Int32>.size))
+        var address = sockaddr_in()
+        address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_port = 0
+        address.sin_addr = in_addr(s_addr: inet_addr("127.0.0.1"))
+        let bound = withUnsafePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) }
+        }
+        var length = socklen_t(MemoryLayout<sockaddr_in>.size)
+        let named = withUnsafeMutablePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { getsockname(fd, $0, &length) }
+        }
+        guard bound == 0, named == 0, listen(fd, 16) == 0 else {
+            close(fd)
+            throw XCTSkip("no local listener could be started")
+        }
+        socketFD = fd
+        port = UInt16(bigEndian: address.sin_port)
+        Thread.detachNewThread {
+            while true {
+                let client = accept(fd, nil, nil)
+                guard client >= 0 else { return }
+                Thread.detachNewThread {
+                    var buffer = [UInt8](repeating: 0, count: 8192)
+                    _ = read(client, &buffer, buffer.count)
+                    Thread.sleep(forTimeInterval: delay)
+                    let answer = Array("HTTP/1.1 503 Service Unavailable\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}".utf8)
+                    _ = write(client, answer, answer.count)
+                    close(client)
+                }
+            }
+        }
+    }
+
+    func stop() { close(socketFD) }
 }
