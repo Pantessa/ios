@@ -4,7 +4,8 @@ import UIKit
 // Ask (2026-12-01): the prompt. One sentence in, and one of five things out:
 // the trade sheet (already on its review), the send sheet (already on its review),
 // a screen of the app (a chart, Receive, the wallet, its activity),
-// one sentence about what to change, or pantessa.com with the words typed in.
+// one sentence about what to change, or an answer in the app (it was pantessa.com in the
+// browser until 2026-12-08).
 // Ask itself signs nothing and sends nothing: it only fills in the two sheets whose
 // own guards and Face ID stand between a sentence and a transaction.
 //
@@ -661,7 +662,9 @@ struct AskSheet: View {
             // The sentences sit on the field, where the thumb is, not under the head.
             .defaultScrollAnchor(.bottom)
             .scrollDismissesKeyboard(.interactively)
-            bar
+            // The bar is measured first and the sentences get what is left. Sharing the
+            // height evenly squeezed the field at the largest text sizes.
+            bar.layoutPriority(1)
         }
     }
 
@@ -699,17 +702,34 @@ struct AskSheet: View {
         VStack(alignment: .leading, spacing: 10) {
             said
             HStack(alignment: .bottom, spacing: 8) {
-                TextField(Self.placeholder, text: $text, axis: .vertical)
+                // The field takes its height from the same words laid out as plain text.
+                // Left to measure itself, it came out too short around a long address and
+                // cut its first line (seen with a send sentence from a link).
+                Text(text.isEmpty ? Self.placeholder : text)
                     .font(.ui(.body))
-                    .foregroundStyle(Palette.text)
-                    .lineLimit(1...4)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .keyboardType(.asciiCapable)
-                    .submitLabel(.go)
-                    .focused($focused)
-                    .disabled(working)
-                    .accessibilityIdentifier("ask.field")
+                    .lineLimit(4)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .hidden()
+                    .accessibilityHidden(true)
+                    .overlay(alignment: .topLeading) {
+                        TextField(Self.placeholder, text: $text, axis: .vertical)
+                            .font(.ui(.body))
+                            .foregroundStyle(Palette.text)
+                            .lineLimit(1...4)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .keyboardType(.asciiCapable)
+                            .submitLabel(.go)
+                            .focused($focused)
+                            .disabled(working)
+                            .accessibilityIdentifier("ask.field")
+                    }
+                    // The typed words stop growing at the largest standard size, so four
+                    // lines of them, the line read back and the apps all fit over the
+                    // keyboard. The line read back, which is what the person checks,
+                    // grows further.
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 11)
                     .frame(minHeight: 44)
