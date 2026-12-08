@@ -364,8 +364,8 @@ struct MarketsView: View {
 
     /// A request to open the Ask prompt is answered by the Ask icon on screen. Links and
     /// About have none, so a request made there is brought to Markets, whose answerer
-    /// (behind the list, no icon) opens it. One nobody answered in five seconds is forgotten, so a prompt never opens
-    /// later, by surprise, with words from a link.
+    /// (behind the list, no icon) opens it. One nobody answered in five seconds is
+    /// forgotten, so a prompt never opens later, by surprise, with words from a link.
     private func tidyAsk() async {
         guard let router, let request = router.ask else { return }
         try? await Task.sleep(for: .milliseconds(600))

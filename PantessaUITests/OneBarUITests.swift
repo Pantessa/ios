@@ -88,6 +88,15 @@ final class OneBarUITests: XCTestCase {
         XCTAssertFalse(promptIsUp)
         bar.typeText("\n")
         XCTAssertTrue(promptOpened(with: sentence), "Return asks: the prompt opens with the words")
+        // Under the prompt the bar has closed: Markets is at rest when the prompt goes.
+        for close in ["talk.close", "Close"] where app.buttons[close].exists {
+            app.buttons[close].tap()
+            break
+        }
+        XCTAssertTrue(app.buttons["menu-button"].waitForExistence(timeout: 8))
+        XCTAssertFalse(askRow.exists, "the bar was cleared")
+        XCTAssertEqual(bar.value as? String, bar.placeholderValue)
+        XCTAssertTrue(row("BTC").exists, "the watchlist is back")
     }
 
     /// A press on the Ask row asks, also when a market leads.
