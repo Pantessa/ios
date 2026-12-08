@@ -798,6 +798,8 @@ struct AskSheet: View {
                 }
             }
             .buttonStyle(CutButtonStyle(.primary))
+            // Go stops growing where the field beside it does, so the two stay one height.
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             .disabled(working || trimmed.isEmpty)
             .accessibilityLabel(working ? "Working" : "Go")
             .accessibilityIdentifier("ask.go")

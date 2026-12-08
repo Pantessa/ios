@@ -206,6 +206,8 @@ struct SentenceButton: View {
     let shown: String
     let action: () -> Void
 
+    @Environment(\.dynamicTypeSize) private var typeSize
+
     init(_ shown: String, action: @escaping () -> Void) {
         self.shown = shown
         self.action = action
@@ -213,8 +215,9 @@ struct SentenceButton: View {
 
     var body: some View {
         Button(action: action) {
+            // At the largest text sizes two lines cut a sentence short.
             Text(shown)
-                .lineLimit(2)
+                .lineLimit(typeSize.isAccessibilitySize ? 4 : 2)
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
