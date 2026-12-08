@@ -300,3 +300,11 @@ private final class CountingLookup: @unchecked Sendable {
         #expect(live.subject == nil)
     }
 }
+
+@Suite struct OneBarLimits {
+    @Test func theBarHoldsWhatThePromptReads() {
+        // Longer, and the prompt would open with nothing in it.
+        #expect(OneBar.longestAsk == AskReader.maxLength)
+        #expect(OneBar.placeholder == "Search a market, or ask anything")
+    }
+}

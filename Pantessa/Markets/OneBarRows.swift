@@ -11,13 +11,16 @@ struct OneBarAskRow: View {
     let leads: Bool
     let action: () -> Void
 
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @ScaledMetric(relativeTo: .body) private var mark: CGFloat = 22
+
     var body: some View {
         Button(action: action) {
             HStack(spacing: 12) {
                 Image("CutP")
                     .resizable()
                     .scaledToFit()
-                    .frame(width: 22, height: 22)
+                    .frame(width: min(mark, 40), height: min(mark, 40))
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Ask Pantessa")
@@ -30,8 +33,9 @@ struct OneBarAskRow: View {
                         .multilineTextAlignment(.leading)
                 }
                 Spacer(minLength: 8)
-                // The leading row is what Return does.
-                if leads {
+                // The leading row is what Return does. At the largest sizes the words need
+                // the room more than the sign does.
+                if leads, !typeSize.isAccessibilitySize {
                     Image(systemName: "return")
                         .font(.footnote.weight(.semibold))
                         .foregroundStyle(Palette.muted)

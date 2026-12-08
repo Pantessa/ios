@@ -38,6 +38,7 @@ struct MarketsView: View {
     /// Return was pressed while the site was still being asked about this symbol: the
     /// answer opens the chart, or asks.
     @State private var returnWaits: String?
+    @State private var memo = BarMemo()
     @State private var calledRoute: PlottedRow? = {
         #if DEBUG
         if let route = DebugLaunch.called { return route }
@@ -62,9 +63,27 @@ struct MarketsView: View {
     /// Bundled matches are instant; a market the site charts beyond them joins once live
     /// search finds it.
     private var bar: OneBar.Reading {
+        // Read many times in one pass of `body`; ranked once per change of the text or
+        // of the site's answer.
+        let key = BarMemo.Key(text: search, state: live.state, subject: live.subject)
+        if memo.key == key { return memo.reading }
         var looked = OneBar.looked(search, catalog: store.catalog, state: live.state, subject: live.subject)
         if case .found(let market) = looked { looked = .found(store.market(for: market.symbol)) }
-        return OneBar.reading(search, bundled: OneBar.matches(search, in: store.catalog.all), looked: looked)
+        let reading = OneBar.reading(search, bundled: OneBar.matches(search, in: store.catalog.all), looked: looked)
+        memo.key = key
+        memo.reading = reading
+        return reading
+    }
+
+    /// The last reading, kept beside the view (a plain box: writing it redraws nothing).
+    private final class BarMemo {
+        struct Key: Equatable {
+            let text: String
+            let state: LiveSearch.State
+            let subject: String?
+        }
+        var key: Key?
+        var reading = OneBar.Reading()
     }
 
     /// The bar is focused with nothing typed: the one place it shows what it can do.
@@ -171,7 +190,15 @@ struct MarketsView: View {
             .onChange(of: searching) { _, focused in
                 if focused { apps = AppPicks.read() } else { pickedApp = nil }
             }
+            .onChange(of: search) { _, text in
+                // A question longer than the prompt takes would arrive there as nothing.
+                if text.count > OneBar.longestAsk { search = String(text.prefix(OneBar.longestAsk)) }
+            }
             .onChange(of: bar.leading) { _, leading in answerWaitingReturn(leading) }
+            .onChange(of: bar.askLeads) { _, asks in
+                // VoiceOver cannot see the Ask row jump to the top: say what Return does now.
+                if asks { AccessibilityNotification.Announcement("Return asks Pantessa").post() }
+            }
             .navigationDestination(for: Market.self) { ChartScreen(market: $0) }
             .navigationDestination(item: $calledRoute) { CalledRecordScreen(handle: $0.handle, symbol: $0.symbol) }
             .task(id: search) { await live.update(text: search, catalog: store.catalog) }

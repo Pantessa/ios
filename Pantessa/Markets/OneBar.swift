@@ -20,6 +20,9 @@ enum OneBar {
 
     /// Text longer than this names no market (the site's `searchSymbols`).
     static let longestMarketText = 40
+    /// The bar holds no more than the prompt reads (`AskReader.maxLength`, the length of
+    /// a post): a longer question would arrive there as nothing.
+    static let longestAsk = 280
     /// The Ask row shows from this many characters (the site's `canAsk`).
     static let shortestAsk = 2
     /// A match this good still NAMES a market in a text of several words: an exact symbol
@@ -190,8 +193,8 @@ enum OneBar {
         }
     }
 
-    /// `bundled` is `matches(_:in:)` for the same text. `resolve` gives a found symbol its
-    /// row (the store's market, so a watched or renamed one reads the same everywhere).
+    /// `bundled` is `matches(_:in:)` for the same text; `looked` is what the site said about
+    /// a ticker the bundled list lacks.
     static func reading(_ raw: String, bundled: [Market], looked: Looked = .none) -> Reading {
         let text = typed(raw)
         guard !text.isEmpty else { return Reading() }
