@@ -9,12 +9,20 @@ final class WalletTabUITests: XCTestCase {
 
     override func setUpWithError() throws { continueAfterFailure = false }
 
-    /// Switch off: three tabs, and `-tab wallet` lands on Markets.
-    func testSwitchOffHasNoWalletTab() {
-        app.launchForTest(["-wallet", "NO", "-features.wallet", "NO", "-tab", "wallet"])
+    /// Was `testSwitchOffHasNoWalletTab`. One app (2026-12-08): four tabs with no wallet
+    /// argument, `-wallet NO` (now ignored) hides nothing, and `-tab wallet` lands on Wallet.
+    /// A simulator launch like this runs on the stand-in wallet, signed out.
+    func testAPlainLaunchHasTheWalletTab() {
+        app.launchForTest([])
         XCTAssertTrue(app.tabBars.buttons["Markets"].waitForExistence(timeout: 15))
-        XCTAssertFalse(app.tabBars.buttons["Wallet"].exists)
-        XCTAssertEqual(app.tabBars.buttons.count, 3)
+        XCTAssertTrue(app.tabBars.buttons["Wallet"].exists)
+        XCTAssertEqual(app.tabBars.buttons.count, 4)
+        XCTAssertTrue(app.tabBars.buttons["Markets"].isSelected)
+        app.terminate()
+        app.launchForTest(["-wallet", "NO", "-tab", "wallet"])
+        XCTAssertTrue(app.tabBars.buttons["Wallet"].waitForExistence(timeout: 15))
+        XCTAssertEqual(app.tabBars.buttons.count, 4)
+        XCTAssertTrue(app.tabBars.buttons["Wallet"].isSelected)
     }
 
     /// The tab at rest: the total, Send and Receive, the holdings. Dust and activity one tap away.

@@ -15,12 +15,12 @@ struct AccountFlow: View {
         case links
         /// The site ended the connection (or the person signed out). The string is the notice.
         case reconnect(String?)
-        /// A trade that needs a wallet (`Features.wallet`).
+        /// A trade that needs a wallet.
         case trade
         /// The account button, About, a link into the app.
         case manual
         /// Connected, but the wallet session ended: log in to the wallet again to
-        /// sign (`Features.wallet`, from the account screen). Only the providers.
+        /// sign (from the account screen). Only the providers.
         case wallet
 
         var heading: String {
@@ -52,10 +52,10 @@ struct AccountFlow: View {
 
     static let newHere = "New here? Any of these makes your account and a wallet only you control."
     static let readOnlyPromise = "This iPhone can read your account. It cannot trade or move money."
-    /// With `Features.wallet` on the read-only promise is no longer true; this replaces it.
+    /// The app has a wallet, so the read-only promise is no longer true; this replaces it.
     static let walletPromise = "Your wallet is yours alone. Pantessa never holds your money, and every trade asks you first."
-    /// The one promise line, right for the switch.
-    static var promise: String { Features.wallet ? walletPromise : readOnlyPromise }
+    /// The one promise line.
+    static var promise: String { walletPromise }
 
     let reason: Reason
     /// "Step 3 of 4", spoken with the heading in the first run.
@@ -75,7 +75,7 @@ struct AccountFlow: View {
     @State private var showKey = AccountFlow.debugScreen == "key"
     /// The sign-in sheet closed without signing in: said quietly, not as an error.
     @State private var sheetClosed = false
-    // In-app sign-in only (`Features.wallet`):
+    // In-app sign-in only:
     @State private var askEmail: Bool = {
         #if DEBUG
         return DebugLaunch.accountFlowNative == "email"
@@ -102,9 +102,9 @@ struct AccountFlow: View {
         #endif
     }
 
-    /// The in-app sign-in, only with the wallet switch on AND one injected.
+    /// The in-app sign-in, when one was injected.
     private var native: (any NativeSignIn)? {
-        Features.wallet ? injected : nil
+        injected
     }
 
     private var showsConnected: Bool {
@@ -268,8 +268,8 @@ struct AccountFlow: View {
         .disabled(busy)
     }
 
-    /// THE one place a sign-in starts. With the wallet switch off (every build
-    /// that ships today) it is the web sign-in sheet, opened on that provider.
+    /// THE one place a sign-in starts: the wallet's in-app sign-in. Only when none was
+    /// injected (a harness) is it the web sign-in sheet, opened on that provider.
     private func start(_ method: SignInMethod) {
         sheetClosed = false
         account.clearProblem()

@@ -1,4 +1,3 @@
-#if DEBUG
 import Foundation
 
 // What the site says about one wallet in one app: `POST /api/splash`, the read behind the
@@ -301,4 +300,3 @@ struct AppTilesRequest: Encodable, Sendable {
         manualSlugs = slugs
     }
 }
-#endif

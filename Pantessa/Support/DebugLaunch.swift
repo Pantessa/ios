@@ -60,7 +60,7 @@ enum DebugLaunch {
     static var readFixture: String? { defaults.string(forKey: "readFixture") }
     // END lane read
     // BEGIN lane trade (squad app-transact)
-    /// `-tradeDemo review`: with `-chart ETH` (and `-wallet YES`), open the trade sheet in
+    /// `-tradeDemo review`: with `-chart ETH`, open the trade sheet in
     /// that state from fixtures with `MockSigner`. Nothing is sent. See `Trade/TradeDemo.swift`.
     static var tradeDemo: String? { defaults.string(forKey: "tradeDemo") }
     // END lane trade
@@ -170,7 +170,7 @@ enum DebugLaunch {
     static var accountRemoved: Bool { defaults.bool(forKey: "accountRemoved") }
     /// `-confirmSignOut YES`: open the sign-out question as soon as a "Sign out" button is on screen.
     static var confirmSignOut: Bool { defaults.bool(forKey: "confirmSignOut") }
-    /// `-accountFlowNative email|code|working|failed` (needs `-wallet YES`): a stand-in in-app
+    /// `-accountFlowNative email|code|working|failed`: a stand-in in-app
     /// sign-in that talks to nothing, to see those states of the flow.
     static var accountFlowNative: String? { defaults.string(forKey: "accountFlowNative")?.lowercased() }
     // MARK: End lane account-flow --------------------------------------------
@@ -178,7 +178,7 @@ enum DebugLaunch {
     // MARK: Lane join (squad app-transact) ------------------------------------
     /// `-openDetails YES`: problem cards open their "Details".
     static var openDetails: Bool { defaults.bool(forKey: "openDetails") }
-    /// `-walletPreview ready|mfa|signedout` (needs `-wallet YES`): the app's wallet runs on a
+    /// `-walletPreview ready|mfa|signedout`: the app's wallet runs on a
     /// stand-in backend that talks to nothing, to see the wallet screens. Never Coinbase.
     static var walletPreview: String? { defaults.string(forKey: "walletPreview")?.lowercased() }
     /// `-walletBalances sample|error`: the wallet card's balances without the network. The
@@ -187,13 +187,13 @@ enum DebugLaunch {
     /// `-walletScreen card|receive|methods`: push that wallet page when the account screen shows.
     /// On the Wallet tab (`-tab wallet`): `receive` or `activity`.
     static var walletScreen: String? { defaults.string(forKey: "walletScreen")?.lowercased() }
-    /// `-ask "swap $5 of ETH to USDC"` (needs `-wallet YES`): open the Ask prompt with that
+    /// `-ask "swap $5 of ETH to USDC"`: open the Ask prompt with that
     /// sentence typed in. `-askGo YES` runs it. With `-tradeDemo entry` or `-sendDemo entry` the
     /// sheet it leads to is the demo one (fixtures, `MockSigner`, nothing sent).
     static var ask: String? { defaults.string(forKey: "ask") }
     static var askGo: Bool { defaults.bool(forKey: "askGo") }
     /// `-sendDemo entry|review|done|checksum|nogas|toomuch|unconfirmed|unknown|rejected`: with
-    /// `-tab wallet` (and `-wallet YES`), open the send sheet in that state with `MockSigner`
+    /// `-tab wallet`, open the send sheet in that state with `MockSigner`
     /// and made-up balances. Nothing is sent. See `Wallet/Send/SendDemo.swift`.
     static var sendDemo: String? { defaults.string(forKey: "sendDemo")?.lowercased() }
     // MARK: End lane join -------------------------------------------------------
@@ -293,7 +293,7 @@ enum DebugLaunch {
     """#
 
     // BEGIN lane ask (squad ios-act)
-    /// `-askRoute "<sentence>"` (needs `-wallet YES`): half a second after the first Ask icon is
+    /// `-askRoute "<sentence>"`: half a second after the first Ask icon is
     /// on screen, ask `AppRouter` to open the prompt with those words typed in. They are not run.
     static var askRoute: String? { defaults.string(forKey: "askRoute") }
     /// `-askRouteAfter 4`: wait that many seconds instead (a UI test changes tab meanwhile).

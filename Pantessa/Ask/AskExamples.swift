@@ -1,5 +1,3 @@
-#if DEBUG
-// Ask, squad ios-act (2026-12-01). Debug builds only, like the prompt it serves.
 import Foundation
 
 // What the prompt offers before anything is typed. It depends on where the prompt was
@@ -118,4 +116,3 @@ enum AskField {
         return .flattened(AskSeed.flat(new))
     }
 }
-#endif

@@ -1,19 +1,16 @@
-#if DEBUG
 import UIKit
 
 // Squad ios-act, lane reach: "Ask" on the iPhone's own Home Screen. Press and hold the
 // app icon and the menu has one line of ours: Ask. It opens the prompt, empty.
 //
-// It is set in code, never in Info.plist, and only while the wallet switch is on; with the
-// switch off the list is emptied. A Release build compiles none of this file.
+// It is set in code, never in Info.plist.
 
 enum QuickAction {
     /// The one action's type. Anything else the system hands back is ignored.
     static let askType = "com.pantessa.app.ask"
 
-    /// The Home Screen menu for this state of the switch.
-    static func items(walletOn: Bool) -> [UIApplicationShortcutItem] {
-        guard walletOn else { return [] }
+    /// The Home Screen menu.
+    static func items() -> [UIApplicationShortcutItem] {
         return [UIApplicationShortcutItem(
             type: askType,
             localizedTitle: "Ask",
@@ -22,21 +19,21 @@ enum QuickAction {
         )]
     }
 
-    /// What an action stands for: the blank prompt, and only with the switch on.
-    static func request(forType type: String, walletOn: Bool) -> ReachRequest? {
-        guard walletOn, type == askType else { return nil }
+    /// What an action stands for: the blank prompt.
+    static func request(forType type: String) -> ReachRequest? {
+        guard type == askType else { return nil }
         return .ask(.blank)
     }
 
-    /// iOS keeps the list between launches, so it is written every time, both ways.
+    /// iOS keeps the list between launches, so it is written every time.
     @MainActor static func refresh(_ application: UIApplication? = nil) {
-        (application ?? UIApplication.shared).shortcutItems = items(walletOn: Features.wallet)
+        (application ?? UIApplication.shared).shortcutItems = items()
     }
 
-    /// Leaves the action's request in the inbox. True when the action was ours and the switch is on.
+    /// Leaves the action's request in the inbox. True when the action was ours.
     @MainActor @discardableResult
     static func handle(_ item: UIApplicationShortcutItem) -> Bool {
-        guard let request = request(forType: item.type, walletOn: Features.wallet) else { return false }
+        guard let request = request(forType: item.type) else { return false }
         ReachInbox.shared.deliver(request)
         return true
     }
@@ -79,10 +76,9 @@ final class ReachSceneDelegate: NSObject, UIWindowSceneDelegate {
         completionHandler(QuickAction.handle(shortcutItem))
     }
 
-    /// The switch can change while the app is open (About, Debug): bring the menu in line
-    /// as the app leaves the screen, which is when the Home Screen can next be seen.
+    /// Write the menu again as the app leaves the screen, which is when the Home Screen
+    /// can next be seen.
     func sceneWillResignActive(_ scene: UIScene) {
         QuickAction.refresh()
     }
 }
-#endif

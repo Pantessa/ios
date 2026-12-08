@@ -1,4 +1,3 @@
-#if DEBUG
 import SwiftUI
 
 // Apps (2026-12-08), reached from one row on the Wallet tab.
@@ -32,7 +31,13 @@ struct AppsScreen: View {
     let store: AppsStore
     let address: String
 
-    @State private var open: WalletApp? = AppsDebug.opened
+    @State private var open: WalletApp? = {
+        #if DEBUG
+        return AppsDebug.opened
+        #else
+        return nil
+        #endif
+    }()
     @State private var picking = false
 
     var body: some View {
@@ -269,7 +274,7 @@ struct AppPage: View {
     /// pantessa.com. With no prompt to open (a harness with no router) nothing happens: a
     /// card's words never open a page by themselves.
     private func type(_ ask: AppAsk) {
-        guard let router, Features.wallet else { return }
+        guard let router else { return }
         Haptics.tap()
         router.openAsk(ask.prompt)
     }
@@ -326,6 +331,7 @@ struct AppPicker: View {
 
 // MARK: - Debug stand-ins (they talk to nothing)
 
+#if DEBUG
 /// `-appsDemo sample|empty|error`: the apps read without the network.
 struct SampleApps: AppsReading {
     enum Mode: String, Sendable { case sample, empty, error }

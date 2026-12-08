@@ -9,7 +9,7 @@ final class AskUITests: XCTestCase {
     /// `-askRecents none`: the prompt's recent sentences start empty and are not written to
     /// the simulator, so every launch shows the same prompt. It stays LAST: one test
     /// replaces it.
-    private let wallet = ["-wallet", "YES", "-walletPreview", "ready", "-demoLinks", "YES", "-walletBalances", "sample",
+    private let wallet = ["-walletPreview", "ready", "-demoLinks", "YES", "-walletBalances", "sample",
                           "-talkFixture", "reply", "-askRecents", "none"]
 
     /// The answer in the app (`TalkScreen`, lane talk), whatever kind of element it is.
@@ -47,11 +47,18 @@ final class AskUITests: XCTestCase {
 
     override func setUpWithError() throws { continueAfterFailure = false }
 
-    /// Switch off: Markets has no Ask icon.
-    func testSwitchOffHasNoAskIcon() {
-        app.launchForTest(["-wallet", "NO", "-features.wallet", "NO"])
-        XCTAssertTrue(app.buttons["account-button"].waitForExistence(timeout: 15))
-        XCTAssertFalse(app.buttons["ask-button"].exists)
+    /// Was `testSwitchOffHasNoAskIcon`. One app (2026-12-08): Ask is there with nobody
+    /// logged in and no development argument, and `-wallet NO` (now ignored) does not take
+    /// it away. Looked for on the Wallet tab, whose icon no lane removes. `-walletPreview
+    /// signedout` is the squad's rule for every launch: the wallet talks to nothing.
+    func testAPlainLaunchHasTheAskIcon() {
+        app.launchForTest(["-walletPreview", "signedout", "-tab", "wallet", "-askRecents", "none"])
+        XCTAssertTrue(app.buttons["ask-button"].waitForExistence(timeout: 15))
+        app.terminate()
+        app.launchForTest(["-wallet", "NO", "-walletPreview", "signedout", "-tab", "wallet", "-askRecents", "none"])
+        XCTAssertTrue(app.buttons["ask-button"].waitForExistence(timeout: 15))
+        app.buttons["ask-button"].tap()
+        waitForPrompt(5)
     }
 
     /// The icon on the Wallet tab opens the prompt, and the X closes it. (Markets asks from

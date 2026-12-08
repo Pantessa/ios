@@ -1,4 +1,3 @@
-#if DEBUG
 import SwiftUI
 
 // Squad ios-act, lane reach: how the Home Screen action and the intents reach the app.
@@ -39,9 +38,9 @@ final class ReachInbox {
 extension AppRouter {
     /// A request from the Home Screen or an intent. Nothing here can do more than a tap
     /// on the Ask icon or on a market's row.
-    func open(_ request: ReachRequest, walletOn: Bool = Features.wallet) {
+    func open(_ request: ReachRequest) {
         switch request {
-        case .ask(let link): open(link, walletOn: walletOn)
+        case .ask(let link): open(link)
         case .chart(let symbol): openChart(symbol)
         }
     }
@@ -60,6 +59,14 @@ private struct ReachInboxModifier: ViewModifier {
     /// `-reachProbe YES`: the last Ask request and the last chart the router was given.
     @State private var lastAsk: String?
     @State private var lastChart: String?
+    /// Debug builds only: a Release build has no probe.
+    private var probe: Bool {
+        #if DEBUG
+        return DebugLaunch.reachProbe
+        #else
+        return false
+        #endif
+    }
 
     func body(content: Content) -> some View {
         content
@@ -68,13 +75,13 @@ private struct ReachInboxModifier: ViewModifier {
                 router.open(request)
             }
             .onChange(of: router?.ask?.id, initial: true) { _, _ in
-                if DebugLaunch.reachProbe, let ask = router?.ask { lastAsk = ask.text }
+                if probe, let ask = router?.ask { lastAsk = ask.text }
             }
             .onChange(of: router?.chart, initial: true) { _, chart in
-                if DebugLaunch.reachProbe, let chart { lastChart = chart }
+                if probe, let chart { lastChart = chart }
             }
             .overlay(alignment: .topLeading) {
-                if DebugLaunch.reachProbe {
+                if probe {
                     // Nothing to see: two clear points. They only speak to a UI test.
                     VStack(spacing: 0) {
                         Color.clear
@@ -92,4 +99,3 @@ private struct ReachInboxModifier: ViewModifier {
             }
     }
 }
-#endif

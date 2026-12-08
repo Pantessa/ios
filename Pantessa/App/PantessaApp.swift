@@ -7,11 +7,9 @@ struct PantessaApp: App {
     @State private var links = LinksStore()
     // Onboarding (lane onboarding): first-run flows and market links.
     @State private var onboarding = Onboarding()
-    #if DEBUG
     // BEGIN lane reach (squad ios-act): the Home Screen "Ask" action needs an app delegate.
     @UIApplicationDelegateAdaptor(ReachAppDelegate.self) private var reach
     // END lane reach
-    #endif
 
     init() {
         // Lane extras: Geist labels on the system tab bar.
@@ -107,7 +105,6 @@ struct PantessaApp: App {
 
 struct RootView: View {
     enum Tab: String {
-        /// `wallet` exists only while `Features.wallet` is on (Debug builds).
         case markets, wallet, links, about
     }
 
@@ -119,17 +116,16 @@ struct RootView: View {
     #if DEBUG
     @State private var debugFlow = DebugLaunch.accountFlowReason != nil
     #endif
-    /// Lane join: THE app's in-app sign-in, the wallet. Nil (nothing made, nothing
-    /// injected, the three buttons open the web sheet) unless `Features.wallet` is on.
+    /// Lane join: THE app's in-app sign-in, the wallet. In every build.
     @State private var walletSignIn: WalletSignIn? = RootView.makeWalletSignIn()
     /// What the account flow is given: the wallet, or in a debug launch the stand-in.
     @State private var native: (any NativeSignIn)? = RootView.makeNative()
 
     static func makeWalletSignIn() -> WalletSignIn? {
-        guard Features.wallet else { return nil }
         #if DEBUG
-        // `-walletPreview ready|mfa|signedout`: the same AppWallet on a backend that talks to nothing.
-        if let mode = DebugLaunch.walletPreview {
+        // `-walletPreview ready|mfa|signedout`, and a simulator with no `-wallet YES`
+        // (`Features.walletStandIn`): the same AppWallet on a backend that talks to nothing.
+        if let mode = Features.walletStandIn {
             return WalletSignIn(wallet: AppWallet(isOn: { true }, makeBackend: { PreviewWalletBackend(mode) }))
         }
         #endif
@@ -137,7 +133,6 @@ struct RootView: View {
     }
 
     private static func makeNative() -> (any NativeSignIn)? {
-        guard Features.wallet else { return nil }
         #if DEBUG
         // `-accountFlowNative email|code|working|failed|…`: a stand-in that never talks to anything.
         if let name = DebugLaunch.accountFlowNative { return PreviewNativeSignIn(name) }
@@ -148,7 +143,7 @@ struct RootView: View {
     /// Squad ios-act: every "take me to that screen" goes through the router.
     @State private var router: AppRouter = {
         #if DEBUG
-        if let raw = DebugLaunch.tab, let tab = Tab(rawValue: raw), tab != .wallet || Features.wallet { return AppRouter(tab: tab) }
+        if let raw = DebugLaunch.tab, let tab = Tab(rawValue: raw) { return AppRouter(tab: tab) }
         #endif
         return AppRouter()
     }()
@@ -157,11 +152,9 @@ struct RootView: View {
         get { router.tab }
         nonmutating set { router.tab = newValue }
     }
-    #if DEBUG
     /// Squad ios-act: ONE read of what the wallet holds, shared by the Wallet tab and any
-    /// screen that says what is yours. Made only while the wallet switch is on.
-    @State private var walletStore: WalletStore? = Features.wallet ? WalletDebug.store() : nil
-    #endif
+    /// screen that says what is yours.
+    @State private var walletStore: WalletStore? = WalletStore.forApp()
 
     /// Lane extras: our own glyph (filled when picked), the system bar does the rest.
     private func tabLabel(_ title: String, _ glyph: TabGlyph) -> some View {
@@ -179,7 +172,7 @@ struct RootView: View {
     /// to the account exactly as before, which ignores what it does not know.
     private func route(_ url: URL) {
         // BEGIN lane wallet-core: the wallet's sign-in sheet coming back through the app,
-        // `<bundle id>://cdp-oauth-callback` only, and only while the wallet switch is on.
+        // `<bundle id>://cdp-oauth-callback` only.
         // fix-ios #3: the callback URL is always consumed here; the wallet honours it only
         // while a sign-in it started is pending, and drops it silently otherwise.
         if AppWallet.isOAuthCallback(url) {
@@ -187,15 +180,13 @@ struct RootView: View {
             return
         }
         // END lane wallet-core
-        #if DEBUG
         // BEGIN lane reach (squad ios-act): `pantessa://ask?q=<sentence>` types the words into
-        // the Ask prompt and never runs them. Nothing happens with the wallet switch off.
+        // the Ask prompt and never runs them.
         if let ask = AskLink(url: url) {
             router.open(ask)
             return
         }
         // END lane reach
-        #endif
         if let link = MarketLink(url: url) {
             tab = .markets
             onboarding.arrive(link)
@@ -209,14 +200,10 @@ struct RootView: View {
             MarketsView()
                 .tabItem { tabLabel("Markets", .markets) }
                 .tag(Tab.markets)
-            // Wallet tab: balances, send and receive. Switch on only; no Release build has it.
-            #if DEBUG
-            if Features.wallet {
+            // Wallet tab: balances, send and receive.
                 WalletTabView()
                     .tabItem { tabLabel("Wallet", .wallet) }
                     .tag(Tab.wallet)
-            }
-            #endif
             LinksView()
                 .tabItem { tabLabel("Links", .links) }
                 .tag(Tab.links)
@@ -229,12 +216,10 @@ struct RootView: View {
         // Everything else as before: `pantessa://pair?code=…` from the Camera app,
         // or the sign-in page coming back outside the sign-in sheet.
         .onOpenURL { url in route(url) }
-        #if DEBUG
         // BEGIN lane reach (squad ios-act): the Home Screen action and the intents leave a
         // request in the inbox (the prompt, or a chart); the router shows it.
         .reachInbox()
         // END lane reach
-        #endif
         #if DEBUG
         // Lane extras: `-open pantessa://x/dcinvestor/ETH` runs the same routing
         // a link does (the simulator's "Open in Pantessa?" prompt cannot be pressed).
@@ -294,14 +279,11 @@ struct RootView: View {
         // `-accountFlow <reason>`: the flow as a sheet.
         .accountFlow(isPresented: $debugFlow, reason: DebugLaunch.accountFlowReason ?? .manual)
         #endif
-        // Lane join: the wallet joins the one account flow, switch on only. When off
-        // both are nil: nothing is injected and no CDP client is ever made.
+        // Lane join: the wallet joins the one account flow.
         .nativeSignIn(native ?? walletSignIn)
         .environment(walletSignIn?.wallet)
         .environment(router)
-        #if DEBUG
         .environment(walletStore)
-        #endif
         .task {
             // A relaunch brings the wallet session back with no screen; the account
             // stays connected whatever Coinbase says (read-only needs only the token).
