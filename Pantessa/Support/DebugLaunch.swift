@@ -363,5 +363,11 @@ enum DebugLaunch {
     /// `-barApp uniswap` (with `-searchFocus YES`): that app is picked in the bar's strip.
     static var barApp: String? { defaults.string(forKey: "barApp")?.lowercased() }
     // END lane one-bar
+
+    // BEGIN lane shell (squad ios-seamless)
+    /// `-menu YES`: the left menu is open at launch. `-tab links|about` still works: it
+    /// opens that page, which is behind the menu now and no longer a tab.
+    static var menu: Bool { defaults.bool(forKey: "menu") }
+    // END lane shell
 }
 #endif

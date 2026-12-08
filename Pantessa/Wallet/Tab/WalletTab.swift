@@ -268,7 +268,7 @@ struct WalletTabView: View {
             .background(Palette.background)
             .screenTitle("Wallet")
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) { AccountButton() }
+                ToolbarItem(placement: .topBarLeading) { MenuButton() }
                 ToolbarItem(placement: .topBarTrailing) { AskButton() }
             }
             .refreshable {
