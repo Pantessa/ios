@@ -16,6 +16,8 @@ struct ChartScreen: View {
     @State private var store: ChartStore?
     @State private var composer: ChartComposer
     @State private var expanded = false
+    /// The market's open chat (Pantessa/Chat): behind one icon in the bar, never on the screen at rest.
+    @State private var chatOpen = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The timeframe row's own height, measured (it follows the person's text size). At rest
     /// the screen is the price line, the chart and this row; the chart takes the rest.
@@ -154,6 +156,7 @@ struct ChartScreen: View {
         }
         #endif
         // END lane trade
+        .sheet(isPresented: $chatOpen) { ChatSheet(symbol: market.symbol) }
         .fullScreenCover(isPresented: $expanded) {
             if let store {
                 ChartFullScreen(composer: composer, store: store, quote: quote, timeframes: timeframes,
@@ -182,9 +185,13 @@ struct ChartScreen: View {
                 }
                 .disabled(candles.isEmpty)
                 .accessibilityIdentifier("chart.expand")
-                // Lane chart (squad ios-act): the bar holds three things. With the switch on the
-                // third is Ask, and Share waits at the foot of the page (four icons pushed the
-                // market's name off the bar on every phone but the largest).
+                Button { chatOpen = true } label: {
+                    Label("Chat about \(market.symbol)", systemImage: "bubble.left")
+                }
+                .accessibilityIdentifier("chart.chat")
+                // Lane chart (squad ios-act): with the switch on, Ask takes Share's place in the
+                // bar and Share waits at the foot of the page. Since Chat (PR 8) the bar holds
+                // four icons either way, which shortens a long market name.
                 if !askInBar {
                     ShareLink(item: Site.chart(market.symbol)) {
                         Label("Share", systemImage: "square.and.arrow.up")
@@ -249,6 +256,12 @@ struct ChartScreen: View {
         .onChange(of: tradeOpen) { _, open in
             guard !open, Features.wallet, let walletStore, let walletAddress else { return }
             Task { await walletStore.load(walletAddress, fresh: true) }
+        }
+        // `-chartChat YES`: the chat sheet opens by itself, for screenshots.
+        .task {
+            guard DebugLaunch.chartChat else { return }
+            try? await Task.sleep(for: .milliseconds(900))
+            chatOpen = true
         }
         #endif
     }

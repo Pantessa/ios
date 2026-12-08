@@ -34,6 +34,12 @@ enum DebugLaunch {
     static var chartScrollTo: Double? { defaults.object(forKey: "chartScrollTo") == nil ? nil : defaults.double(forKey: "chartScrollTo") }
     /// `-chartFPS YES`: frame timing over the chart.
     static var chartFPS: Bool { defaults.bool(forKey: "chartFPS") }
+    // Asset chat (2026-12-07)
+    /// `-chartChat YES`: with `-chart SYM`, open that market's chat sheet.
+    static var chartChat: Bool { defaults.bool(forKey: "chartChat") }
+    /// `-chatDemo sample|writer|empty`: the chat sheet on fixed sample messages that talk to
+    /// nothing. `writer` shows the composer as a connected account sees it.
+    static var chatDemo: String? { defaults.string(forKey: "chatDemo")?.lowercased() }
     // engine2: `-chartPrependTest YES` (with `-levelsDemo YES`): after 2 s, 300 older synthetic
     // candles are prepended (the caller does not touch the viewport, as history paging).
     static var chartPrependTest: Bool { defaults.bool(forKey: "chartPrependTest") }
