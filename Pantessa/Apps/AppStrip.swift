@@ -55,6 +55,10 @@ struct AppStrip: View {
             }
             .scrollClipDisabled()
             .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+            .onAppear {
+                // A strip that comes back with an app already picked shows that app.
+                if let picked { proxy.scrollTo(picked.id) }
+            }
             .onChange(of: picked) { _, now in
                 // The picked app's name must be on screen, wherever in the row it was.
                 guard let now else { return }

@@ -118,3 +118,31 @@ private func ink(_ name: String, side: Int = 240) throws -> Ink {
         #expect(AppMark.margin >= 0.12)
     }
 }
+
+/// Which of the site's apps the phone shows, and which it leaves out on purpose.
+@Suite struct AppCatalogCoverageTests {
+    /// `lib/home-apps.ts HOME_APPS` on 2026-12-08: the apps a person can pick on the site.
+    private let home = ["uniswap-free", "robinhood-free", "hyperliquid-free", "cow-free", "aave", "morpho-free", "lido-free",
+                        "near-intents", "opensea-free", "snapshot-free", "yeetful-tool-wallet"]
+    /// The free MCP services (`free-mcps/services`) on the same day.
+    private let services = ["aave", "cow", "hands", "hyperliquid", "lido", "morpho", "near-intents", "opensea", "robinhood",
+                            "snapshot", "uniswap", "yeetful-tool-funding", "yeetful-tool-wallet"]
+
+    @Test func everyAppThePersonCanPickOnTheSiteIsHereButTheWallet() {
+        for slug in home where slug != "yeetful-tool-wallet" {
+            #expect(AppCatalog.app(slug: slug) != nil, "\(slug) has no app on the phone")
+        }
+        // The site's wallet app is the Wallet tab itself.
+        #expect(AppCatalog.app(slug: "yeetful-tool-wallet") == nil)
+        #expect(AppCatalog.all.count == home.count - 1)
+    }
+
+    @Test func theThreeServicesLeftOutAreToolsNotApps() {
+        // `hands` is the door for other people's agents, `yeetful-tool-funding` plans a
+        // funding route inside an answer, `yeetful-tool-wallet` is the Wallet tab. None is
+        // an app a person picks, so none has a mark in the strip.
+        let shown = services.filter { service in AppCatalog.all.contains { $0.slugs.contains { $0.hasPrefix(service) } || $0.id == service } }
+        #expect(Set(services).subtracting(shown) == ["hands", "yeetful-tool-funding", "yeetful-tool-wallet"])
+        #expect(shown.count == AppCatalog.all.count)
+    }
+}
