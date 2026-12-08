@@ -202,13 +202,7 @@ struct WalletTabView: View {
     /// Apps (2026-12-08): what this wallet holds in Aave, CoW Swap, Uniswap and the rest.
     /// It reads; nothing in it signs.
     @State private var showApps = false
-    @State private var apps: AppsStore = {
-        #if DEBUG
-        return AppsDebug.store()
-        #else
-        return AppsStore()
-        #endif
-    }()
+    @State private var apps = AppsStore.shared
     /// The holding whose page is open.
     @State private var holding: WalletHoldingRow?
     /// A holding the router asked for before the first read landed.

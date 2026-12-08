@@ -193,16 +193,18 @@ enum AskGlyph {
     }()
 }
 
-/// The way into Ask: one icon at the top right of Markets and Wallet, opposite the
-/// account button. It owns the prompt and the sheet a sentence leads to.
+/// The Ask icon: at the top right of Wallet, a chart and a holding, where there is no bar
+/// to type into (on Markets the bar asks). It owns the prompt and the sheet a sentence
+/// leads to.
 ///
-/// `AppRouter.ask` is answered here: the icon that is on screen, with nothing over it,
-/// opens the prompt with the request's words typed in and clears the request.
+/// `AppRouter.ask` is answered by the same type with no icon, once, at the app's root
+/// (`answersAsk`): whichever of them is in front, with nothing over it, opens the prompt
+/// with the request's words typed in and clears the request. Only one does.
 struct AskButton: View {
     /// Where the icon sits, so the prompt's examples fit: a market's chart, a holding.
     var context: AskContext?
-    /// Beside other icons in one toolbar group: the glyph alone, sized like a system
-    /// icon (the bar gives it its target). Alone in its own `ToolbarItem`, leave it false.
+    /// Kept so callers compile: the icon is the glyph alone everywhere now, and the bar
+    /// gives it its target.
     var compact = false
     @Environment(AppWallet.self) private var wallet: AppWallet?
     @Environment(Account.self) private var account
@@ -261,9 +263,9 @@ struct AskButton: View {
 
     var body: some View {
         Button { prompt = Prompt(context: context) } label: {
+            // The glyph alone, wherever it sits: the bar gives one icon its round 44 point
+            // button, the same shape as Menu and Back.
             Image(uiImage: AskGlyph.image)
-                .frame(minWidth: compact ? nil : 44, minHeight: compact ? nil : 44)
-                .contentShape(Rectangle())
                 .background { AskProbeView(probe: probe) { arrivals += 1 }.allowsHitTesting(false).accessibilityHidden(true) }
         }
         .accessibilityLabel("Ask")
@@ -411,16 +413,19 @@ struct AskButton: View {
 // MARK: - A screen with no icon
 
 extension View {
-    /// This screen answers `AppRouter.ask` with no Ask icon on it: the prompt opens from
+    /// This view answers `AppRouter.ask` with no Ask icon on it: the prompt opens from
     /// here for the bar's Return, an app's sentence, a link or the Home Screen action. It
     /// is the icon's own presenter, unseen and untouchable, so everything the icon does
     /// (the review sheets, the log-in, the wallet read again afterwards) is the same.
     ///
-    /// One per screen is enough, and one at the app's root would do for every screen: the
+    /// It is placed ONCE, on the app's root (`RootView`), and does for every screen: the
     /// answerer that is in front, with nothing over it, takes the request, and only one does.
     func answersAsk(context: AskContext? = nil) -> some View {
         background {
             AskButton(context: context)
+                // Nothing for VoiceOver or a UI test to find: hiding alone still left the
+                // button in the tree.
+                .accessibilityRepresentation { EmptyView() }
                 .opacity(0)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
@@ -609,7 +614,9 @@ struct AskSheet: View {
         .sheet(isPresented: $picking) {
             AppPicker(store: apps).tint(Palette.violet)
         }
-        .onAppear { if answering == nil { focused = true } }
+        // Words that are about to run (Return in the bar) do not call the keyboard up only
+        // for Go to send it away again: the field takes the focus when there is typing to do.
+        .onAppear { if answering == nil, !runAtOnce { focused = true } }
         // Return on the keyboard, at the end of the words, runs the sentence (a tall field
         // would add a line instead). A line break from a paste never runs anything.
         .onChange(of: text) { old, new in
@@ -653,8 +660,9 @@ struct AskSheet: View {
 
     private var prompt: some View {
         VStack(spacing: 0) {
-            head
-            Hairline()
+            // The kit's head, the same one the answer and the apps picker wear: the answer
+            // takes the sheet over without the name or the way out moving.
+            SheetHead(title: "Ask", closeId: "ask.close") { dismiss() }
             ScrollView {
                 offered
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -669,32 +677,6 @@ struct AskSheet: View {
             // height evenly squeezed the field at the largest text sizes.
             bar.layoutPriority(1)
         }
-    }
-
-    /// The sheet's name and the way out, to the measure of Talk's head: the answer takes
-    /// the sheet over without the way out moving.
-    private var head: some View {
-        HStack(spacing: 6) {
-            Text("Ask")
-                .font(.ui(.headline))
-                .foregroundStyle(Palette.text)
-                .accessibilityAddTraits(.isHeader)
-            Spacer(minLength: 8)
-            Button { dismiss() } label: {
-                Image(systemName: "xmark")
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(Palette.muted)
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
-            }
-            .accessibilityLabel("Close")
-            .accessibilityIdentifier("ask.close")
-        }
-        .padding(.leading, 16)
-        .padding(.trailing, 4)
-        .frame(minHeight: 48)
-        // A head is one line at every text size, like the system's own bars.
-        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
     }
 
     // MARK: The bar
@@ -842,13 +824,15 @@ struct AskSheet: View {
         picked = picked == app ? nil : app
     }
 
-    /// The app's name, and what it offers: the sentences about this wallet when they have
-    /// arrived, then the site's starters. With none, the one line that says what it does.
+    /// What a picked app offers: the sentences about this wallet when they have arrived,
+    /// then the site's starters. With none, the one line that says what it does. The
+    /// strip's picked mark already says the app's name, so the title here stays what it
+    /// was ("Try") and only the sentences change.
     private func sentences(of app: WalletApp) -> some View {
         let asks = AskAppSentences.list(live: AskAppSentences.live(app, in: apps, address: address),
                                         starters: AppStarters.asks(for: app))
         return VStack(alignment: .leading, spacing: 0) {
-            Text(app.name).kitLabel().padding(.bottom, 4)
+            Text(AskExamples.plain.title).kitLabel().padding(.bottom, 4)
             if asks.isEmpty {
                 Text(app.does)
                     .font(.ui(.body))
@@ -908,16 +892,10 @@ struct AskSheet: View {
 
     /// A sentence that fills the field when tapped. It never runs.
     private func suggestion(_ shown: String, types sentence: String) -> some View {
-        Button {
+        SentenceButton(shown) {
             text = sentence
             focused = true
-        } label: {
-            Text(shown)
-                .lineLimit(2)
-                .multilineTextAlignment(.leading)
-                .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .buttonStyle(CutButtonStyle(.quiet, flush: true))
     }
 
     // MARK: Go

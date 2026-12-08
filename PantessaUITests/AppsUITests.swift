@@ -159,7 +159,7 @@ final class AppsUITests: XCTestCase {
         app.launchForTest(wallet + ["-walletPlace", "apps", "-appsGallery", "strip"])
         let add = app.buttons.matching(identifier: "app-strip-edit").firstMatch
         XCTAssertTrue(add.waitForExistence(timeout: 10))
-        XCTAssertEqual(add.label, "Choose apps")
+        XCTAssertEqual(add.label, "Add or remove apps")
         add.tap()
         XCTAssertTrue(app.staticTexts["Add pressed 1"].waitForExistence(timeout: 3))
     }
