@@ -107,6 +107,21 @@ final class ShellUITests: XCTestCase {
         XCTAssertTrue(menuLinks.waitForExistence(timeout: 5))
     }
 
+    /// The edge drag takes nothing from the list: a finger that starts near the left edge
+    /// and moves up still scrolls Markets, and the menu stays shut.
+    func testTheListStillScrollsBesideTheEdge() {
+        app.launchForTest(on + ["-section", "crypto"])
+        let row = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'market-'")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 20))
+        let name = row.identifier
+        let before = row.frame.minY
+        point(0.06, 0.7).press(forDuration: 0.05, thenDragTo: point(0.06, 0.3))
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        let same = app.descendants(matching: .any)[name].firstMatch
+        XCTAssertTrue(!same.exists || same.frame.minY < before - 40, "the list moved")
+        XCTAssertFalse(menuLinks.exists)
+    }
+
     /// On a pushed screen the left edge is the back swipe: the chart goes, the menu stays shut.
     func testOnAChartTheBackSwipeWins() {
         app.launchForTest(on + ["-chart", "ETH"])
@@ -115,6 +130,18 @@ final class ShellUITests: XCTestCase {
         XCTAssertTrue(gone(app.buttons["chart.expand"], timeout: 8), "the chart went back")
         XCTAssertFalse(menuLinks.exists, "the menu did not open")
         XCTAssertTrue(app.tabBars.buttons["Markets"].waitForExistence(timeout: 5))
+    }
+
+    /// Words arriving for the prompt do not leave the menu open over the app.
+    func testARequestForThePromptClosesTheMenu() {
+        app.launchForTest(on + ["-menu", "YES"])
+        XCTAssertTrue(menuLinks.waitForExistence(timeout: 15))
+        app.open(URL(string: "pantessa://ask?q=chart%20BTC")!)
+        // The prompt rises with the words typed. Closed, the person is on the app, not on a menu.
+        XCTAssertTrue(app.buttons["Close"].waitForExistence(timeout: 15))
+        app.buttons["Close"].tap()
+        XCTAssertTrue(app.tabBars.buttons["Markets"].waitForExistence(timeout: 5))
+        XCTAssertTrue(gone(menuLinks, timeout: 5))
     }
 
     // MARK: The account at the head

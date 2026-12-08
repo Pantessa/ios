@@ -22,6 +22,7 @@ struct ShellFrame<Tabs: View>: View {
     @Environment(AppRouter.self) private var router
     @Environment(Account.self) private var account
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
 
     @State private var state = ShellState()
     /// The tab in the bar: where a page goes back to.
@@ -88,6 +89,25 @@ struct ShellFrame<Tabs: View>: View {
         .environment(state)
         .onChange(of: router.menu, initial: true) { _, open in menuAsked(open) }
         .onChange(of: router.tab) { _, tab in tabAsked(tab) }
+        // Something else asked for the screen (a chart, a place on Wallet): the menu gets
+        // out of its way.
+        .onChange(of: router.chart, initial: true) { _, chart in if chart != nil { closeMenu() } }
+        .onChange(of: router.wallet, initial: true) { _, place in if place != nil { closeMenu() } }
+        // The menu never waits under a sheet. One that rises while it is open (the prompt
+        // with words from a link, a chart that arrived) finds the menu gone when it closes.
+        // Looked at, not observed: the Ask icon takes its request before this view hears of it.
+        .task(id: menuShown) {
+            while menuShown, !Task.isCancelled {
+                if Presented.anything {
+                    putMenuAway()
+                    return
+                }
+                try? await Task.sleep(for: .milliseconds(200))
+            }
+        }
+        // The person left the app (a link in the menu's foot, another app): they come back
+        // to the app, not to a menu left open over it.
+        .onChange(of: scenePhase) { _, phase in if phase == .background { putMenuAway() } }
         .accountFlow(isPresented: $showAccount, reason: accountReason)
     }
 
