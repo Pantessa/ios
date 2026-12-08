@@ -394,7 +394,7 @@ private func chart(_ symbol: String) -> AskCommand { .go(.chart(symbol)) }
     @Test func theRouterSaysWhereTheWordsCameFrom() {
         let router = AppRouter()
         router.openAsk("buy $5 of ETH")
-        if Features.wallet { #expect(router.ask?.fromOutside == false) }
+        #expect(router.ask?.fromOutside == false)
         let request = AskRequest(text: "send 5 USDC to 0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed", context: nil, fromOutside: true)
         #expect(request.fromOutside)
         #expect(AskRequest(text: "x", context: nil).fromOutside == false)

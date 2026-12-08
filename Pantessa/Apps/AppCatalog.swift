@@ -1,6 +1,3 @@
-#if DEBUG
-// Apps (2026-12-08): compiled into Debug builds only and reached only from the Wallet tab,
-// which exists only while `Features.wallet` is on. A Release build has no apps.
 import Foundation
 
 // The apps a wallet can use through Pantessa, the same first-party set the site offers
@@ -77,4 +74,3 @@ enum AppPicks {
         defaults.set(on.map(\.id), forKey: key)
     }
 }
-#endif

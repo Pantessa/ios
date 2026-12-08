@@ -185,8 +185,7 @@ final class Account {
     /// (sign out, removed on the site, a dead key): the app clears the account's
     /// watchlists and links there, so every screen lands in one signed-out state.
     @ObservationIgnored var onSignedOut: (@MainActor () -> Void)?
-    /// The wallet inside the app, when one was injected (`Features.wallet`).
-    /// Signing out resets it. Nil in every build that ships today.
+    /// The wallet inside the app, when one was injected. Signing out resets it.
     @ObservationIgnored var native: (any NativeSignIn)?
     @ObservationIgnored private var web: WebSignIn?
 
@@ -469,7 +468,7 @@ final class Account {
     }
     // END lane wallet-core
 
-    /// A sign-in that happened inside the app (`NativeSignIn`, `Features.wallet`)
+    /// A sign-in that happened inside the app (`NativeSignIn`)
     /// ends here: the same read-only device token, saved the same way.
     func adoptNative(_ response: AppTokenResponse) async {
         await adopt(response, method: .wallet)

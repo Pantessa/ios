@@ -432,7 +432,6 @@ extension APIClient: WalletViewReading {
 // BEGIN apps (2026-12-08): what a wallet holds in the apps it uses, as the site's own apps
 // page reads it (`POST /api/splash`). Public by address; no token goes with it, and the
 // route only reads. In this file so it shares the `RedirectGuard` session with the others.
-#if DEBUG
 extension APIClient: AppsReading {
     func appTiles(address: String, slugs: [String]) async throws -> [AppTile] {
         var request = URLRequest(url: base.appending(path: "api/splash"))
@@ -459,5 +458,4 @@ extension APIClient: AppsReading {
         return decoded.tiles
     }
 }
-#endif
 // END apps

@@ -2,7 +2,8 @@
 // Lane wallet-core (2026-11-30): the wallet diagnostics screen. Debug builds only.
 // Reached with `-walletSpike YES` or the "Wallet diagnostics" row at the bottom of About.
 // It drives `AppWallet.shared`. It signs one fixed harmless text and nothing else, and
-// never calls `send`. With the wallet switch off it starts nothing.
+// never calls `send`. In a simulator launched without `-wallet YES` it starts nothing
+// (`Features.realWalletClient`).
 import SwiftUI
 import UIKit
 
@@ -11,14 +12,14 @@ struct WalletSpikeView: View {
     var onClose: (() -> Void)?
 
     @State private var wallet = AppWallet.shared
-    @AppStorage("features.wallet") private var storedSwitch = Features.walletDefault
     @State private var email = ""
     @State private var code = ""
     @State private var copied = false
     @State private var signature: String?
     @State private var lastProblem: WalletProblem?
 
-    private var isOn: Bool { storedSwitch || Features.wallet }
+    /// May this launch start the real Coinbase client? Always on an iPhone.
+    private var isOn: Bool { Features.realWalletClient }
 
     var body: some View {
         ScrollView {
@@ -32,7 +33,7 @@ struct WalletSpikeView: View {
                     stateLine
                     content
                 } else {
-                    Text("The wallet is switched off. Nothing from Coinbase has started. Turn it on above, or launch with -wallet YES.")
+                    Text("This simulator launch runs on a stand-in wallet. Nothing from Coinbase has started. Launch with -wallet YES for the real client.")
                         .font(.ui(.body)).foregroundStyle(Palette.muted)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("wallet.off")
@@ -71,14 +72,12 @@ struct WalletSpikeView: View {
     }
 
     private var switchRow: some View {
-        // Shows the real switch (launch argument or stored); flipping it sets the stored key.
-        Toggle(isOn: Binding(get: { isOn }, set: { storedSwitch = $0 })) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Wallet switch").font(.ui(.body, weight: .semibold)).foregroundStyle(Palette.text)
-                Text(isOn ? "On" : "Off").font(.mono(.caption)).foregroundStyle(Palette.muted)
-            }
+        // Not a switch any more: it says whether this launch may start the real client.
+        VStack(alignment: .leading, spacing: 2) {
+            Text("Coinbase client").font(.ui(.body, weight: .semibold)).foregroundStyle(Palette.text)
+            Text(isOn ? "Real" : "Stand-in (simulator)").font(.mono(.caption)).foregroundStyle(Palette.muted)
         }
-        .tint(Palette.violet)
+        .accessibilityElement(children: .combine)
         .accessibilityIdentifier("wallet.switch")
     }
 
