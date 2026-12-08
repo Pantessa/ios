@@ -25,6 +25,7 @@ Started 2026-11-19. Version 1.0 (build 1). iPhone only, portrait, iOS 17 and lat
 | **Chart** (tap a market) | Candles at 1m, 15m, 1H, 4H, 1D. Scroll sideways. Press and hold to read one candle. Star to watch. Share. "Trade X on pantessa.com" (the hand-off; with the switch on, ETH shows "Trade ETH" instead, the in-app sheet, and a market the wallet holds has a "You hold" row under the chart). | `GET /api/charts/candles` |
 | **Chat** (the speech-bubble icon in a chart's bar) | That market's open room, the same one as `pantessa.com/t/<SYMBOL>?tab=chat`. Anyone reads it, logged in or not. A connected account writes one line of up to 500 characters and can take its own message down. Read again every 2 seconds while open. | `GET /api/symbol-chat`, `POST` and `DELETE /api/app/chat` |
 | **Wallet** (switch on only) | The total in dollars, Send and Receive, and every holding on every chain the site covers, richest first. A holding opens its own page: send it, swap it, see its chart, or move it on pantessa.com. Small balances and the activity list are one tap away. Send: ETH or USDC on Base to an address, checked by the app and confirmed with Face ID. | `GET /api/wallet`, Base RPC |
+| **Apps** (switch on only; one row on the Wallet tab) | The apps a wallet uses through Pantessa: Uniswap, CoW Swap, Aave, Morpho, Lido, Hyperliquid, Robinhood Chain, NEAR Intents, OpenSea, Snapshot. A picker switches each on or off. An app's page shows what the wallet holds there and the sentences the site offers for it; a sentence is typed into Ask. It reads; nothing in it builds or signs. | `POST /api/splash` |
 | **Ask** (switch on only; an icon at the top right of every tab, of a chart and of a holding's page) | One typed sentence, read back under the field before Go. "Swap $1.32 worth of ETH to USDC on base" opens the trade sheet on its review; "send 5 USDC to 0x…" opens the send sheet on its review; "show me BTC" or "receive" opens that screen; anything else is offered to pantessa.com with the words typed in. | `GET /api/quotes` |
 | **Links** | Signed out: the public board, and the door to connect (sign in, or pair with a computer). Connected: earnings, the funnel across all links (opened, connected, built, signed, settled), signed volume by week, and each link's own progress. | `GET /api/links/board`, `GET /api/intent-links`, `GET /api/intent-links/handle`, `/api/app/token`, `/api/app/me` |
 | **About** | The account row (the same flow) and Sign out, contact, privacy, terms, version. Debug: the wallet switch and the wallet diagnostics. | |
@@ -169,8 +170,9 @@ Every launch argument (Debug only, `Support/DebugLaunch.swift` and the files it 
 | `-wallet YES\|NO` | THE switch, for this launch (About → Debug keeps it, UserDefaults `features.wallet`). Default: on on a real iPhone, off in a simulator |
 | `-accountFlowNative email\|code\|working\|notallowed\|attestation\|mfa\|offline\|closed\|ready\|differentwallet`, `-openDetails YES` | the in-app sign-in's states (a stand-in, talks to nothing) |
 | `-walletPreview ready\|mfa\|signedout`, `-walletBalances sample\|error\|empty`, `-walletScreen card\|receive\|methods` (on the Wallet tab: `receive\|activity`) | the wallet screens and the Wallet tab (stand-ins) |
-| `-walletPlace receive\|activity\|send\|send:ETH\|holding:<row id>` | with `-tab wallet`: ask the router for that place on the Wallet tab, as another screen would. A row id is `<chain id>:<token address>:<symbol>`, for example `holding:8453:0x0000000000000000000000000000000000000000:ETH` |
+| `-walletPlace receive\|activity\|apps\|send\|send:ETH\|holding:<row id>` | with `-tab wallet`: ask the router for that place on the Wallet tab, as another screen would. A row id is `<chain id>:<token address>:<symbol>`, for example `holding:8453:0x0000000000000000000000000000000000000000:ETH` |
 | `-walletSent YES` | with `-walletBalances sample`: the Wallet tab as it is right after a send of 5 USDC. Nothing is sent |
+| `-appsDemo sample\|empty\|error`, `-appsOn uniswap,aave\|none`, `-appsOpen aave` | the Apps screen's read without the network (a `-walletPreview` run gets `sample` by itself and never reads the site); which apps are on; open on one app's page. With `-tab wallet -walletPlace apps` |
 | `-ask "<sentence>"`, `-askGo YES` | open the Ask prompt with a sentence typed in; run it. With `-tradeDemo entry` or `-sendDemo entry` the sheet it opens is the demo one |
 | `-askRoute "<sentence>"`, `-askRouteAfter 5` | half a second (or that many seconds) after the first Ask icon is on screen, ask the router to open the prompt with those words. They are typed in, not run. `-askRoute ""` opens it empty |
 | `-askContext market:AAPL` · `holding:USDC:42161` | the same request, as if from that chart or that holding |
@@ -645,6 +647,51 @@ Scripts/shot.sh out.png -wallet YES -walletPreview signedout -demoLinks YES -wal
 Nothing here has been sent for real. The first send is the founder's, by hand: see "Before the
 first real send".
 
+## Apps (switch on only)
+
+Added 2026-12-08, slice 1 of bringing the site's apps to the phone. The site's apps page lets a
+person pick apps and, for each, see what they hold there and press a sentence that the chat
+turns into a trade. The phone now has the picking and the looking. It does not have the trading:
+the only things the phone signs are still an ETH and USDC swap on Base and a send of either.
+
+- **Where.** One row, "Apps", on the Wallet tab above Activity, with the marks of up to four
+  apps that are on. That row is all the feature adds to a screen at rest.
+- **The list.** One line per app that is on: mark, name, what it does, and one figure when the
+  site has one (what is supplied, staked, held). "Add or remove apps" opens the picker: ten
+  apps, a switch each. Three are on at first (Uniswap, CoW Swap, Aave); the choice is kept in
+  `UserDefaults` (`apps.on`).
+- **An app's page.** The site's cards for this wallet in that app, folded into one shape: a
+  headline figure, up to six rows, up to six sentences. A card with nothing in it is its short
+  title and its sentences. Pull down to read again.
+- **A sentence.** Pressing one types it into Ask (`AppRouter.openAsk`). Ask reads it back and the
+  person presses Go: an ETH and USDC swap on Base opens the trade sheet on its review, and
+  anything else is offered to pantessa.com with the words typed in. Nothing runs from the page.
+- **The read.** `POST /api/splash` with the wallet's address and the apps' slugs, the same public
+  route the site's page uses. No token goes with it. `serversOnly` leaves out the site's
+  wallet-wide cards, and the phone drops the recurring-buys card and any sentence about a
+  recurring buy (`AppAskRule`): the app does not offer them.
+- **A stranger's text.** A card can hold an NFT's name, a proposal's title or a token's symbol.
+  It is shown as one line of plain text and is never a link. A sentence is not carried to Ask
+  (`AppAskRule.carried`) when Ask would read it as a send, when it asks to move something to
+  someone, or when it names an address ("0x" or "0X", fullwidth digits), a link or a name like
+  "bob.eth". So a card cannot put a recipient in the send sheet or in the site's chat. A
+  sentence Ask would turn into a trade is shown as the sentence itself, whatever label the
+  card gave it. An answer cannot add an app that was not asked for, and one wallet's cards are
+  never shown for another (`AppsStore`).
+- **Release.** No Apps code is in a Release build. The ten marks are in the asset catalog of
+  every build, unused in Release.
+- **Not there yet.** NEAR Intents sends no card, so its page is empty. No card shows a chart of
+  its numbers. The app list is compiled in (`AppCatalog`), not read from the site's directory.
+
+Code: `Pantessa/Apps/` (`AppCatalog`, `AppTiles`, `AppsStore`, `AppsScreen`), marks in
+`Assets.xcassets/Apps`, tests `AppsTests` and `AppsUITests`.
+
+```bash
+Scripts/shot.sh out.png -wallet YES -walletPreview ready -demoLinks YES -walletBalances sample -tab wallet -walletPlace apps
+Scripts/shot.sh out.png ... -tab wallet -walletPlace apps -appsOpen aave      # one app's page
+Scripts/shot.sh out.png ... -tab wallet -walletPlace apps -appsOn none        # every app off
+```
+
 ## Ask (switch on only)
 
 The site's apps page pairs each app's numbers with a chat that turns a sentence into a trade.
@@ -988,6 +1035,7 @@ Pantessa/
   Markets/    catalog, live quotes, list
   Chart/      candle store, candle chart, chart screen
   Account/    THE account flow, the account screen, the wallet switch (Features)
+  Apps/       the apps a wallet uses: the catalog, the site's cards, the store, the list, an app's page, the picker (Debug only)
   Ask/        the prompt: the sentence reader, the line that reads it back, examples, recents, the sheet, the icon
   Reach/      the prompt from outside the app: the ask link, the Home Screen action, the intents (Debug only)
   Wallet/     the in-app wallet (AppWallet, CDP adapter, SIWE, Base RPC), Guard/ (trade and send checks,

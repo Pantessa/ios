@@ -202,6 +202,10 @@ struct WalletTabView: View {
     @State private var trade: TradePresentation?
     @State private var showReceive = WalletDebug.screen == "receive"
     @State private var showActivity = WalletDebug.screen == "activity"
+    /// Apps (2026-12-08): what this wallet holds in Aave, CoW Swap, Uniswap and the rest.
+    /// It reads; nothing in it signs.
+    @State private var showApps = false
+    @State private var apps = AppsDebug.store()
     /// The holding whose page is open.
     @State private var holding: WalletHoldingRow?
     /// A holding the router asked for before the first read landed.
@@ -273,6 +277,9 @@ struct WalletTabView: View {
             }
             .navigationDestination(isPresented: $showActivity) {
                 WalletActivityScreen(store: store)
+            }
+            .navigationDestination(isPresented: $showApps) {
+                if let address { AppsScreen(store: apps, address: address) }
             }
             .navigationDestination(item: $holding) { row in
                 WalletHoldingScreen(
@@ -372,6 +379,9 @@ struct WalletTabView: View {
         case .activity:
             leave()
             showActivity = true
+        case .apps:
+            leave()
+            showApps = true
         case .send(let symbol):
             leave()
             start(.send(symbol))
@@ -386,6 +396,7 @@ struct WalletTabView: View {
     private func leave() {
         showReceive = false
         showActivity = false
+        showApps = false
         holding = nil
         wanted = nil
     }
@@ -497,6 +508,24 @@ struct WalletTabView: View {
 
         if store.view != nil {
             VStack(spacing: 0) {
+                Hairline()
+                // Apps: one row. The marks of the apps that are on say what is behind it.
+                Button { showApps = true } label: {
+                    HStack(spacing: 8) {
+                        Text("Apps").font(.ui(.body)).foregroundStyle(Palette.text)
+                        Spacer()
+                        ForEach(apps.on.prefix(4)) { app in
+                            AppMark(app: app, size: 24)
+                        }
+                        Image(systemName: "chevron.right").font(.footnote).foregroundStyle(Palette.muted)
+                            .accessibilityHidden(true)
+                    }
+                    .frame(minHeight: 48)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Apps")
+                .accessibilityIdentifier("wallet-tab-apps")
                 Hairline()
                 Button { showActivity = true } label: {
                     HStack(spacing: 8) {

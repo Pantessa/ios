@@ -428,3 +428,36 @@ extension APIClient: WalletViewReading {
     }
 }
 // END wallet tab
+
+// BEGIN apps (2026-12-08): what a wallet holds in the apps it uses, as the site's own apps
+// page reads it (`POST /api/splash`). Public by address; no token goes with it, and the
+// route only reads. In this file so it shares the `RedirectGuard` session with the others.
+#if DEBUG
+extension APIClient: AppsReading {
+    func appTiles(address: String, slugs: [String]) async throws -> [AppTile] {
+        var request = URLRequest(url: base.appending(path: "api/splash"))
+        request.httpMethod = "POST"
+        request.timeoutInterval = 25
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        request.httpBody = try JSONEncoder().encode(AppTilesRequest(address: address, slugs: slugs))
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await session.data(for: request)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch let error as URLError where error.code == .cancelled {
+            throw CancellationError()
+        } catch {
+            throw APIError.offline
+        }
+        guard let http = response as? HTTPURLResponse else { throw APIError.badResponse }
+        if let error = APIError(status: http.statusCode, body: data) { throw error }
+        guard let decoded = try? JSONDecoder().decode(AppTilesResponse.self, from: data) else { throw APIError.badResponse }
+        return decoded.tiles
+    }
+}
+#endif
+// END apps
