@@ -11,7 +11,10 @@ import XCTest
 /// Optional: TEST_RUNNER_SHOTS_DIR=/folder writes a screenshot of each path's last screen.
 final class CrossScreenUITests: XCTestCase {
     private let app = XCUIApplication()
-    private let wallet = ["-wallet", "YES", "-walletPreview", "ready", "-demoLinks", "YES", "-walletBalances", "sample", "-askRecents", "none"]
+    /// `-talkFixture reply`: a sentence that becomes a question is answered from a fixture,
+    /// never by the live chat (squad ios-seamless, 2026-12-08).
+    private let wallet = ["-walletPreview", "ready", "-demoLinks", "YES", "-walletBalances", "sample", "-askRecents", "none",
+                          "-talkFixture", "reply"]
 
     override func setUpWithError() throws { continueAfterFailure = false }
 
@@ -22,6 +25,8 @@ final class CrossScreenUITests: XCTestCase {
         return field.exists ? field : app.textViews["ask.field"]
     }
 
+    /// Taps the Ask icon. Markets has none since the bar asks (squad ios-seamless, 2026-12-08):
+    /// the icon is on the Wallet tab and in a chart's bar, so every caller starts on one of those.
     private func openPrompt() {
         XCTAssertTrue(app.buttons["ask-button"].waitForExistence(timeout: 15), "the Ask icon is on screen")
         app.buttons["ask-button"].tap()
@@ -69,7 +74,7 @@ final class CrossScreenUITests: XCTestCase {
     /// "receive" typed on Markets: the Wallet tab comes forward with Receive open on the
     /// wallet's own address.
     func testAskReceiveOpensReceiveOnTheWalletTab() {
-        app.launchForTest(wallet)
+        app.launchForTest(wallet + ["-tab", "wallet"])
         ask("receive")
         XCTAssertTrue(app.images["receive-qr"].waitForExistence(timeout: 15), "Receive opens, with its QR")
         XCTAssertTrue(app.staticTexts["Only send assets on Base to this address."].exists)
@@ -184,7 +189,8 @@ final class CrossScreenUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Buy $10 of AAPL"].waitForExistence(timeout: 3))
         XCTAssertFalse(app.buttons["Buy $5 of ETH"].exists)
         app.buttons["Buy $10 of AAPL"].tap()
-        XCTAssertEqual(app.staticTexts["ask.reading"].label, "This one runs on pantessa.com.")
+        // Re-pinned (squad ios-seamless): a sentence the phone cannot run is answered in the app.
+        XCTAssertEqual(app.staticTexts["ask.reading"].label, "Pantessa answers this here.")
         shot("qa-cross-ask-from-chart-aapl-dark")
     }
 }

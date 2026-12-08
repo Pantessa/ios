@@ -25,7 +25,7 @@ final class TradeSheetUITests: XCTestCase {
 
     /// Review → confirm step 1 → step 2 → done, all in the demo.
     func testDemoRunsBothStepsBehindTheBand() {
-        app.launchForTest(["-chart", "ETH", "-wallet", "YES", "-walletPreview", "ready", "-tradeDemo", "review"])
+        app.launchForTest(["-chart", "ETH", "-walletPreview", "ready", "-tradeDemo", "review"])
         XCTAssertTrue(app.staticTexts["trade.demoBand"].waitForExistence(timeout: 15))
         XCTAssertTrue(app.staticTexts["Allow the Uniswap router to take exactly 5 USDC"].exists)
         app.buttons["trade.continue"].tap()
@@ -40,7 +40,7 @@ final class TradeSheetUITests: XCTestCase {
 
     /// An earlier transaction may still be on its way: Review shows the hold, not a review.
     func testHeldShowsTheWaitAndNoReview() {
-        app.launchForTest(["-chart", "ETH", "-wallet", "YES", "-walletPreview", "ready", "-tradeDemo", "held"])
+        app.launchForTest(["-chart", "ETH", "-walletPreview", "ready", "-tradeDemo", "held"])
         XCTAssertTrue(app.staticTexts["trade.demoBand"].waitForExistence(timeout: 15))
         XCTAssertTrue(app.staticTexts["Your last transaction from this wallet may still be on its way. Wait a minute, then try again."]
             .waitForExistence(timeout: 5))
@@ -51,7 +51,7 @@ final class TradeSheetUITests: XCTestCase {
 
     /// security.md M1: while a step is in flight the sheet cannot be closed or swiped away.
     func testCloseAndSwipeAreOffWhileAStepIsInFlight() {
-        app.launchForTest(["-chart", "ETH", "-wallet", "YES", "-walletPreview", "ready", "-tradeDemo", "waiting"])
+        app.launchForTest(["-chart", "ETH", "-walletPreview", "ready", "-tradeDemo", "waiting"])
         XCTAssertTrue(app.staticTexts["trade.demoBand"].waitForExistence(timeout: 15))
         XCTAssertTrue(app.staticTexts["Waiting for Base to confirm the approval"].waitForExistence(timeout: 5))
         let close = app.buttons["trade.close"]
@@ -65,7 +65,7 @@ final class TradeSheetUITests: XCTestCase {
 
     /// Before Confirm is pressed nothing is in flight: Close works.
     func testCloseWorksBeforeConfirm() {
-        app.launchForTest(["-chart", "ETH", "-wallet", "YES", "-walletPreview", "ready", "-tradeDemo", "review"])
+        app.launchForTest(["-chart", "ETH", "-walletPreview", "ready", "-tradeDemo", "review"])
         XCTAssertTrue(app.staticTexts["trade.demoBand"].waitForExistence(timeout: 15))
         app.buttons["trade.continue"].tap()
         XCTAssertTrue(app.buttons["trade.confirm"].waitForExistence(timeout: 5))
@@ -77,7 +77,7 @@ final class TradeSheetUITests: XCTestCase {
 
     /// The form opened on an exact amount of ETH: the review pays exactly that.
     func testAnExactSellReviewsExactlyTheAmount() {
-        app.launchForTest(["-chart", "ETH", "-wallet", "YES", "-walletPreview", "ready", "-tradeDemo", "sellexact"])
+        app.launchForTest(["-chart", "ETH", "-walletPreview", "ready", "-tradeDemo", "sellexact"])
         XCTAssertTrue(app.staticTexts["trade.demoBand"].waitForExistence(timeout: 15))
         XCTAssertTrue(app.staticTexts["Exactly 0.001 ETH"].waitForExistence(timeout: 5))
         app.buttons["Review"].tap()
@@ -88,7 +88,7 @@ final class TradeSheetUITests: XCTestCase {
     }
 
     func testBlockedForFundsShowsTheAddress() {
-        app.launchForTest(["-chart", "ETH", "-wallet", "YES", "-walletPreview", "ready", "-tradeDemo", "blocked"])
+        app.launchForTest(["-chart", "ETH", "-walletPreview", "ready", "-tradeDemo", "blocked"])
         XCTAssertTrue(app.staticTexts["Not enough in your wallet yet"].waitForExistence(timeout: 15))
         XCTAssertTrue(app.buttons["Copy the address"].exists)
     }
