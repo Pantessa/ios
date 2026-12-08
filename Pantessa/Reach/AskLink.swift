@@ -117,10 +117,9 @@ struct AskLink: Equatable {
 extension AppRouter {
     /// An ask link: the prompt, with the link's words typed in. Never run.
     ///
-    /// The Ask icon lives on Markets and on Wallet; from any other tab the app goes
-    /// to Markets, so the request does not wait unseen and open later out of nowhere.
+    /// The prompt is answered at the app's root (`answersAsk`), so it opens over whatever
+    /// the person is on, Links and About included: a link no longer moves them to Markets.
     func open(_ link: AskLink) {
-        if tab != .markets, tab != .wallet { tab = .markets }
         openAsk(link.text, fromOutside: !link.text.isEmpty)
     }
 }

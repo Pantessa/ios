@@ -91,14 +91,11 @@ final class ReachUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["Demo, nothing is sent"].exists)
     }
 
-    /// From a page behind the menu (About), an ask LINK still goes to Markets first and the
-    /// prompt rises there with the words typed; nothing runs. Pinned to what the app does on
-    /// the final tree (lane qa, 2026-12-08): `AppRouter.open(_ link: AskLink)`
-    /// (`Reach/AskLink.swift:123`) still sets `tab = .markets` when the person is not on a tab,
-    /// although the prompt is now presented at the root and an in-app request is answered over
-    /// the page (`AskUITests.testARequestOnLinksIsAnsweredOnLinks`). Reported to the coordinator
-    /// as a seam; if that line goes, flip the last two assertions (About stays under the prompt).
-    func testFromAPageTheLinkOpensThePromptOnMarkets() {
+    /// From a page behind the menu (About), an ask link opens the prompt over that page with
+    /// the words typed; nothing runs, and the person is still on About when the prompt closes
+    /// (the prompt is answered at the root, as an in-app request is:
+    /// `AskUITests.testARequestOnLinksIsAnsweredOnLinks`).
+    func testFromAPageTheLinkOpensThePromptOverThePage() {
         app.launchForTest(on + ["-tab", "about"])
         XCTAssertTrue(app.navigationBars["About"].waitForExistence(timeout: 15))
         app.open(URL(string: "pantessa://ask?q=chart%20BTC")!)
@@ -106,8 +103,9 @@ final class ReachUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["ask.field"].waitForExistence(timeout: 10), "the prompt opens")
         XCTAssertEqual(field.value as? String, "chart BTC", "typed, not run")
         XCTAssertFalse(app.buttons["chart.expand"].exists, "nothing ran")
-        XCTAssertFalse(app.navigationBars["About"].exists, "the link closed About (AskLink.swift:123)")
-        XCTAssertTrue(app.tabBars.buttons["Markets"].isSelected, "and went to Markets")
+        // The prompt is a sheet over About: close it and About is still there.
+        app.buttons["ask.close"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["About"].waitForExistence(timeout: 10), "the link left the person on About")
     }
 
     /// Links that are not exactly an ask link ask for nothing.

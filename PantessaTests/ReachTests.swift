@@ -156,10 +156,10 @@ struct ReachRouterTests {
         }
     }
 
-    /// The app goes where the Ask icon is: it stays on Markets or Wallet, and leaves
-    /// Links and About for Markets. Nothing else in the router moves.
-    @Test func itGoesWhereTheAskIconIs() {
-        for (from, to) in [(RootView.Tab.markets, RootView.Tab.markets), (.wallet, .wallet), (.links, .markets), (.about, .markets)] {
+    /// The prompt is answered at the root, so an ask link leaves the person where they
+    /// are: Markets, Wallet, Links or About. Nothing in the router moves.
+    @Test func itAnswersWhereThePersonIs() {
+        for (from, to) in [(RootView.Tab.markets, RootView.Tab.markets), (.wallet, .wallet), (.links, .links), (.about, .about)] {
             let router = AppRouter(tab: from)
             router.open(link)
             #expect(router.tab == to, "\(from)")
@@ -237,13 +237,13 @@ struct ReachInboxTests {
     }
 
     /// Was `anAskRequestWithTheSwitchOffDoesNothing`: an ask request is what an ask link
-    /// is, the words typed into the prompt where the Ask icon is.
+    /// is, the words typed into the prompt, over the page the person is on.
     @Test func anAskRequestTypesTheWordsIntoThePrompt() throws {
         let router = AppRouter(tab: .about)
         router.open(.ask(try #require(AskLink(text: "buy $5 of ETH"))))
         #expect(router.ask?.text == "buy $5 of ETH")
         #expect(router.ask?.fromOutside == true)
-        #expect(router.tab == .markets)
+        #expect(router.tab == .about)
         #expect(router.chart == nil)
         // The Home Screen action: the blank prompt, which carries no words from outside.
         let blank = AppRouter(tab: .wallet)
