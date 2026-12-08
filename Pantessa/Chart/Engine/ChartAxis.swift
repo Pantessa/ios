@@ -99,7 +99,10 @@ enum ChartAxis {
 
     /// A price on a tag (last price, crosshair): one digit finer than the grid.
     /// Cents for a price over a dollar, four significant digits under it.
-    static func tagLabel(_ value: Double, step: Double) -> String {
+    /// With `decimals` (the venue's own price step, `PriceTicks`), the tag shows exactly those,
+    /// so it reads the same as the price in the header.
+    static func tagLabel(_ value: Double, step: Double, decimals: Int? = nil) -> String {
+        if let decimals { return priceLabel(value, step: pow(10, -Double(decimals))) }
         let mag = abs(value)
         let own: Double = mag >= 1 ? 0.01 : mag > 0 ? pow(10, floor(log10(mag)) - 3) : 0.01
         return priceLabel(value, step: min(step / 10, own))

@@ -275,7 +275,7 @@ private struct PickTile: View {
                     .foregroundStyle(Palette.muted)
                     .lineLimit(1)
                 Spacer(minLength: 0)
-                Text(quote.map { Format.price($0.last) } ?? "–")
+                Text(quote.map { Format.price($0.last, symbol: market.symbol) } ?? "–")
                     .font(.mono(.subheadline, weight: .medium))
                     .foregroundStyle(Palette.text)
                     .lineLimit(1)
@@ -299,7 +299,7 @@ private struct PickTile: View {
     private var accessibilityText: String {
         var parts = [market.symbol, market.name]
         if let quote {
-            parts.append(Format.price(quote.last))
+            parts.append(Format.price(quote.last, symbol: market.symbol))
             parts.append(Format.percent(quote.chgPct))
         }
         return parts.joined(separator: ", ")
