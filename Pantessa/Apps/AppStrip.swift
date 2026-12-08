@@ -44,12 +44,14 @@ struct AppStrip: View {
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: Self.gap) {
+                HStack(spacing: 0) {
                     ForEach(apps) { app in
                         cell(app).id(app.id)
                     }
                     if let onEdit { add(onEdit).id(Self.addId) }
                 }
+                // The first mark still starts on the column's edge.
+                .padding(.horizontal, -Self.gap / 2)
                 .frame(minHeight: height)
                 .animation(reduceMotion ? nil : Motion.lock, value: picked)
             }
@@ -101,8 +103,10 @@ struct AppStrip: View {
                         .overlay(CutCorner(cut: 7).strokeBorder(Palette.violet, lineWidth: 1))
                 }
             }
+            // Half the gap on each side is the mark's own: a 44 point target, honestly.
+            .padding(.horizontal, Self.gap / 2)
             .frame(minHeight: height)
-            .contentShape(Rectangle().inset(by: -Self.gap / 2))
+            .contentShape(Rectangle())
         }
         .buttonStyle(AppStripPress())
         .accessibilityLabel(app.name)
@@ -131,8 +135,10 @@ struct AppStrip: View {
                     AddMark(size: side)
                 }
             }
+            // Half the gap on each side is the mark's own: a 44 point target, honestly.
+            .padding(.horizontal, Self.gap / 2)
             .frame(minHeight: height)
-            .contentShape(Rectangle().inset(by: -Self.gap / 2))
+            .contentShape(Rectangle())
         }
         .buttonStyle(AppStripPress())
         .accessibilityLabel(alone ? "Add apps" : "Choose apps")

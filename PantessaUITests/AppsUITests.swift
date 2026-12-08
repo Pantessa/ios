@@ -106,8 +106,8 @@ final class AppsUITests: XCTestCase {
         XCTAssertFalse(cow.isSelected)
         XCTAssertEqual(cow.label, "CoW Swap")
         // Every mark is a full target, however small its drawing.
-        XCTAssertGreaterThanOrEqual(cow.frame.height, 44)
-        XCTAssertGreaterThanOrEqual(cow.frame.width, 36)
+        XCTAssertGreaterThanOrEqual(cow.frame.height, 43.9)
+        XCTAssertGreaterThanOrEqual(cow.frame.width, 43.9)
         cow.tap()
         XCTAssertTrue(cow.isSelected)
         XCTAssertFalse(uniswap.isSelected)
@@ -116,6 +116,23 @@ final class AppsUITests: XCTestCase {
         // Pressing the picked one again is the host's to read: here it unpicks.
         cow.tap()
         XCTAssertFalse(cow.isSelected)
+    }
+
+    func testAThumbThatLandsBesideAMarkStillPicksIt() {
+        // A mark is 36 points wide; half the gap on each side is its own, so the target is 44.
+        let app = XCUIApplication()
+        app.launchForTest(wallet + ["-walletPlace", "apps", "-appsGallery", "strip"])
+        let aave = app.buttons.matching(identifier: "app-strip-aave").element(boundBy: 1)
+        XCTAssertTrue(aave.waitForExistence(timeout: 10))
+        XCTAssertFalse(aave.isSelected)
+        // Two points inside its target: beside the 36 point mark, in the gap.
+        XCTAssertGreaterThanOrEqual(aave.frame.width, 43.9)
+        aave.coordinate(withNormalizedOffset: CGVector(dx: 2 / aave.frame.width, dy: 0.5)).tap()
+        XCTAssertTrue(aave.isSelected)
+        // And four points above the mark, inside its 44 point row.
+        let cow = app.buttons.matching(identifier: "app-strip-cow").element(boundBy: 1)
+        cow.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 1 / cow.frame.height)).tap()
+        XCTAssertTrue(cow.isSelected)
     }
 
     func testTheStripsPlusAsksForThePicker() {
