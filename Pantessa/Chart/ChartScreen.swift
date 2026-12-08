@@ -16,6 +16,8 @@ struct ChartScreen: View {
     @State private var store: ChartStore?
     @State private var composer: ChartComposer
     @State private var expanded = false
+    /// The market's open chat (Pantessa/Chat): behind one icon in the bar, never on the screen at rest.
+    @State private var chatOpen = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// What stands above the chart at rest (one price line) and the timeframe row under it,
     /// at the person's text size. The chart takes the rest.
@@ -138,6 +140,7 @@ struct ChartScreen: View {
         }
         #endif
         // END lane trade
+        .sheet(isPresented: $chatOpen) { ChatSheet(symbol: market.symbol) }
         .fullScreenCover(isPresented: $expanded) {
             if let store {
                 ChartFullScreen(composer: composer, store: store, quote: quote, timeframes: timeframes,
@@ -171,6 +174,10 @@ struct ChartScreen: View {
                 }
                 .disabled(candles.isEmpty)
                 .accessibilityIdentifier("chart.expand")
+                Button { chatOpen = true } label: {
+                    Label("Chat about \(market.symbol)", systemImage: "bubble.left")
+                }
+                .accessibilityIdentifier("chart.chat")
                 ShareLink(item: Site.chart(market.symbol)) {
                     Label("Share", systemImage: "square.and.arrow.up")
                 }
@@ -213,6 +220,12 @@ struct ChartScreen: View {
         }
         #if DEBUG
         .task(id: debugKey) { await applyDebugLaunch() }
+        // `-chartChat YES`: the chat sheet opens by itself, for screenshots.
+        .task {
+            guard DebugLaunch.chartChat else { return }
+            try? await Task.sleep(for: .milliseconds(900))
+            chatOpen = true
+        }
         #endif
     }
 

@@ -63,8 +63,9 @@ enum APIError: Error, Equatable {
     }
 }
 
-/// A thin reader over the site's public JSON routes. Read-only: the app never
-/// writes, never signs and never moves money.
+/// A thin reader over the site's public JSON routes. It reads. The one thing it
+/// writes with the account's token is a chat message (see "asset chat" below);
+/// it never builds a link, changes a setting or moves money with it.
 struct APIClient: Sendable {
     static let shared = APIClient()
 
@@ -396,6 +397,26 @@ extension APIClient {
     }
 }
 // END lane wallet-core
+
+// BEGIN asset chat (2026-12-07): one open room per market. Reading is public and carries no
+// token. Posting and removing are the ONE thing this app writes on the site with its device
+// token (`/api/app/chat`): words under the account's name, never a trade, a link or a setting.
+// In this file so the routes share `send` (and its `RedirectGuard` session) with the others.
+extension APIClient {
+    func chatRoom(symbol: String) async throws -> ChatRoomResponse {
+        try await send("GET", "api/symbol-chat", query: ["symbol": symbol], timeout: 10)
+    }
+
+    func postChat(symbol: String, body: String, token: String) async throws -> ChatMessage {
+        let response: ChatPostResponse = try await send("POST", "api/app/chat", bearer: token, body: ["symbol": symbol, "body": body])
+        return response.message
+    }
+
+    func removeChat(id: String, token: String) async throws {
+        let _: OKResponse = try await send("DELETE", "api/app/chat", query: ["id": id], bearer: token)
+    }
+}
+// END asset chat
 
 // BEGIN wallet tab (2026-12-01): the wallet's balances and recent transfers, as the
 // site's Wallet panel reads them. Public by address; no token goes with it.
