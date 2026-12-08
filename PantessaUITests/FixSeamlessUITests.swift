@@ -45,6 +45,36 @@ final class FixSeamlessUITests: XCTestCase {
         XCTAssertTrue(app.buttons["chart.trade"].exists || app.navigationBars.buttons.firstMatch.exists, "still on the chart")
     }
 
+    /// The other half of L3: the link is held, not lost. Once the sheet is closed and the
+    /// person opens Links themselves, the code from the link is offered there, as a pair
+    /// link always was. Nothing pairs: the code is made up and "Pair" is never pressed.
+    func testAPairLinkRefusedUnderASheetIsOfferedWhenThePersonOpensLinks() throws {
+        app.launchForTest(["-chart", "ETH", "-walletPreview", "ready", "-tradeDemo", "review", "-resetAccount", "YES"])
+        XCTAssertTrue(app.staticTexts["trade.demoBand"].waitForExistence(timeout: 20))
+        XCUIDevice.shared.system.open(try XCTUnwrap(URL(string: "pantessa://pair?code=ABCD2345")))
+        let allow = springboard.buttons["Open"]
+        if allow.waitForExistence(timeout: 3) { allow.tap() }
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
+        sleep(2)
+        app.buttons["trade.close"].tap()
+        XCTAssertTrue(app.staticTexts["trade.demoBand"].waitForNonExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["pair-confirm"].exists)
+
+        // Back to Markets' list, then Links from the menu, by the person's own taps.
+        app.navigationBars.buttons.firstMatch.tap()
+        let menu = app.buttons["menu-button"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 5))
+        menu.tap()
+        let links = element("menu-links")
+        XCTAssertTrue(links.waitForExistence(timeout: 5))
+        links.tap()
+        let confirm = app.buttons["pair-confirm"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 10), "the pair screen is offered once the person opens Links")
+        let shown = (element("pair-code").value as? String ?? "").replacingOccurrences(of: "-", with: "")
+        XCTAssertEqual(shown, "ABCD2345")
+        XCTAssertFalse(app.staticTexts["Connected"].exists, "nothing paired by itself")
+    }
+
     /// Security L10. `TalkBoot.m` is gone; `-talk` still shows the Talk screen alone, once,
     /// answering from a fixture. (The one line that shows it is in the root view.)
     func testTheTalkHarnessComesUpWithoutTheObjectiveCHook() {
