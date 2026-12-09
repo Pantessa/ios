@@ -11,10 +11,10 @@ import PrivySDK
 final class PrivyWallet: WalletBackend, @unchecked Sendable {
     /// Public client identifiers from the Privy dashboard (shipped in every build, like a
     /// web app's): App settings > Basics for the app ID, App settings > Clients for the
-    /// client ID. Empty until they are filled in: the wallet then answers "could not start"
-    /// and nothing from Privy is made.
+    /// client ID. With either one empty the wallet answers "could not start" and nothing
+    /// from Privy is made. The app SECRET shown beside them is for servers only: never here.
     static let appId = "cmxg0h87y01cj0gk0niltld5y"
-    static let appClientId = ""
+    static let appClientId = "client-WY6gcjwePUdb1WiYgFcMffsDQ1L6nDZabfMfUdzexY3sm"
 
     /// The scheme Privy's Google sheet returns on. It must be an allowed URL scheme of the
     /// app client in the Privy dashboard, exactly so. Apple uses the system's own sheet and
