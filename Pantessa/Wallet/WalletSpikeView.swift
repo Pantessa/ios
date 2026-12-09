@@ -232,10 +232,10 @@ struct WalletSpikeView: View {
         VStack(alignment: .leading, spacing: 4) {
             Text("Details").kitLabel()
             Group {
-                Text("SDK  cdp-swift 0.1.1")
+                Text("SDK  privy-ios 2.19.1")
                 Text("Bundle  \(Bundle.main.bundleIdentifier ?? "?")")
-                Text("Callback  \(CDPWallet.callbackScheme)://cdp-oauth-callback")
-                Text("Project  \(CDPWallet.projectId)")
+                Text("URL scheme  \(PrivyWallet.callbackScheme)")
+                Text("Privy app  \(PrivyWallet.isConfigured ? PrivyWallet.appId : "not set")")
                 Text("MFA on project  \(wallet.project.map { $0.mfaEnabled ? "yes" : "no" } ?? "unknown")")
                 Text("SDK starts this launch  \(WalletStarter.started)")
             }

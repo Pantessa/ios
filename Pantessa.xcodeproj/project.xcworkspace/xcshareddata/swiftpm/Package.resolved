@@ -1,13 +1,13 @@
 {
-  "originHash" : "0d3ed0b2fd2f3fc9ceef055e4cfe73fab9dbae82418df3304ae49a07b66c97ad",
+  "originHash" : "d2dc53affa9e73e5a47d89115ae40261f21168fe4be2e12afdff0f2712fcf344",
   "pins" : [
     {
-      "identity" : "cdp-swift",
+      "identity" : "privy-ios",
       "kind" : "remoteSourceControl",
-      "location" : "https://github.com/coinbase/cdp-swift",
+      "location" : "https://github.com/privy-io/privy-ios",
       "state" : {
-        "revision" : "07bda21c7409825ab51933ab81846ceb831ff142",
-        "version" : "0.1.1"
+        "revision" : "3b4f8b2c16977310222ff6a4cf3f1c44ff5c61a9",
+        "version" : "2.19.1"
       }
     }
   ],

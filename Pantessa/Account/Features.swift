@@ -1,14 +1,14 @@
 import Foundation
 
 /// There is ONE app: every build, Debug and Release, has the wallet, Ask, Apps and Reach,
-/// always on. Nothing here hides a screen. The one decision left is which Coinbase client
+/// always on. Nothing here hides a screen. The one decision left is which wallet client
 /// a launch may start, so that a simulator (agents, screenshots, every test) never starts
 /// the real one by accident.
 enum Features {
-    /// May this launch start the real Coinbase client? A Release build: always. A Debug
+    /// May this launch start the real wallet client (Privy)? A Release build: always. A Debug
     /// build on a real iPhone: always. A Debug build in a simulator: only when launched
     /// with `-wallet YES` (the founder's scheme passes it). `AppWallet.shared` reads this,
-    /// and answers `.switchedOff` before anything from Coinbase is made when it is false.
+    /// and answers `.switchedOff` before anything from Privy is made when it is false.
     static var realWalletClient: Bool {
         #if DEBUG && targetEnvironment(simulator)
         return UserDefaults.standard.object(forKey: "wallet") != nil && UserDefaults.standard.bool(forKey: "wallet")

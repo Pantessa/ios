@@ -1,7 +1,7 @@
 import Foundation
 
 // Lane wallet-core (squad app-transact, 2026-11-30). The wallet's shapes, with no
-// Coinbase code in them: everything here compiles and runs without CDPCore, so the
+// wallet-provider code in them: everything here compiles and runs without Privy's SDK, so the
 // tests and the rest of the app can use it with the wallet switched off.
 
 /// One EVM transaction as the site builds it (`steps[].tx` of `POST /api/swap/build`).
@@ -122,7 +122,7 @@ struct WalletProblem: Error, Equatable {
         case switchedOff
         /// The SDK did not start.
         case sdkStart
-        /// Coinbase does not list this app (bundle ID / callback) for the project.
+        /// Privy does not list this app (bundle ID / URL scheme) for the app client.
         case notAllowed
         /// App Attest / attestation refused.
         case attestation
@@ -133,7 +133,7 @@ struct WalletProblem: Error, Equatable {
         case cancelled
         case offline
         case rateLimited
-        /// The CDP session ended.
+        /// The wallet session ended.
         case signedOut
         /// Linking: the method is already on this wallet.
         case alreadyLinked
@@ -166,8 +166,8 @@ struct WalletProblem: Error, Equatable {
         switch kind {
         case .switchedOff: return "The wallet is switched off in this version of the app."
         case .sdkStart: return "The wallet could not start. Try again later."
-        case .notAllowed: return "Coinbase has not allowed this version of the app to use the wallet yet."
-        case .attestation: return "Coinbase could not confirm this is the real Pantessa app, so the wallet did not start."
+        case .notAllowed: return "This version of the app has not been allowed to use the wallet yet."
+        case .attestation: return "The wallet could not confirm this is the real Pantessa app, so it did not start."
         case .mfaNeeded: return "Signing needs a second step this version of the app cannot do yet."
         case .invalidEmail: return "That does not look like an email address."
         case .badCode: return "That code did not work. Codes last a few minutes. Ask for a new one."
@@ -190,8 +190,8 @@ struct WalletProblem: Error, Equatable {
     }
 }
 
-/// The SDK's errors in our own words, so the mapping is testable without CDPCore.
-/// `CDPWallet.swift` turns each `CDPCoreError` case into the case of the same name.
+/// The SDK's errors in our own words, so the mapping is testable without the SDK.
+/// `PrivyWallet.swift` turns each of Privy's errors into one of these (`translate`).
 enum WalletSDKError: Error, Equatable {
     case notInitialized(String)
     case notSignedIn(String)
@@ -273,6 +273,40 @@ extension WalletProblem {
 }
 
 // MARK: - Small pure helpers
+
+/// An amount of wei as the hex quantity a transaction carries. The site and the send
+/// screen write it in decimal digits ("1000000000000000") or in hex ("0x38d7ea4c68000");
+/// either can be larger than an `Int` holds.
+enum WalletQuantity {
+    static func hex(_ text: String) -> String? {
+        let trimmed = text.trimmingCharacters(in: .whitespaces)
+        if trimmed.hasPrefix("0x") || trimmed.hasPrefix("0X") {
+            let digits = trimmed.dropFirst(2)
+            guard !digits.isEmpty, digits.count <= 64, digits.allSatisfy(\.isHexDigit) else { return nil }
+            let significant = digits.drop { $0 == "0" }
+            return "0x" + (significant.isEmpty ? "0" : significant.lowercased())
+        }
+        // 78 digits is the longest a 256-bit number gets.
+        guard !trimmed.isEmpty, trimmed.count <= 78, trimmed.allSatisfy({ $0.isASCII && $0.isNumber }) else { return nil }
+        var number = trimmed.compactMap(\.wholeNumberValue)
+        var out: [Character] = []
+        let symbols = Array("0123456789abcdef")
+        // Long division of the decimal digits by 16; each remainder is the next hex digit.
+        while !(number.count == 1 && number[0] == 0) {
+            var remainder = 0
+            var quotient: [Int] = []
+            for digit in number {
+                let current = remainder * 10 + digit
+                let q = current / 16
+                remainder = current % 16
+                if !quotient.isEmpty || q != 0 { quotient.append(q) }
+            }
+            out.append(symbols[remainder])
+            number = quotient.isEmpty ? [0] : quotient
+        }
+        return "0x" + (out.isEmpty ? "0" : String(out.reversed()))
+    }
+}
 
 enum WalletText {
     /// The only text the diagnostics screen ever signs.

@@ -10,8 +10,8 @@ identifier, and must not present itself as Pantessa.
 
 Third-party software
 --------------------
-CDPCore (Coinbase Developer Platform embedded wallet kit,
-https://github.com/coinbase/cdp-swift) is fetched by Swift Package Manager as
+PrivySDK (Privy's embedded wallet kit, https://github.com/privy-io/privy-ios,
+Copyright (c) 2025 Privy, MIT licence) is fetched by Swift Package Manager as
 a prebuilt binary. It is not part of this repository and is covered by its own
 licence.
 

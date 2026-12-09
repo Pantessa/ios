@@ -354,7 +354,7 @@ struct WalletCardView: View {
     }
 
     private var madeWith: String {
-        guard let method = wallet.lastMethod ?? wallet.methods.first else { return "Your Coinbase sign-in" }
+        guard let method = wallet.lastMethod ?? wallet.methods.first else { return "Your sign-in" }
         return method.label
     }
 

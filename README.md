@@ -6,7 +6,7 @@ It reads the JSON routes of https://www.pantessa.com.
 There is ONE app (since 2026-12-08: squad ios-seamless). Every build, Debug and Release, has
 everything below; there is no development switch any more.
 
-- **A wallet inside the app** (Coinbase's embedded wallet, `CDPCore`) can sign, and ETH's chart
+- **A wallet inside the app** (Privy's embedded wallet, `PrivySDK`; Coinbase's `CDPCore` until 2026-12-09) can sign, and ETH's chart
   opens a spot-swap sheet (ETH, WETH, USDC, USDbC and DAI on Base, through Uniswap). The **Wallet** tab shows
   what the wallet holds and can send and receive ETH and USDC on Base. Every send and swap is
   checked by the app and confirmed with Face ID. Every other trade is handed to pantessa.com,
@@ -24,7 +24,7 @@ everything below; there is no development switch any more.
 See "The account flow and the wallet", "The trade sheet", "The Wallet tab and Send",
 "Apps", "Ask", "Talk", "Reach" and "The menu".
 
-**A Release build can sign.** It starts the real Coinbase client. Never install or launch a
+**A Release build can sign.** It starts the real wallet client (Privy). Never install or launch a
 Release build in a simulator (agents, screenshots, tests): compile it only (see "Run it").
 
 Started 2026-11-19. Version 1.0 (build 1). iPhone only, portrait, iOS 17 and later.
@@ -92,10 +92,47 @@ They are **not switched on**: that needs the Associated Domains entitlement (a p
 developer team) and an `apple-app-site-association` file on the site. `PantessaTests/DeepLinkTests.swift`
 pins every case.
 
+## The wallet provider: Privy
+
+Since 2026-12-09 the wallet is Privy's embedded wallet (`privy-ios` 2.19.1). It replaced
+Coinbase's `CDPCore` 0.1.1, which could not do native Sign in with Apple from Swift. One file
+talks to the kit: `Pantessa/Wallet/PrivyWallet.swift`. Everything else (the guard, Face ID,
+the permit, the hold, the signed message that connects the account) is unchanged.
+
+**What changed for a person**
+
+- **Apple is the system's own sheet** (Face ID, no web page). The app has the Sign in with
+  Apple capability (`Pantessa.entitlements`).
+- Google and email work as before. Google returns on the `<bundle id>` URL scheme.
+- **A Privy wallet has a different address from the Coinbase one** the same sign-in opened
+  before, and from the one the website (still on Coinbase) opens. An iPhone that was connected
+  with the old wallet is told "That sign-in opens a different wallet" and must sign out first.
+
+**To set it up** (once, in the Privy dashboard; nobody can do it from this repository)
+
+1. `PrivyWallet.appId` and `PrivyWallet.appClientId`: the app ID (App settings > Basics) and
+   an app client's ID (App settings > Clients). Both are public identifiers. While they are
+   empty the wallet says it could not start and nothing from Privy is made.
+2. On that app client: allow the bundle ID as an app identifier and as a URL scheme
+   (`com.pantessa.app`, and `com.pantessa.app.dev` for a development build).
+3. Login methods: email, Google, Apple. For Apple, the Client ID is the app's **bundle ID**,
+   not a Services ID.
+4. In Apple's developer account the App ID needs Sign in with Apple. Xcode's automatic
+   signing adds it on the first build to a phone.
+
+**Not proven yet** (nothing has signed in, signed or sent through Privy from this app)
+
+- A sign-in with each of Apple, Google and email, and the wallet it makes.
+- The signed message that connects the account: the site must accept Privy's `personal_sign`.
+- A send on Base carrying the app's own transaction number.
+- MFA: a user who enrolled a second factor is told signing needs a step the app cannot do.
+  Privy's kit can ask for one (`PrivyMFAConfig`); the app does not wire it yet.
+
 ## Run it
 
-Open `Pantessa.xcodeproj` in Xcode and press Run. One package: Coinbase's `cdp-swift`
-0.1.1 (product `CDPCore`), the wallet. It is most of the app's size (see "Before the App Store").
+Open `Pantessa.xcodeproj` in Xcode and press Run. One package: Privy's `privy-ios`
+2.19.1 (product `Privy`, module `PrivySDK`), the wallet. It is a large share of the app's size (see "Before the App Store").
+The first fetch is slow: the package's repository is close to 1 GB.
 
 From a terminal (this Mac's selected toolchain is the command-line tools, so point at Xcode):
 
@@ -122,7 +159,7 @@ Several simulators are often booted on this Mac. Name yours by its UDID
 The chart tests and most Markets tests read the live site. `ReachUITests` drives Springboard
 and the Shortcuts app, which are slow on a simulator that was just made.
 
-**Tests never start the real Coinbase client and never reach the chat.** In a simulator a
+**Tests never start the real wallet client (Privy) and never reach the chat.** In a simulator a
 Debug launch runs on a stand-in wallet that talks to nothing (signed out; `-walletPreview
 ready|mfa|signedout` picks one). The one argument that lets the real client start in a
 simulator is `-wallet YES`; `launchForTest` (`PantessaUITests/TestLaunch.swift`) refuses it.
@@ -135,7 +172,7 @@ the two web sign-in sheet tests in `ConnectFlowUITests` (the sheet has no door i
 see "How Links signs in").
 
 **Release.** Never install or launch a Release build in a simulator: it starts the real
-Coinbase client. Compile it only:
+wallet client. Compile it only:
 
 ```sh
 xcodebuild -project Pantessa.xcodeproj -scheme Pantessa -configuration Release \
@@ -191,7 +228,7 @@ Every launch argument (Debug only, `Support/DebugLaunch.swift` and the files it 
 | `-accountFlow manual\|links\|reconnect\|trade\|firstrun`, `-accountFlowState waiting\|finishing\|closed\|failed\|connected` | the flow for a reason, in a state |
 | `-connectScreen pair\|key`, `-typedCode ABCD2`, `-connectSheet YES` | the pair and key screens; the old name of `-accountFlow manual` |
 | `-apiBase http://localhost:PORT`, `-pairCode XXXX-XXXX` | a local server; pair on launch |
-| `-wallet YES` | in a simulator, lets the REAL Coinbase client start for this launch. Never in a test or a screenshot run. `-wallet NO` is ignored. With no `-walletPreview` and no `-wallet YES`, a simulator runs on the signed-out stand-in |
+| `-wallet YES` | in a simulator, lets the REAL wallet client (Privy) start for this launch. Never in a test or a screenshot run. `-wallet NO` is ignored. With no `-walletPreview` and no `-wallet YES`, a simulator runs on the signed-out stand-in |
 | `-accountFlowNative email\|code\|working\|notallowed\|attestation\|mfa\|offline\|closed\|ready\|differentwallet`, `-openDetails YES` | the in-app sign-in's states (a stand-in, talks to nothing) |
 | `-walletPreview ready\|mfa\|signedout`, `-walletBalances sample\|error\|empty`, `-walletScreen card\|receive\|methods` (on the Wallet tab: `receive\|activity`) | the wallet screens and the Wallet tab (stand-ins) |
 | `-walletPlace receive\|activity\|apps\|send\|send:ETH\|holding:<row id>` | with `-tab wallet`: ask the router for that place on the Wallet tab, as another screen would. A row id is `<chain id>:<token address>:<symbol>`, for example `holding:8453:0x0000000000000000000000000000000000000000:ETH` |
@@ -456,18 +493,19 @@ There is ONE sign-out, `Account.signOut()`: it revokes the device token on the s
 the wallet out (when there is one), clears the account's watchlists and links.
 
 **One app, and the simulator rule** (`Account/Features.swift`). The wallet is in every
-build; nothing hides it. The one decision left is which Coinbase client a launch may start.
+build; nothing hides it. The one decision left is which wallet client a launch may start.
 `Features.realWalletClient`: a Release build, always; a Debug build on a real iPhone, always;
 a Debug build in a simulator, only when launched with `-wallet YES`. Otherwise
-`AppWallet.shared` answers "switched off" before anything from Coinbase is made, and `RootView`
+`AppWallet.shared` answers "switched off" before anything from Privy is made, and `RootView`
 injects the stand-in (`PreviewWalletBackend`, talks to nothing; `-walletPreview
 ready|mfa|signedout` picks its state, signed out by default). So agents, screenshots and tests
-start nothing from Coinbase.
+start nothing from Privy.
 
 - **The wallet's sign-in**: `RootView` makes ONE `WalletSignIn` (`Wallet/WalletSignIn.swift`,
   the adapter that makes `AppWallet` the flow's `NativeSignIn`) and injects it with
-  `.nativeSignIn(...)`, and puts the `AppWallet` in the environment. Apple / Google open
-  Coinbase's OAuth sheet and come back through `<bundle id>://cdp-oauth-callback`; email asks
+  `.nativeSignIn(...)`, and puts the `AppWallet` in the environment. Apple opens the
+  system's own Sign in with Apple sheet (made by Privy's kit, no web page); Google opens the
+  system web sign-in sheet and returns on the `<bundle id>` URL scheme; email asks
   for the address, then the 6-digit code (`.oneTimeCode`, so iOS offers it from Mail). When the
   wallet is ready the flow gets the device token by a signed message, with no web page (wire B:
   `POST /api/app/siwe/nonce`, the EIP-4361 message signed by the wallet,
@@ -487,7 +525,7 @@ start nothing from Coinbase.
   (the rule of the Wallet tab, `WalletOwnAddress`); on a paired or web-signed-in phone it is
   "Account".
 - **A relaunch** restores the wallet with no screen. The account stays connected on its token
-  either way; if Coinbase's session expired the account screen shows "Log in again to sign"
+  either way; if the wallet session expired the account screen shows "Log in again to sign"
   (the flow, providers only) and nothing interrupts.
 - **This iPhone was removed** (a 401): the account signs out with one sentence and "Log in
   again", but the wallet session is kept, so "Log in again" is one tap: the
@@ -497,7 +535,7 @@ start nothing from Coinbase.
   made with, ETH and USDC on Base read from `mainnet.base.org` through `EvmRPC`, no USD and no
   portfolio total), **Receive** (a CoreImage QR of the address, black on white with a quiet
   zone, Copy, Share, "Only send assets on Base to this address."), **Sign-in methods** (Add
-  Apple / Add Google through Coinbase's linking; "Manage on pantessa.com" opens
+  Apple / Add Google through Privy's linking; "Manage on pantessa.com" opens
   `/dashboard#sign-in-methods`), and **Signing**: "Ready to sign", or "Signing needs a second
   step this version of the app cannot do yet." when the user has MFA enrolled (SDK 0.1.1 cannot
   answer the MFA prompt). There is no send, swap or transfer button in these screens; sending
@@ -517,9 +555,9 @@ Scripts/shot.sh out.png -accountRemoved YES -tab links                  # the re
 Scripts/shot.sh out.png -walletSpike YES                                 # wallet diagnostics, client off (also About → Debug)
 ```
 
-`-accountFlowNative` and `-walletPreview` are stand-ins that talk to nothing (no Coinbase, no
-site). The CDP Portal must list `<bundle id>://cdp-oauth-callback` for the build's bundle ID
-before Apple and Google can come back to the app.
+`-accountFlowNative` and `-walletPreview` are stand-ins that talk to nothing (no Privy, no
+site). The Privy dashboard must list the build's bundle ID and URL scheme before a sign-in
+can work: see "The wallet provider: Privy".
 
 ## The trade sheet
 
@@ -610,9 +648,10 @@ number, so both could land. So, since 2026-12-01:
   trade needs a new review).
 - **The marker (the wallet, that number, the time) is written BEFORE the wallet is asked**, and
   the wallet is handed the same number: `WalletSigner.send(_:permit:nonce:)`. The signer never
-  picks a number of its own and never lets Coinbase pick one; with none it refuses
-  (`SendRefusal.noNonce`) before the backend is touched. The permit's id goes along as
-  Coinbase's idempotency key.
+  picks a number of its own and never lets the wallet provider pick one; with none it refuses
+  (`SendRefusal.noNonce`) before the backend is touched. Privy takes no idempotency key (the
+  permit's id went along as Coinbase's); the fixed number is what stops a repeat from
+  becoming a second transaction.
 - The marker is removed only on an outcome the app SAW: the wallet refused before anything
   left the phone, or two nodes agree on a receipt (confirmed or rejected). A lost answer, an
   answer that is not a hash, an unconfirmed or unseen receipt, or the app ending: it stays.
@@ -1165,14 +1204,13 @@ Do the first real trade's steps 1 to 3 first (same wallet as the site, funded sm
 4. Confirm with Face ID. "Sent" → basescan: `to` is the USDC contract 0x8335…2913, the input
    decodes to `transfer(<your other address>, 1000000)`, status Success, `value` 0.
 5. Then **0.0005 ETH** the same way, **from a wallet holding under $2 of ETH**: `to` is your other
-   address, `value` 0.0005 ETH, no input data. The app hands the SDK the value as a decimal
-   number of wei, as the SDK's README and demo do (`value: "1000000000000000"`, "Value (wei)");
-   no ETH value has been through `CDPCore` from this app yet, so the first one is the proof.
+   address, `value` 0.0005 ETH, no input data. The app hands Privy's kit the value as a hex
+   quantity of wei (`WalletQuantity.hex`, `0x38d7ea4c68000` for 0.001 ETH);
+   no ETH value has been through Privy from this app yet, so the first one is the proof.
 6. "We could not confirm whether your send went out": read the wallet on basescan before
    anything else; do not send again until you have. If nothing is there, the first suspect is
-   new on 2026-12-01: the app now names the transaction number itself and sends an
-   idempotency key (the permit's id) with it, and nobody has seen Coinbase accept the two
-   together (`Wallet/CDPWallet.swift`, `sendTransaction`).
+   new on 2026-12-09: the wallet is Privy's, and nobody has seen it accept a transaction
+   that names its own number and chain (`Wallet/PrivyWallet.swift`, `sendTransaction`).
 7. Once a send has worked: start another 1 USDC send and, while the sheet waits for Base,
    swipe the app away. Open it and press Review at once. It must say "Your last transaction
    from this wallet may still be on its way…" or "…did go out", never open a clean review.
@@ -1353,9 +1391,8 @@ Things a reviewer may question, so decide them first:
   HAS the wallet: it signs a swap of ETH and USDC on Base and a send of either, in the app.
   That is a different review from a read-only app (guideline 3.1.5 and the crypto rules):
   decide it before the first submission.
-- `CDPCore` is the wallet and is used by Release. Measured
-  2026-11-30 (Release, simulator): the app is 62 MB on disk, of which `CDPCore.framework` is
-  49 MB (x86_64 + arm64); one arm64 slice is 25.8 MB against 6.1 MB for the app's own code.
+- `PrivySDK` is the wallet and is used by Release. Its size in a Release build has not been
+  measured yet (Coinbase's `CDPCore`, which it replaced on 2026-12-09, was 49 MB of a 62 MB app).
   Leaving it out of Release needs a project change.
 - The listing copy is in the Drive folder:
   `marketing/app-store/app-store-listing-2026-11-19.md`.
@@ -1395,7 +1432,7 @@ Pantessa/
   Talk/       a question answered in the app: the chat client, the answer's shapes, the screen
   Intent/     the asset page's trade: the wish, what the wallet holds for it, the site's route table, the sheet
   Shell/      the left menu, its button, the pages behind it (Links, About)
-  Wallet/     the in-app wallet (AppWallet, CDP adapter, SIWE, Base RPC), Guard/ (trade and send checks,
+  Wallet/     the in-app wallet (AppWallet, the Privy adapter, SIWE, Base RPC), Guard/ (trade and send checks,
               and the hold after an unseen outcome), Tab/ (the Wallet tab), Send/ (the send sheet), screens
   Trade/      the trade sheet, its model, the executor, the wire, the Debug demo
   Links/      account and Keychain, connecting (sign in, pair, key), links store and screens
@@ -1417,9 +1454,9 @@ name, wordmark and Cut P mark are not: see [NOTICE](NOTICE). A fork ships under 
 
 What you can check by reading it:
 
-- The app never stores, logs or sends a private key or a seed phrase. The key is held by Coinbase's embedded wallet kit (`CDPCore`), which ships as a closed
+- The app never stores, logs or sends a private key or a seed phrase. The key is held by Privy's embedded wallet kit (`PrivySDK`), which ships as a closed
   binary; this code asks it to sign and checks every request first (`Pantessa/Wallet/Guard/`).
-- The app talks to `https://www.pantessa.com` and to Coinbase. While a crypto or perp chart
+- The app talks to `https://www.pantessa.com` and to Privy (the wallet). While a crypto or perp chart
   is open it also reads public market data straight from the venue
   (`ws-feed.exchange.coinbase.com` and `api.exchange.coinbase.com`, or `api.hyperliquid.xyz`):
   it sends the market's name and nothing about the person. The website that builds each trade
