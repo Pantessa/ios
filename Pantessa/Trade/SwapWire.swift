@@ -190,4 +190,8 @@ struct TradeIntent: Equatable, Sendable {
     /// polls it) and when it was read. The guard refuses without a fresh one.
     var referencePrice: Decimal? = nil
     var referenceAt: Date? = nil
+    /// The asset page's trade, slice 2: the market `referencePrice` is the price OF ("ETH",
+    /// or "BTC" on bitcoin's sheet). The guard prices a token only at its own market's
+    /// figure (`PinnedBase.market(of:)`), so ETH's price can never stand in for bitcoin's.
+    var referenceMarket: String = "ETH"
 }

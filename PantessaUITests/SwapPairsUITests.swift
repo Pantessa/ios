@@ -4,7 +4,7 @@ import XCTest
 /// be picked. Only stand-ins are driven (`-walletPreview`, `-walletBalances sample`,
 /// `-appsDemo sample`, `-tradeDemo entry`): nothing is read from the site, built or signed.
 final class SwapPairsUITests: XCTestCase {
-    private let wallet = ["-wallet", "YES", "-walletPreview", "ready", "-demoLinks", "YES", "-walletBalances", "sample",
+    private let wallet = ["-walletPreview", "ready", "-demoLinks", "YES", "-walletBalances", "sample",
                           "-tab", "wallet", "-appsDemo", "sample", "-tradeDemo", "entry"]
 
     override func setUp() { continueAfterFailure = false }

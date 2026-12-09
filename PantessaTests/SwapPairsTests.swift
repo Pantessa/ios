@@ -328,14 +328,14 @@ private final class PairSite: SwapAPI, @unchecked Sendable {
         let model = sheet()
         model.usdText = "5"
         // Buy ETH with USDC, then with DAI: a dollar token to the cent.
-        #expect(model.amountHuman == "5" && !model.spendIsEth && model.spend.symbol == "USDC")
+        #expect(model.amountHuman == "5" && !model.spendIsCoin && model.spend.symbol == "USDC")
         model.choose(counter: "DAI")
         #expect(model.amountHuman == "5" && model.spend.symbol == "DAI")
         #expect(Atoms.fromHuman(model.amountHuman!, decimals: model.spend.decimals) == Decimal(string: "5000000000000000000"))
         // Sell WETH for DAI: $5 of WETH at the app's ETH price, six places, rounded down.
         model.choose(token: "WETH")
         model.side = .sell
-        #expect(model.spendIsEth && model.spend.symbol == "WETH" && model.amountHuman == "0.003453")
+        #expect(model.spendIsCoin && model.spend.symbol == "WETH" && model.amountHuman == "0.003453")
         // No ETH price: nothing to size it with, and it says so.
         model.price = nil
         #expect(model.amountHuman == nil && model.validation == "There is no price for ETH right now." && !model.canReview)

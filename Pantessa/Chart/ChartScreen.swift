@@ -518,6 +518,7 @@ struct ChartScreen: View {
     /// The asset page's trade (2026-12-08): the button that used to open pantessa.com in
     /// Safari opens a sheet in the app, where the person says what they want and sees how
     /// it gets done. The sheet reads; it builds and signs nothing (`Intent/IntentSheet.swift`).
+    /// One of its ways opens the trade sheet, which does (slice 2).
     private var inAppTrade: some View {
         Button { intentOpen = true } label: {
             Label("Trade \(market.symbol)", systemImage: "arrow.left.arrow.right")
@@ -542,7 +543,8 @@ struct ChartScreen: View {
 
     /// The trade. ETH opens the trade sheet, which signs an ETH and USDC swap on Base on
     /// this iPhone. Every other market opens the sheet that says how the trade gets done
-    /// and ends on pantessa.com, where the person's own wallet signs it.
+    /// and ends on pantessa.com, where the person's own wallet signs it. Slice 2: on
+    /// bitcoin's sheet the Uniswap on Base way is finished here too (cbBTC for USDC).
     private var actions: some View {
         VStack(alignment: .leading, spacing: 20) {
             // BEGIN lane trade (squad app-transact): the sheet that signs, only for markets the

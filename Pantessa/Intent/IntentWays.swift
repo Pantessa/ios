@@ -66,6 +66,30 @@ enum IntentChain {
         default: return nil
         }
     }
+
+    // Slice 2 (2026-12-08). Bitcoin is not a token on these chains: what trades there is a
+    // wrapped form. The phone names the form itself, from its own table, because the site's
+    // sentence reader takes a ticker as written and on Base's open token lists the ticker
+    // "BTC" is somebody else's token (website `lib/swap-exec.ts`, `WRAPPED_FORMS`: the same
+    // fact, which the site applies on its panel builds). The table is the site's own order,
+    // cbBTC where Uniswap's list has it (Ethereum, Base, Arbitrum), WBTC on Optimism;
+    // read 2026-12-08 from https://tokens.uniswap.org.
+
+    /// The token a swap of `market` moves on a chain, as people write it: "cbBTC" for BTC
+    /// on Base. Every other market is its own ticker.
+    static func token(_ market: String, on chainId: Int) -> String {
+        guard market == "BTC" else { return market }
+        switch chainId {
+        case 1, 8453, 42161: return "cbBTC"
+        case 10: return "WBTC"
+        default: return market
+        }
+    }
+
+    /// The tickers a wallet may hold `market` under, capitals: BTC itself and its wrapped forms.
+    static func forms(_ market: String) -> Set<String> {
+        market == "BTC" ? ["BTC", "CBBTC", "WBTC"] : [market]
+    }
 }
 
 /// One way the site can do the wish.
@@ -119,6 +143,10 @@ struct IntentWay: Equatable, Identifiable, Sendable {
     /// The sentence pantessa.com opens with.
     let sentence: String
     var standing: Standing = .unknown
+    /// Slice 2: the token of the phone's own list this way trades (`PinnedBase.chartToken`:
+    /// "CBBTC" for BTC), when this iPhone can build, check and sign the way itself. Only
+    /// ever Uniswap on Base. Nil: the way ends on pantessa.com.
+    var inApp: String? = nil
 
     /// "Uniswap on Base" · "Robinhood Chain" · "Long on Hyperliquid" · "From Arbitrum".
     var title: String {
@@ -135,7 +163,8 @@ struct IntentWay: Equatable, Identifiable, Sendable {
         switch kind {
         case .perp: return "Perp"
         case .bring: return venue.name
-        case .spot, .stock: return nil
+        case .spot: return inApp == nil ? nil : "In the app"
+        case .stock: return nil
         }
     }
 
@@ -233,13 +262,19 @@ struct IntentWays: Equatable, Sendable {
               let feeBps = fee(row["feeBps"]) else { return nil }
         let sentence: String
         let spends: String?
+        var inApp: String?
         switch kind {
         case .spot:
             // A swap is on a chain a wallet holds money on; the venue is the one the site names.
             guard venue == .uniswap || venue == .cow, IntentChain.dollarToken(chainId) != nil,
                   chainId != IntentChain.robinhood else { return nil }
-            sentence = "\(wish.sentence) on \(chain)"
-            spends = wish.side == .buy ? IntentChain.dollarToken(chainId) : wish.symbol
+            // The token is named as it is on that chain ("cbBTC" for BTC on Base).
+            let token = IntentChain.token(wish.symbol, on: chainId)
+            sentence = "\(wish.side.rawValue) \(wish.amountText) of \(token) on \(chain)"
+            spends = wish.side == .buy ? IntentChain.dollarToken(chainId) : token
+            // The one way this iPhone signs itself: Uniswap on Base, for a market whose
+            // token the phone has compiled in.
+            if venue == .uniswap, chainId == PinnedBase.chainId { inApp = PinnedBase.chartToken(wish.symbol) }
         case .stock:
             guard venue == .robinhood, chainId == IntentChain.robinhood else { return nil }
             sentence = wish.sentence
@@ -260,7 +295,7 @@ struct IntentWays: Equatable, Sendable {
             feeBps: feeBps, feeUsd: dollars(ticket?["feeUsd"]),
             gas: text(ticket?["gas"], lineMax), signs: text(ticket?["signs"], lineMax),
             price: text(quote?["label"], 24), priceNote: text(quote?["sub"], lineMax),
-            spends: spends, sentence: sentence)
+            spends: spends, sentence: sentence, inApp: inApp)
     }
 
     /// A funding row: money on another chain, through NEAR Intents or LiFi. Its sentence

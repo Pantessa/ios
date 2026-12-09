@@ -57,14 +57,17 @@ struct IntentFunds: Equatable, Sendable {
         let fitting: [(row: WalletHoldingRow, value: Double)]
         switch wish.side {
         case .sell:
+            // Slice 2: a market held under a wrapped form counts (cbBTC and WBTC for BTC).
+            let forms = IntentChain.forms(wish.symbol)
             fitting = rows.compactMap { row in
-                guard row.symbol.uppercased() == wish.symbol, let value = row.valueUsd, value.isFinite, value > 0,
+                guard forms.contains(row.symbol.uppercased()), let value = row.valueUsd, value.isFinite, value > 0,
                       agrees(row, value: value, price: price) else { return nil }
                 return (row, value)
             }
         case .buy:
+            let forms = IntentChain.forms(wish.symbol)
             fitting = rows.compactMap { row in
-                guard row.symbol.uppercased() != wish.symbol, let value = row.valueUsd, value.isFinite,
+                guard !forms.contains(row.symbol.uppercased()), let value = row.valueUsd, value.isFinite,
                       value >= WalletHoldingRows.dustUsd else { return nil }
                 return (row, value)
             }
