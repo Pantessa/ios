@@ -131,9 +131,9 @@ struct AskLinkTests {
     /// The link only carries words. Whether they are a trade is the reader's business, and
     /// that happens when a person presses Go, not when a link arrives.
     @Test func aLinkHoldsNothingButText() throws {
-        let link = try #require(link("pantessa://ask?q=send%205%20USDC%20to%200x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed"))
-        #expect(link == AskLink(url: URL(string: "pantessa://ask?q=send+5+USDC+to+0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed")!))
-        #expect(Mirror(reflecting: link).children.map(\.label) == ["text"])
+        let asked = try #require(link("pantessa://ask?q=send%205%20USDC%20to%200x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed"))
+        #expect(asked == AskLink(url: URL(string: "pantessa://ask?q=send+5+USDC+to+0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed")!))
+        #expect(Mirror(reflecting: asked).children.map(\.label) == ["text"])
     }
 }
 
