@@ -212,10 +212,10 @@ struct ChartFullScreen: View {
     let pinsHidden: Bool
     let isStock: Bool
     @Environment(\.dismiss) private var dismiss
-    /// The candles the read is written from: it follows the chart once the chart has rested.
-    @State private var readRange: ClosedRange<Int>?
 
-    private static func bare(_ price: Double) -> String { Format.price(price).replacingOccurrences(of: "$", with: "") }
+    private func bare(_ price: Double) -> String {
+        Format.price(price, symbol: composer.symbol).replacingOccurrences(of: "$", with: "")
+    }
 
     var body: some View {
         let candles = store.candles
@@ -227,7 +227,7 @@ struct ChartFullScreen: View {
                 ZStack(alignment: .leading) {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text(composer.symbol).font(.mono(.subheadline, weight: .semibold)).foregroundStyle(Palette.text)
-                        Text(quote.map { Format.price($0.last) } ?? "–")
+                        Text(quote.map { Format.price($0.last, symbol: composer.symbol) } ?? "–")
                             .font(.mono(.subheadline)).monospacedDigit().foregroundStyle(Palette.text)
                             .contentTransition(.numericText())
                         if let quote { Delta(quote.chgPct) }
@@ -237,7 +237,7 @@ struct ChartFullScreen: View {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text(held.map { Format.candleTime($0.date, timeframe: timeframe) } ?? " ")
                             .font(.mono(.caption)).foregroundStyle(Palette.violet)
-                        Text(held.map { "O \(Self.bare($0.o))  H \(Self.bare($0.h))  L \(Self.bare($0.l))  C \(Self.bare($0.c))" } ?? " ")
+                        Text(held.map { "O \(bare($0.o))  H \(bare($0.h))  L \(bare($0.l))  C \(bare($0.c))" } ?? " ")
                             .font(.mono(.caption)).monospacedDigit().foregroundStyle(Palette.text)
                             .minimumScaleFactor(0.6)
                     }
@@ -261,12 +261,6 @@ struct ChartFullScreen: View {
             }
             .padding(.horizontal, 16)
             .frame(height: 44)
-
-            ReadStrip(symbol: composer.symbol, timeframe: timeframe, candles: candles,
-                      visible: readRange ?? composer.viewport?.visibleIndices, quote: quote,
-                      highlight: $composer.readHighlight, compact: true)
-                .padding(.horizontal, 16)
-                .padding(.bottom, 6)
 
             // The card lies over the chart's foot and the timeframes, whole (a call always shows
             // its tally); the chart keeps its size under it.
@@ -298,16 +292,6 @@ struct ChartFullScreen: View {
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
-        }
-        .task(id: composer.viewport?.visibleIndices) {
-            let now = composer.viewport?.visibleIndices
-            guard now != readRange else { return }
-            if readRange != nil {
-                try? await Task.sleep(for: .milliseconds(450))
-                while composer.crosshair != nil, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(200)) }
-            }
-            guard !Task.isCancelled else { return }
-            readRange = now
         }
         .background(Palette.background.ignoresSafeArea())
         .animation(Motion.lock, value: composer.dock)

@@ -48,6 +48,14 @@ struct EvmRPC: Sendable {
         return n
     }
 
+    /// `eth_getTransactionCount(address, "latest")`: how many of this address's
+    /// transactions are mined. The next one to be mined has this number.
+    func minedNonce(_ address: String) async throws -> Int {
+        let hex: String = try await call("eth_getTransactionCount", [address, "latest"])
+        guard let n = Self.int(hex) else { throw EvmRPCError.badResponse }
+        return n
+    }
+
     /// Wei, as the node's hex quantity (`0x…`). `EvmRPC.decimal(_:)` turns it into digits.
     func ethBalance(_ address: String) async throws -> String {
         try await call("eth_getBalance", [address, "latest"])
@@ -87,9 +95,26 @@ struct EvmRPC: Sendable {
         return "0x70a08231" + String(repeating: "0", count: 24) + bare.lowercased()
     }
 
+    /// A transaction hash: `0x` and exactly 64 ASCII hex digits (security.md L11). Checked
+    /// before a hash the wallet handed back is linked or asked about.
+    static func isHash(_ text: String) -> Bool {
+        let bytes = Array(text.utf8)
+        guard bytes.count == 66, bytes[0] == 48, bytes[1] == 120 else { return false }
+        return bytes.dropFirst(2).allSatisfy { (48...57).contains($0) || (65...70).contains($0) || (97...102).contains($0) }
+    }
+
+    /// The basescan page of a transaction, or nil when `hash` is not a hash.
+    static func basescan(tx hash: String) -> URL? {
+        isHash(hash) ? URL(string: "https://basescan.org/tx/\(hash)") : nil
+    }
+
+    /// A hex quantity from a node. Plain ASCII hex digits only (security.md L11):
+    /// `Int("-1", radix: 16)` is -1, and a negative count would read as "did go out".
     static func int(_ hex: String) -> Int? {
         let bare = hex.hasPrefix("0x") ? String(hex.dropFirst(2)) : hex
-        return bare.isEmpty ? 0 : Int(bare, radix: 16)
+        if bare.isEmpty { return 0 }
+        guard bare.utf8.allSatisfy({ (48...57).contains($0) || (65...70).contains($0) || (97...102).contains($0) }) else { return nil }
+        return Int(bare, radix: 16)
     }
 
     /// A hex quantity of any size as base-10 digits ("0x0de0b6b3a7640000" → "1000000000000000000").

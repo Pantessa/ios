@@ -40,6 +40,25 @@ struct Quote: Decodable, Equatable {
         dayHigh = try c.decodeIfPresent(Double.self, forKey: .dayHigh)
         dayLow = try c.decodeIfPresent(Double.self, forKey: .dayLow)
     }
+
+    private init(last: Double, chg: Double, chgPct: Double, asOf: Double, feed: String, session: String,
+                 chartable: Bool, prevClose: Double?, dayHigh: Double?, dayLow: Double?) {
+        self.last = last; self.chg = chg; self.chgPct = chgPct; self.asOf = asOf; self.feed = feed
+        self.session = session; self.chartable = chartable
+        self.prevClose = prevClose; self.dayHigh = dayHigh; self.dayLow = dayLow
+    }
+
+    /// This quote with a newer last price (a live trade, `Chart/Live`). The day's change is
+    /// measured from the same reference the site used (`last - chg`), so the price, the dollar
+    /// change and the percent keep agreeing with each other.
+    func with(last price: Double, at time: Date) -> Quote {
+        guard price.isFinite, price > 0 else { return self }
+        let reference = last - chg
+        let change = reference > 0 ? price - reference : chg
+        return Quote(last: price, chg: change, chgPct: reference > 0 ? change / reference * 100 : chgPct,
+                     asOf: max(asOf, time.timeIntervalSince1970 * 1000), feed: feed, session: session, chartable: chartable,
+                     prevClose: prevClose, dayHigh: dayHigh.map { max($0, price) }, dayLow: dayLow.map { min($0, price) })
+    }
 }
 
 struct QuotesResponse: Decodable {

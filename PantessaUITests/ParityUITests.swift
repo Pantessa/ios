@@ -36,10 +36,12 @@ final class ParityUITests: XCTestCase {
         row.tap()
         XCTAssertTrue(app.navigationBars["SKY"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "candle-chart").firstMatch.waitForExistence(timeout: 20))
-        let trade = app.links["Trade SKY on pantessa.com"]
+        // 2026-12-08: the button stays in the app (`IntentSheet`); it was a link to the site.
+        let trade = app.buttons["chart.intent"]
         for _ in 0..<4 where !trade.isHittable { app.swipeUp() }
         XCTAssertTrue(trade.exists)
-        XCTAssertTrue(app.staticTexts["Trades are built on the site and signed in your own wallet."].exists)
+        XCTAssertEqual(trade.label, "Trade SKY")
+        XCTAssertFalse(app.links["Trade SKY on pantessa.com"].exists)
         sleep(1)
         shot("handoff-sky")
     }

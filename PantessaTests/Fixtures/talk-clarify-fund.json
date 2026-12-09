@@ -1,0 +1,21 @@
+{
+  "reply": "The wallet cannot cover that yet.",
+  "clarify": {
+    "question": "How do you want to go on?",
+    "options": [
+      {
+        "label": "Add $50 with a card",
+        "resume": "Buy $50 of ETH",
+        "fund": {
+          "presetFiatUsd": 50,
+          "asset": "ETH",
+          "network": "base"
+        }
+      },
+      {
+        "label": "Not now",
+        "resume": "Never mind, leave my funds where they are."
+      }
+    ]
+  }
+}

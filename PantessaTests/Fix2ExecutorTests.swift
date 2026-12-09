@@ -9,10 +9,12 @@ import Testing
 final class ThrowAfterBroadcastSigner: WalletSigner, @unchecked Sendable {
     var address: String? = TradeFixtures.wallet
     private(set) var broadcast: [EvmTx] = []
+    private(set) var nonces: [Int?] = []
     func signMessage(_ text: String) async throws -> String { "0x" }
-    func send(_ tx: EvmTx, permit: SendPermit?) async throws -> String {
+    func send(_ tx: EvmTx, permit: SendPermit?, nonce: Int?) async throws -> String {
         try SendFloor.check(tx, permit: permit)
         broadcast.append(tx)
+        nonces.append(nonce)
         throw URLError(.timedOut)
     }
 }
@@ -28,7 +30,7 @@ actor Fix2Gate {
     private func exec(_ build: SwapBuild, _ intent: TradeIntent, signer: WalletSigner, api: StubSwapAPI = StubSwapAPI(),
                       sleep: @escaping @Sendable (Duration) async throws -> Void = { _ in }) -> SwapExecutor {
         SwapExecutor(build: build, intent: intent, signer: signer, api: api, receipts: FakeReceipts(succeeded: [true]),
-                     authenticator: FakeAuthenticator(), now: { TradeFixtures.now }, sleep: sleep)
+                     authenticator: FakeAuthenticator(), nonces: FakeNonces(), hold: MemorySendHoldStore(), now: { TradeFixtures.now }, sleep: sleep)
     }
 
     /// B1: the swap's send throws after it went out.
@@ -74,7 +76,7 @@ actor Fix2Gate {
         let e = try TradeFixtures.build(TradeFixtures.ethToUsdc)
         let signer = MockSigner(address: nil)  // SendRefusal.noAccount after the floor
         let x = SwapExecutor(build: e, intent: TradeFixtures.ethIntent, signer: signer, api: StubSwapAPI(),
-                             receipts: FakeReceipts(), authenticator: FakeAuthenticator(), now: { TradeFixtures.now }, sleep: { _ in })
+                             receipts: FakeReceipts(), authenticator: FakeAuthenticator(), nonces: FakeNonces(), hold: MemorySendHoldStore(), now: { TradeFixtures.now }, sleep: { _ in })
         await x.confirm()
         #expect(x.outcomeUnknown == false)
     }

@@ -8,16 +8,30 @@ enum Format {
     /// token and a $60,000 coin both read cleanly.
     static func price(_ value: Double) -> String {
         guard value.isFinite else { return "–" }
-        let magnitude = abs(value)
-        let decimals: Int
-        switch magnitude {
-        case 0: decimals = 2
-        case ..<0.0001: decimals = 8
-        case ..<0.01: decimals = 6
-        case ..<1: decimals = 4
-        default: decimals = 2
+        return "$" + number(value, decimals: priceDecimals(value))
+    }
+
+    /// A market's price at the decimals its venue prints it: Coinbase's own price step when
+    /// Coinbase lists the market ("$3.9767" for UNI, "$0.14253" for DOGE), else the size rule.
+    static func price(_ value: Double, symbol: String?) -> String {
+        guard value.isFinite else { return "–" }
+        return "$" + number(value, decimals: priceDecimals(value, symbol: symbol))
+    }
+
+    /// The decimals `price(_:symbol:)` gives this market.
+    static func priceDecimals(_ value: Double, symbol: String?) -> Int {
+        PriceTicks.decimals(for: symbol) ?? priceDecimals(value)
+    }
+
+    /// How many decimals `price` gives a number of this size.
+    static func priceDecimals(_ value: Double) -> Int {
+        switch abs(value) {
+        case 0: return 2
+        case ..<0.0001: return 8
+        case ..<0.01: return 6
+        case ..<1: return 4
+        default: return 2
         }
-        return "$" + number(value, decimals: decimals)
     }
 
     /// A signed percentage: "+2.20%", "−1.16%", "0.00%".
@@ -28,11 +42,17 @@ enum Format {
         return (value > 0 ? "+" : "−") + body
     }
 
-    /// A signed dollar change that keeps the same decimals as the price beside it.
-    static func signedPrice(_ value: Double) -> String {
+    /// A signed dollar change: "+$15.07", "−$4.10". Given the price it stands `beside`, it
+    /// keeps that price's decimals, so two cents on a $182 stock read "+$0.02" (never
+    /// "+$0.0200") and a move on a $0.000008 token still shows its digits. A change too small
+    /// to show at those decimals reads "$0.00", with no sign (the percent beside it does the same).
+    /// With a `symbol` Coinbase lists, both numbers take that market's own step.
+    static func signedPrice(_ value: Double, beside price: Double? = nil, symbol: String? = nil) -> String {
         guard value.isFinite else { return "–" }
-        let body = price(abs(value))
-        if value == 0 { return body }
+        let decimals = PriceTicks.decimals(for: symbol)
+            ?? priceDecimals(price.flatMap { $0.isFinite && $0 != 0 ? $0 : nil } ?? value)
+        let body = "$" + number(abs(value), decimals: decimals)
+        if abs(value) < 0.5 * pow(10, -Double(decimals)) { return body }
         return (value > 0 ? "+" : "−") + body
     }
 

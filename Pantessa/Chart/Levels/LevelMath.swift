@@ -175,8 +175,8 @@ struct CrossingWatch: Equatable {
     static func sentence(symbol: String, _ crossings: [Crossing]) -> String? {
         switch crossings.count {
         case 0: return nil
-        case 1: return "\(symbol) crossed \(Format.price(crossings[0].level.price))."
-        case 2: return "\(symbol) crossed \(Format.price(crossings[0].level.price)) and \(Format.price(crossings[1].level.price))."
+        case 1: return "\(symbol) crossed \(Format.price(crossings[0].level.price, symbol: symbol))."
+        case 2: return "\(symbol) crossed \(Format.price(crossings[0].level.price, symbol: symbol)) and \(Format.price(crossings[1].level.price, symbol: symbol))."
         default: return "\(symbol) crossed \(crossings.count) of your levels."
         }
     }
@@ -189,11 +189,32 @@ struct MeasurePoint: Equatable {
     var price: Double
 }
 
+extension LevelMath {
+    /// Where a kept level's price tag sits on the price axis (its centre, in points).
+    /// Normally on the level. When the last-price tag (centred on `lastTagY`, the same
+    /// `height`) is in the way, the level's tag steps just clear of it: above it for a level
+    /// at or over the live price, under it for one below, and the other way round only when
+    /// the plot's edge leaves no room. Always inside `top...bottom`. Pure.
+    static func tagCenter(levelY: CGFloat, lastTagY: CGFloat?, height: CGFloat, levelIsAbove: Bool,
+                          top: CGFloat, bottom: CGFloat) -> CGFloat {
+        let low = top + height / 2, high = max(bottom - height / 2, top + height / 2)
+        let own = min(max(levelY, low), high)
+        guard let lastTagY, abs(own - lastTagY) < height else { return own }
+        let over = lastTagY - height, under = lastTagY + height
+        let first = levelIsAbove ? over : under, second = levelIsAbove ? under : over
+        if first >= low, first <= high { return first }
+        if second >= low, second <= high { return second }
+        return own
+    }
+}
+
 /// What the measure tool reads between two points. Pure arithmetic.
 struct Measurement: Equatable {
     let change: Double
     let percent: Double?
     let candles: Int
+    /// The larger of the two prices: the change keeps its decimals.
+    let scale: Double
     /// Seconds of trading time: candles × the timeframe.
     let tradingSeconds: Double
     /// Seconds on the calendar between the two candles' opens.
@@ -201,6 +222,7 @@ struct Measurement: Equatable {
 
     init(from a: MeasurePoint, to b: MeasurePoint, candles series: [Candle], timeframe: Timeframe) {
         change = b.price - a.price
+        scale = max(abs(a.price), abs(b.price))
         percent = a.price > 0 ? change / a.price * 100 : nil
         candles = abs(b.index - a.index)
         tradingSeconds = Double(candles) * timeframe.seconds
@@ -218,7 +240,7 @@ struct Measurement: Equatable {
     /// "+$42.10 · +2.6% · 14 candles · 14 hours", with "14 hours trading · 3 days on the
     /// calendar" when the two differ.
     var parts: [String] {
-        var out = [Format.signedPrice(change)]
+        var out = [Format.signedPrice(change, beside: scale)]
         if let percent {
             out.append(abs(percent) < 0.05 ? "0.0%" : (percent > 0 ? "+" : "−") + Format.number(abs(percent), decimals: 1) + "%")
         }

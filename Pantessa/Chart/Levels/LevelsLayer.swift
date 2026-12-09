@@ -86,30 +86,64 @@ struct LevelsLayer: ChartLayer, ChartAxisDrawing {
         if let nearest = below.max(by: { $0.price < $1.price }) {
             edgeTag(&ctx, plot: plot, axisWidth: axisWidth, fontSize: fs, price: nearest.price, more: below.count - 1, top: false)
         }
-        var drawn: [CGFloat] = []
-        // The level in hand first, so it keeps its tag.
-        for level in levels.sorted(by: { a, _ in a.id == editing }) {
-            let y = viewport.y(price: level.price)
-            guard y >= plot.minY, y <= plot.maxY else { continue }
-            let filled = level.id == editing || locked.contains(level.id)
+        for place in tagPlaces(viewport: viewport, fontSize: fs) {
+            let filled = place.filled
             let h = fs + 8
-            // The last-price tag owns its spot on the axis, and two levels a hair apart share one
-            // tag's room: the hairline and the distance still show each of them.
-            if let last, abs(viewport.y(price: last) - y) < h, !filled { continue }
-            if drawn.contains(where: { abs($0 - y) < h }) { continue }
-            drawn.append(y)
-            let label = ctx.resolve(Text(Format.axisPrice(level.price).replacingOccurrences(of: "$", with: ""))
+            let label = ctx.resolve(Text(Format.axisPrice(place.level.price).replacingOccurrences(of: "$", with: ""))
                 .font(ChartRender.font(fs)).foregroundColor(filled ? Palette.onFill : Palette.violet))
             let w = max(axisWidth, label.measure(in: CGSize(width: 200, height: 40)).width + 10)
-            // Clear of an off-range tag pinned to that end of the axis.
-            let top = plot.minY + (above.isEmpty ? 0 : edgeHeight(fs)), bottom = plot.maxY - (below.isEmpty ? 0 : edgeHeight(fs))
-            let rect = CGRect(x: plot.maxX, y: min(max(y, top + h / 2), bottom - h / 2) - h / 2, width: w, height: h)
+            let rect = CGRect(x: plot.maxX, y: place.center - h / 2, width: w, height: h)
             ctx.fill(CutCorner(cut: 4).path(in: rect), with: .color(filled ? Palette.violet : Palette.background))
             if !filled {
                 ctx.stroke(CutCorner(cut: 4).path(in: rect.insetBy(dx: 0.5, dy: 0.5)), with: .color(Palette.violet), lineWidth: 1)
             }
             ctx.draw(label, at: CGPoint(x: rect.minX + 6, y: rect.midY), anchor: .leading)
         }
+    }
+
+    /// One in-range level's tag on the axis: whose it is and where its centre sits.
+    struct TagPlace: Equatable {
+        let level: Level
+        let center: CGFloat
+        /// Filled while it is being moved, or when the live price has just crossed it.
+        let filled: Bool
+    }
+
+    /// Where each in-range level's tag goes (lane chart, squad ios-act). The last-price tag
+    /// owns its spot on the axis: a level within a tag's height of the live price used to
+    /// lose its tag behind it; now its tag steps just clear, on the level's own side of the
+    /// price, so both read. The hairline stays on the level's true price. The level in hand
+    /// keeps its place under the finger. Pure geometry, so the tests pin it.
+    func tagPlaces(viewport: ChartViewport, fontSize fs: CGFloat) -> [TagPlace] {
+        let plot = viewport.plot
+        let h = fs + 8
+        let anyAbove = levels.contains { viewport.y(price: $0.price) < plot.minY }
+        let anyBelow = levels.contains { viewport.y(price: $0.price) > plot.maxY }
+        // Clear of an off-range tag pinned to that end of the axis.
+        let top = plot.minY + (anyAbove ? edgeHeight(fs) : 0), bottom = plot.maxY - (anyBelow ? edgeHeight(fs) : 0)
+        let lastTagY: CGFloat? = last.flatMap { last in
+            let ly = viewport.y(price: last)
+            guard ly >= plot.minY - fs, ly <= plot.maxY + fs else { return nil }   // the engine's own rule
+            return min(max(ly, plot.minY + fs * 0.7), plot.maxY - fs * 0.7)
+        }
+        var out: [TagPlace] = []
+        // The level in hand first, so it keeps its tag.
+        for level in levels.sorted(by: { a, _ in a.id == editing }) {
+            let y = viewport.y(price: level.price)
+            guard y >= plot.minY, y <= plot.maxY else { continue }
+            let center = level.id == editing ? min(max(y, top + h / 2), bottom - h / 2)
+                : LevelMath.tagCenter(levelY: y, lastTagY: lastTagY, height: h, levelIsAbove: last.map { level.price >= $0 } ?? true,
+                                      top: top, bottom: bottom)
+            // Two levels a hair apart share one tag's room: the hairline and the distance still show each.
+            if out.contains(where: { abs($0.center - center) < h }) { continue }
+            out.append(TagPlace(level: level, center: center, filled: level.id == editing || locked.contains(level.id)))
+        }
+        return out
+    }
+
+    /// The axis's own labels step aside for these (lane chart, squad ios-act): each level tag's centre.
+    func axisTagCenters(viewport: ChartViewport, fontSize fs: CGFloat) -> [CGFloat] {
+        tagPlaces(viewport: viewport, fontSize: fs).map(\.center)
     }
 
     private func edgeHeight(_ fs: CGFloat) -> CGFloat { max(fs - 1, 9) + 6 }

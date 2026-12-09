@@ -2,10 +2,10 @@ import SwiftUI
 import UIKit
 
 /// Who is connected on this iPhone, how, and the way out. Reached from the
-/// account button on Markets and Links, and from About.
+/// account row at the head of the left menu.
 struct AccountScreen: View {
     @Environment(Account.self) private var account
-    /// The app's wallet: in the environment only while `Features.wallet` is on.
+    /// The app's wallet, from the environment.
     @Environment(AppWallet.self) private var wallet: AppWallet?
     @State private var copied = false
 
@@ -55,12 +55,10 @@ struct AccountScreen: View {
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("connected-card")
 
-                // Lane join: the wallet's own screens, switch on only.
-                #if DEBUG
-                if Features.wallet, let wallet {
+                // Lane join: the wallet's own screens.
+                if let wallet {
                     AccountWalletSection(wallet: wallet)
                 }
-                #endif
 
                 VStack(spacing: 0) {
                     Hairline()
@@ -85,15 +83,24 @@ struct AccountScreen: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 
+    /// Security N1 (squad ios-act): the address is called "Wallet" only when this iPhone
+    /// holds that wallet (signed in to it here, or connected by its own signature). On a
+    /// phone that was paired or signed in on the web it is the account's address, which the
+    /// site named: it says who is connected, not where to send money.
+    private var addressIsThisPhonesWallet: Bool {
+        wallet?.address != nil || account.method == .wallet
+    }
+
     /// The short address, with a copy button. Copying takes the whole address.
     private func addressRow(_ address: String) -> some View {
-        HStack(alignment: .center) {
-            Text("Wallet").kitLabel()
+        let name = addressIsThisPhonesWallet ? "Wallet" : "Account"
+        return HStack(alignment: .center) {
+            Text(name).kitLabel()
             Spacer(minLength: 16)
             Text(WalletAddress.short(address))
                 .font(.mono(.subheadline))
                 .foregroundStyle(Palette.text)
-                .accessibilityLabel("Wallet \(WalletAddress.short(address))")
+                .accessibilityLabel("\(name) \(WalletAddress.short(address))")
             Button {
                 UIPasteboard.general.string = address
                 Haptics.tap()
@@ -109,7 +116,7 @@ struct AccountScreen: View {
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
-            .accessibilityLabel(copied ? "Copied" : "Copy wallet address")
+            .accessibilityLabel(copied ? "Copied" : (addressIsThisPhonesWallet ? "Copy wallet address" : "Copy account address"))
             .accessibilityIdentifier("copy-address")
             .padding(.trailing, -12)
         }

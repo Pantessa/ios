@@ -24,7 +24,11 @@ final class JoinBackend: WalletBackend, @unchecked Sendable {
 
     func start() async throws { if let startError { throw startError } }
     func isSignedIn() async -> Bool { signedIn }
-    func setListener(_ listener: @escaping @Sendable (WalletEvent) -> Void) async {}
+    /// security.md L4: the kit also announces a sign-in through its listener.
+    var announcesSignIn = false
+    private var listener: (@Sendable (WalletEvent) -> Void)?
+    private(set) var userReads = 0
+    func setListener(_ listener: @escaping @Sendable (WalletEvent) -> Void) async { self.listener = listener }
     func sendEmailCode(_ email: String) async throws -> String {
         emails.append(email)
         return "flow-1"
@@ -32,6 +36,7 @@ final class JoinBackend: WalletBackend, @unchecked Sendable {
     func verifyEmailCode(flowId: String, code: String) async throws -> Bool {
         if let verifyError { throw verifyError }
         signedIn = true
+        if announcesSignIn { listener?(.signedIn) }
         return false
     }
     func signInWithOAuth(_ provider: WalletOAuthProvider) async throws {
@@ -40,14 +45,18 @@ final class JoinBackend: WalletBackend, @unchecked Sendable {
         signedIn = true
     }
     func handleOAuthCallback(_ url: URL) async throws { signedIn = true }
-    func currentUser() async throws -> WalletUser { user }
+    func currentUser() async throws -> WalletUser {
+        userReads += 1
+        await Task.yield()
+        return user
+    }
     func createEoa() async throws -> String { user.evmAddresses.first ?? "0x0" }
     func signMessage(address: String, message: String) async throws -> String {
         if let signError { throw signError }
         signed.append(message)
         return MockSigner.signature(for: message)
     }
-    func sendTransaction(address: String, tx: EvmTx, nonce: Int?) async throws -> String {
+    func sendTransaction(address: String, tx: EvmTx, nonce: Int?, idempotencyKey: String?) async throws -> String {
         Issue.record("nothing in the join may send")
         return "0x"
     }
@@ -112,9 +121,10 @@ final class JoinBackend: WalletBackend, @unchecked Sendable {
         #expect(WalletAmount.format(hex: "0xf423f", decimals: 6, shown: 2) == "0.99") // 0.999999
     }
 
-    @Test func thePromiseFollowsTheSwitch() {
-        #expect(Features.wallet == false)
-        #expect(AccountFlow.promise == "This iPhone can read your account. It cannot trade or move money.")
+    /// Was `thePromiseFollowsTheSwitch`: one app, so one promise. The read-only line is
+    /// never shown by the flow any more (the app has a wallet in every build).
+    @Test func thePromiseIsTheWalletPromise() {
+        #expect(AccountFlow.promise == AccountFlow.walletPromise)
         #expect(AccountFlow.walletPromise == "Your wallet is yours alone. Pantessa never holds your money, and every trade asks you first.")
     }
 
@@ -166,11 +176,12 @@ extension WalletNetworked { @MainActor @Suite struct JoinFlowTests {
 
     /// The app's parts as the root joins them: one AppWallet, its adapter, one Account.
     private func joined(_ backend: JoinBackend, on: Bool = true,
-                        auth: CountingAuthenticator = CountingAuthenticator()) -> (WalletSignIn, Account) {
+                        auth: CountingAuthenticator = CountingAuthenticator(),
+                        now: @escaping () -> Date = Date.init) -> (WalletSignIn, Account) {
         let api = WalletStubSite.client()
         let wallet = AppWallet(isOn: { on }, makeBackend: { backend },
                                rpc: EvmRPC(endpoint: URL(string: "https://rpc.stub.test/")!, session: WalletStubSite.session()),
-                               knownAddress: { nil }, authenticator: auth)
+                               now: now, knownAddress: { nil }, authenticator: auth)
         let native = WalletSignIn(wallet: wallet, api: api)
         let account = Account(api: api, vault: MemoryVault(), defaults: defaults())
         account.native = native
@@ -350,6 +361,77 @@ extension WalletNetworked { @MainActor @Suite struct JoinFlowTests {
         }
         #expect(backend.signed.count == 1, "no connect message was signed without the owner")
         #expect(auth.asks.count == 3)
+    }
+
+    /// security.md L4 (2026-12-01): the kit's own "signed in" event arriving while an email
+    /// code is being checked must not load the account a second time, without the
+    /// different-wallet stop. One load, and the stop holds.
+    @Test func anEmailSignInLoadsTheAccountOnceAndKeepsTheStop() async {
+        let backend = JoinBackend()
+        backend.announcesSignIn = true
+        // This iPhone is connected to another wallet than the one the email opens.
+        let connected = "0x00000000000000000000000000000000000000A1"
+        let wallet = AppWallet(isOn: { true }, makeBackend: { backend },
+                               rpc: EvmRPC(endpoint: URL(string: "https://rpc.stub.test/")!, session: WalletStubSite.session()),
+                               knownAddress: { connected }, authenticator: CountingAuthenticator())
+        await wallet.signIn(.email, email: "nate@example.com")
+        await wallet.verifyEmail(code: "123456")
+        // Let the listener's task, if it started one, run to its end.
+        for _ in 0..<50 { await Task.yield() }
+        #expect(backend.userReads == 1)
+        guard case .failed(let problem) = wallet.state else { Issue.record("state \(wallet.state)"); return }
+        #expect(problem.kind == .differentWallet)
+        #expect(wallet.signer == nil)
+        #expect(backend.signOuts == 1)
+    }
+
+    /// And with no other wallet connected the same sign-in is simply ready, loaded once.
+    @Test func anAnnouncedEmailSignInIsReadyOnce() async {
+        let backend = JoinBackend()
+        backend.announcesSignIn = true
+        let wallet = AppWallet(isOn: { true }, makeBackend: { backend },
+                               rpc: EvmRPC(endpoint: URL(string: "https://rpc.stub.test/")!, session: WalletStubSite.session()),
+                               knownAddress: { nil }, authenticator: CountingAuthenticator())
+        await wallet.signIn(.email, email: "nate@example.com")
+        await wallet.verifyEmail(code: "123456")
+        for _ in 0..<50 { await Task.yield() }
+        #expect(backend.userReads == 1)
+        #expect(wallet.state == .ready(address))
+        #expect(wallet.signer?.address == address)
+    }
+
+    /// security.md L5 (2026-12-01): a sign-in is "fresh" for five minutes, not for the whole
+    /// launch. A log-in that never asked for a token (the account was already connected)
+    /// must not let a token be minted with no Face ID an hour later.
+    @Test func aSignInStopsBeingFreshAfterFiveMinutes() async throws {
+        site()
+        final class Clock: @unchecked Sendable { var now = Date(timeIntervalSince1970: 1_800_000_000) }
+        let clock = Clock()
+        let backend = JoinBackend()
+        let auth = CountingAuthenticator()
+        let (native, _) = joined(backend, auth: auth, now: { clock.now })
+        await native.signIn(.apple, email: nil)
+        #expect(native.state == .ready(address: address))
+        // Nothing asked for a token. Four minutes on, the sign-in still stands for one.
+        clock.now += 240
+        _ = try await native.wallet.deviceToken(api: WalletStubSite.client(), deviceName: "Test iPhone")
+        #expect(auth.asks.isEmpty)
+
+        // A second sign-in that asks for nothing, then an hour: the owner is asked.
+        let other = JoinBackend()
+        let (later, _) = joined(other, auth: auth, now: { clock.now })
+        await later.signIn(.apple, email: nil)
+        clock.now += 3600
+        _ = try await later.wallet.deviceToken(api: WalletStubSite.client(), deviceName: "Test iPhone")
+        #expect(auth.asks == [AppWallet.reconnectReason])
+
+        // A clock set back does not make an old sign-in fresh again.
+        let third = JoinBackend()
+        let (back, _) = joined(third, auth: auth, now: { clock.now })
+        await back.signIn(.apple, email: nil)
+        clock.now -= 7200
+        _ = try await back.wallet.deviceToken(api: WalletStubSite.client(), deviceName: "Test iPhone")
+        #expect(auth.asks.count == 2)
     }
 
     /// fix-ios #5: adding a sign-in method needs Face ID or the passcode first.

@@ -15,6 +15,21 @@ https://github.com/coinbase/cdp-swift) is fetched by Swift Package Manager as
 a prebuilt binary. It is not part of this repository and is covered by its own
 licence.
 
+Chain marks
+-----------
+The marks in Pantessa/Assets.xcassets/Chains (Ethereum, Base, Arbitrum,
+Optimism, Robinhood Chain, Arc) are trademarks of their owners and are not
+covered by Apache 2.0. The app shows each one small, beside the chain's name,
+only to say which chain a balance is on.
+
+App marks
+---------
+The marks in Pantessa/Assets.xcassets/Apps (Uniswap, CoW Swap, Aave, Morpho,
+Lido, Hyperliquid, Robinhood Chain, NEAR, OpenSea, Snapshot) are trademarks of
+their owners and are not covered by Apache 2.0. The app shows each one small
+and in one colour, beside the app's name, only to say which app a position or
+a sentence belongs to.
+
 Fonts
 -----
 The font files in Pantessa/Resources/Fonts are licensed under the SIL Open

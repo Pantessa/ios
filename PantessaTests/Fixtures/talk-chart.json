@@ -1,0 +1,9 @@
+{
+  "reply": "ETH is charted on Pantessa.",
+  "chart": {
+    "symbol": "ETH",
+    "label": "Ethereum",
+    "source": "crypto",
+    "url": "/t/ETH"
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "reply": "A limit order to sell 10 USDC for ETH is ready.",
+  "orderRequest": {
+    "protocol": "cow",
+    "chainId": 8453,
+    "order": {
+      "sellAmount": "10000000"
+    }
+  }
+}

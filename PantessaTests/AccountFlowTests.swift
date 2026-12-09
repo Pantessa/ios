@@ -85,7 +85,7 @@ private final class FakeWallet: NativeSignIn {
 
     @Test func noCopyBreaksTheRules() {
         let reasons: [AccountFlow.Reason] = [.firstRun, .links, .reconnect(nil), .reconnect(Account.removedNotice), .trade, .manual]
-        let all = reasons.flatMap { [$0.heading, $0.sentence] } + [AccountFlow.newHere, AccountFlow.readOnlyPromise]
+        let all = reasons.flatMap { [$0.heading, $0.sentence] } + [AccountFlow.newHere, AccountFlow.readOnlyPromise, AccountFlow.promise]
         for text in all {
             let lower = text.lowercased()
             for banned in ["yeetful", "profit", "seed", "private key", "guarantee", "earn more"] {
@@ -94,8 +94,25 @@ private final class FakeWallet: NativeSignIn {
         }
     }
 
-    @Test func theWalletSwitchIsOffByDefault() {
-        #expect(Features.wallet == false)
+    /// Was `theWalletSwitchIsOffByDefault`. There is no switch (one app, 2026-12-08); what
+    /// is left is which Coinbase client a launch may start. Tests run in a simulator with
+    /// no `-wallet YES`: never the real one, and the app runs on the signed-out stand-in.
+    @Test func aSimulatorWithNoArgumentNeverStartsTheRealClient() {
+        #expect(Features.realWalletClient == false)
+        #expect(Features.walletStandIn == "signedout")
+    }
+
+    /// Was `theWalletSwitchOrder`: the order that decides the wallet's backend.
+    @Test func whichWalletALaunchRunsOn() {
+        // `-walletPreview` picks a stand-in wherever the build runs.
+        for mode in ["ready", "mfa", "signedout"] {
+            #expect(Features.walletStandIn(preview: mode, realClient: true) == mode)
+            #expect(Features.walletStandIn(preview: mode, realClient: false) == mode)
+        }
+        // No `-walletPreview`: the real client where one may start (an iPhone, or a
+        // simulator launched with `-wallet YES`), else the stand-in that is signed out.
+        #expect(Features.walletStandIn(preview: nil, realClient: true) == nil)
+        #expect(Features.walletStandIn(preview: nil, realClient: false) == "signedout")
     }
 }
 

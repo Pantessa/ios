@@ -30,7 +30,7 @@ struct PriceActionCard: View {
             // Lane polish: the call card's surface and rhythm; the level's violet stays on the chart.
             .cutCard(padding: 14)
             .accessibilityElement(children: .contain)
-            .accessibilityLabel("Price \(Format.price(press.price))")
+            .accessibilityLabel("Price \(Format.price(press.price, symbol: model.symbol))")
             .transition(.move(edge: .bottom).combined(with: .opacity))
         }
     }
@@ -39,7 +39,7 @@ struct PriceActionCard: View {
         HStack(alignment: .top, spacing: 8) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(press.level == nil ? "Price" : "Your level").kitLabel()
-                Text(Format.price(press.price))
+                Text(Format.price(press.price, symbol: model.symbol))
                     .font(.mono(.title2))
                     .monospacedDigit()
                     .foregroundStyle(Palette.text)
@@ -50,13 +50,13 @@ struct PriceActionCard: View {
                     .accessibilityIdentifier("levels.card.price")
                 HStack(spacing: 6) {
                     if let last {
-                        Text("\(LevelMath.distanceLabel(price: press.price, last: last)) from \(Format.price(last))")
+                        Text("\(LevelMath.distanceLabel(price: press.price, last: last)) from \(Format.price(last, symbol: model.symbol))")
                             .font(.mono(.footnote))
                             .foregroundStyle(Palette.muted)
                             .accessibilityLabel(LevelMath.distanceSpoken(price: press.price, last: last))
                     }
                     if let pressed = press.pressed {
-                        Button("Use \(Format.price(pressed))") { model.usePressedPrice() }
+                        Button("Use \(Format.price(pressed, symbol: model.symbol))") { model.usePressedPrice() }
                             .font(.mono(.footnote))
                             .foregroundStyle(Palette.violet)
                             .accessibilityHint("The card snapped to a round number or a candle's high or low")
@@ -162,10 +162,10 @@ struct PriceActionCard: View {
     }
 
     private func copy(_ price: Double) {
-        UIPasteboard.general.string = Format.price(price)
+        UIPasteboard.general.string = Format.price(price, symbol: model.symbol)
         copied = true
         Haptics.tap()
-        UIAccessibility.post(notification: .announcement, argument: "Copied \(Format.price(price))")
+        UIAccessibility.post(notification: .announcement, argument: "Copied \(Format.price(price, symbol: model.symbol))")
     }
 }
 
@@ -187,7 +187,7 @@ struct MeasureReadout: View {
                         (Text(parts[0] + " · " + parts[1]).foregroundColor(m.change == 0 ? Palette.text : Palette.change(m.change))
                          + Text(" · " + parts.dropFirst(2).joined(separator: " · ")).foregroundColor(Palette.text))
                     } else {
-                        Text("From \(Format.price(measure.from.price)). Press and drag to the second point.")
+                        Text("From \(Format.price(measure.from.price, symbol: model.symbol)). Press and drag to the second point.")
                             .foregroundColor(Palette.muted)
                     }
                 }
@@ -286,7 +286,7 @@ struct LevelsList: View {
                     .frame(height: CGFloat(levels.count) * 62)
                 }
                 if let last, model.store.level(near: last, for: model.symbol) == nil {
-                    Button("Keep the last price, \(Format.price(last))") {
+                    Button("Keep the last price, \(Format.price(last, symbol: model.symbol))") {
                         if case .atCap = model.store.add(last, for: model.symbol) { model.message = LevelStore.capMessage }
                     }
                     .buttonStyle(CutButtonStyle(.quiet, flush: true))
@@ -307,7 +307,7 @@ struct LevelsList: View {
         HStack(spacing: 10) {
             Rectangle().fill(Palette.violet).frame(width: 10, height: 1.5).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
-                Text(Format.price(level.price)).font(.mono(.body)).foregroundStyle(Palette.text)
+                Text(Format.price(level.price, symbol: model.symbol)).font(.mono(.body)).foregroundStyle(Palette.text)
                 Text(level.note ?? "Set \(Format.day(level.setAt))").font(.ui(.caption)).foregroundStyle(Palette.muted).lineLimit(1)
             }
             Spacer()
@@ -318,6 +318,6 @@ struct LevelsList: View {
         .frame(minHeight: 62)
         .padding(.horizontal, 2)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Level \(Format.price(level.price))" + (last.map { ", " + LevelMath.distanceSpoken(price: level.price, last: $0) } ?? ""))
+        .accessibilityLabel("Level \(Format.price(level.price, symbol: model.symbol))" + (last.map { ", " + LevelMath.distanceSpoken(price: level.price, last: $0) } ?? ""))
     }
 }

@@ -15,6 +15,8 @@ struct ChartFrame {
     let dayChange: Double?
     /// The latest price: the live quote when the screen passes one, else the last close.
     let lastPrice: Double?
+    /// The venue's own price decimals for the axis tags (nil: follow the grid).
+    var priceDecimals: Int? = nil
     let timeframe: Timeframe
     let env: ChartEnv
 }
@@ -130,10 +132,13 @@ enum ChartRender {
 
         // Price labels.
         let labelX = axisX + 6
+        // Lane chart (squad ios-act): a layer's own tags on the axis (kept levels) own their spots too.
+        let layerTags = f.layers.flatMap { ($0 as? ChartAxisDrawing)?.axisTagCenters(viewport: v, fontSize: fs) ?? [] }
         for p in prices {
             let y = v.y(price: p)
             guard y > plot.minY + fs * 0.6, y < plot.maxY - fs * 0.6 else { continue }
             if abs(y - lastY) < fs * 1.3 { continue }   // the last-price tag owns that spot
+            if layerTags.contains(where: { abs(y - $0) < fs * 1.3 }) { continue }
             if let c = f.cross, plot.contains(c.location), abs(y - c.location.y) < fs * 1.3 { continue }
             ctx.draw(Text(ChartAxis.priceLabel(p, step: labelStep)).font(font).foregroundColor(Palette.label),
                      at: CGPoint(x: labelX, y: y), anchor: .leading)
@@ -167,7 +172,7 @@ enum ChartRender {
         let crossCovers = f.cross.map { plot.contains($0.location) && abs($0.location.y - lastY) < fs + 8 } ?? false
         if lastY >= plot.minY - fs, lastY <= plot.maxY + fs, !crossCovers {
             let y = min(max(lastY, plot.minY + fs * 0.7), plot.maxY - fs * 0.7)
-            tag(&ctx, ChartAxis.tagLabel(lastPrice, step: step), at: CGPoint(x: axisX, y: y), fill: dayColor,
+            tag(&ctx, ChartAxis.tagLabel(lastPrice, step: step, decimals: f.priceDecimals), at: CGPoint(x: axisX, y: y), fill: dayColor,
                 ink: Palette.onFill, font: font, fs: fs, width: f.layout.axisWidth)
         }
 
@@ -352,7 +357,7 @@ enum ChartRender {
             if c.armed {
                 ctx.stroke(Path(ellipseIn: CGRect(x: x - 6, y: y - 6, width: 12, height: 12)), with: .color(violet), lineWidth: 2)
             }
-            tag(&ctx, ChartAxis.tagLabel(v.price(y: c.location.y), step: step), at: CGPoint(x: plot.maxX, y: y),
+            tag(&ctx, ChartAxis.tagLabel(v.price(y: c.location.y), step: step, decimals: f.priceDecimals), at: CGPoint(x: plot.maxX, y: y),
                 fill: violet, ink: Palette.onFill, font: font, fs: fs, width: f.layout.axisWidth)
         }
         // Time tag at the bottom.

@@ -34,6 +34,12 @@ enum DebugLaunch {
     static var chartScrollTo: Double? { defaults.object(forKey: "chartScrollTo") == nil ? nil : defaults.double(forKey: "chartScrollTo") }
     /// `-chartFPS YES`: frame timing over the chart.
     static var chartFPS: Bool { defaults.bool(forKey: "chartFPS") }
+    // Asset chat (2026-12-07)
+    /// `-chartChat YES`: with `-chart SYM`, open that market's chat sheet.
+    static var chartChat: Bool { defaults.bool(forKey: "chartChat") }
+    /// `-chatDemo sample|writer|empty`: the chat sheet on fixed sample messages that talk to
+    /// nothing. `writer` shows the composer as a connected account sees it.
+    static var chatDemo: String? { defaults.string(forKey: "chatDemo")?.lowercased() }
     // engine2: `-chartPrependTest YES` (with `-levelsDemo YES`): after 2 s, 300 older synthetic
     // candles are prepended (the caller does not touch the viewport, as history paging).
     static var chartPrependTest: Bool { defaults.bool(forKey: "chartPrependTest") }
@@ -54,7 +60,7 @@ enum DebugLaunch {
     static var readFixture: String? { defaults.string(forKey: "readFixture") }
     // END lane read
     // BEGIN lane trade (squad app-transact)
-    /// `-tradeDemo review`: with `-chart ETH` (and `-wallet YES`), open the trade sheet in
+    /// `-tradeDemo review`: with `-chart ETH`, open the trade sheet in
     /// that state from fixtures with `MockSigner`. Nothing is sent. See `Trade/TradeDemo.swift`.
     static var tradeDemo: String? { defaults.string(forKey: "tradeDemo") }
     // END lane trade
@@ -164,7 +170,7 @@ enum DebugLaunch {
     static var accountRemoved: Bool { defaults.bool(forKey: "accountRemoved") }
     /// `-confirmSignOut YES`: open the sign-out question as soon as a "Sign out" button is on screen.
     static var confirmSignOut: Bool { defaults.bool(forKey: "confirmSignOut") }
-    /// `-accountFlowNative email|code|working|failed` (needs `-wallet YES`): a stand-in in-app
+    /// `-accountFlowNative email|code|working|failed`: a stand-in in-app
     /// sign-in that talks to nothing, to see those states of the flow.
     static var accountFlowNative: String? { defaults.string(forKey: "accountFlowNative")?.lowercased() }
     // MARK: End lane account-flow --------------------------------------------
@@ -172,13 +178,24 @@ enum DebugLaunch {
     // MARK: Lane join (squad app-transact) ------------------------------------
     /// `-openDetails YES`: problem cards open their "Details".
     static var openDetails: Bool { defaults.bool(forKey: "openDetails") }
-    /// `-walletPreview ready|mfa|signedout` (needs `-wallet YES`): the app's wallet runs on a
+    /// `-walletPreview ready|mfa|signedout`: the app's wallet runs on a
     /// stand-in backend that talks to nothing, to see the wallet screens. Never Coinbase.
     static var walletPreview: String? { defaults.string(forKey: "walletPreview")?.lowercased() }
-    /// `-walletBalances sample|error`: the wallet card's balances without the network.
+    /// `-walletBalances sample|error`: the wallet card's balances without the network. The
+    /// Wallet tab reads it too (and `empty`): made-up holdings and activity, or a failed read.
     static var walletBalances: String? { defaults.string(forKey: "walletBalances")?.lowercased() }
     /// `-walletScreen card|receive|methods`: push that wallet page when the account screen shows.
+    /// On the Wallet tab (`-tab wallet`): `receive` or `activity`.
     static var walletScreen: String? { defaults.string(forKey: "walletScreen")?.lowercased() }
+    /// `-ask "swap $5 of ETH to USDC"`: open the Ask prompt with that
+    /// sentence typed in. `-askGo YES` runs it. With `-tradeDemo entry` or `-sendDemo entry` the
+    /// sheet it leads to is the demo one (fixtures, `MockSigner`, nothing sent).
+    static var ask: String? { defaults.string(forKey: "ask") }
+    static var askGo: Bool { defaults.bool(forKey: "askGo") }
+    /// `-sendDemo entry|review|done|checksum|nogas|toomuch|unconfirmed|unknown|rejected`: with
+    /// `-tab wallet`, open the send sheet in that state with `MockSigner`
+    /// and made-up balances. Nothing is sent. See `Wallet/Send/SendDemo.swift`.
+    static var sendDemo: String? { defaults.string(forKey: "sendDemo")?.lowercased() }
     // MARK: End lane join -------------------------------------------------------
 
     // BEGIN lane studies (squad ios-chart)
@@ -205,6 +222,10 @@ enum DebugLaunch {
     /// `ensureHistory` on every viewport write), the engine canvas, studies and call pins, and the
     /// left-edge indicator. `-chart AAPL -historyTf 1d` pick the market (default ETH 1h).
     static var historyDemo: Bool { defaults.bool(forKey: "historyDemo") }
+    /// `-liveTicks NO`: a chart does not open the venue's trade stream (`Chart/Live`); its
+    /// price moves on the 20-second poll only, as before 2026-12-08. For screenshots that
+    /// must not change between two runs. On unless told otherwise, in every build.
+    static var liveTicks: Bool { defaults.object(forKey: "liveTicks") == nil || defaults.bool(forKey: "liveTicks") }
     static var historyTimeframe: Timeframe { defaults.string(forKey: "historyTf").flatMap(Timeframe.init(rawValue:)) ?? .h1 }
     // END lane history
 
@@ -274,5 +295,153 @@ enum DebugLaunch {
       }
     }
     """#
+
+    // BEGIN lane ask (squad ios-act)
+    /// `-askRoute "<sentence>"`: half a second after the first Ask icon is
+    /// on screen, ask `AppRouter` to open the prompt with those words typed in. They are not run.
+    static var askRoute: String? { defaults.string(forKey: "askRoute") }
+    /// `-askRouteAfter 4`: wait that many seconds instead (a UI test changes tab meanwhile).
+    static var askRouteAfter: Double { let v = defaults.double(forKey: "askRouteAfter"); return v > 0 ? min(v, 20) : 0.5 }
+    /// `-askContext market:AAPL` or `-askContext holding:USDC:42161`: the same request, opened
+    /// as if from that market's chart or that holding, so the prompt's examples are about it.
+    static var askContext: String? { defaults.string(forKey: "askContext") }
+    /// `-askRecents "Show me BTC|Buy $5 of ETH"` (or `none`): the prompt's recent sentences for
+    /// this launch only. Nothing is read from or written to the phone's own list.
+    static var askRecents: String? { defaults.string(forKey: "askRecents") }
+    /// `-askPaste "<text>"`: one second after the prompt opens, put that text into its field in
+    /// one change, as a paste does. Write a line break as the two characters `\n` (a real one
+    /// does not survive the argument list). Nothing may run because of it.
+    static var askPaste: String? { defaults.string(forKey: "askPaste")?.replacingOccurrences(of: "\\n", with: "\n") }
+    // END lane ask
+
+    // BEGIN lane reach (squad ios-act)
+    /// `-reachProbe YES`: put two invisible accessibility elements on the root. `reach-probe`
+    /// reads the last Ask request the router was given (`ask=<text>`, or `ask=nil`) and
+    /// `reach-probe-chart` the last chart (`chart=ETH`, or `chart=nil`). For UI tests of the
+    /// ask link, the Home Screen action and the intents.
+    static var reachProbe: Bool { defaults.bool(forKey: "reachProbe") }
+    // END lane reach
+
+    // BEGIN lane wallet (squad ios-act)
+    /// `-walletPlace receive|activity|apps|send|send:ETH|holding:<row id>` (with `-tab wallet`): ask the
+    /// router for that place on the Wallet tab, as another screen would. A row id is
+    /// `<chain id>:<token address>:<symbol>`, e.g. `holding:8453:0x0000000000000000000000000000000000000000:ETH`.
+    static var walletPlace: WalletPlace? {
+        guard let raw = defaults.string(forKey: "walletPlace") else { return nil }
+        let parts = raw.split(separator: ":", maxSplits: 1).map(String.init)
+        switch (parts.first?.lowercased(), parts.count > 1 ? parts[1] : nil) {
+        case ("receive", nil): return .receive
+        case ("activity", nil): return .activity
+        case ("apps", nil): return .apps
+        case ("send", let symbol): return .send(symbol: symbol)
+        case ("holding", let id?): return .holding(id: id)
+        default: return nil
+        }
+    }
+    /// `-appsDemo sample|empty|error`: the Apps screen's read without the network.
+    static var appsDemo: String? { defaults.string(forKey: "appsDemo")?.lowercased() }
+    /// `-appsOn uniswap,aave` (with `-appsDemo`): which apps are on, by id. `none` for no app.
+    static var appsOn: [String]? {
+        guard let raw = defaults.string(forKey: "appsOn")?.lowercased() else { return nil }
+        return raw == "none" ? [] : raw.split(separator: ",").map(String.init)
+    }
+    /// `-appsOpen aave` (with `-walletPlace apps`): the Apps screen opens on that app's page.
+    static var appsOpen: String? { defaults.string(forKey: "appsOpen")?.lowercased() }
+    /// `-walletSent YES` (with `-walletBalances sample`): the Wallet tab as it is right after a
+    /// send of 5 USDC, before the site's activity list has it. Nothing is sent.
+    static var walletSent: Bool { defaults.bool(forKey: "walletSent") }
+    // END lane wallet
+
+    // BEGIN lane apps (squad ios-seamless)
+    /// `-appsGallery marks|strip` (with `-tab wallet -walletPlace apps`): the Apps screen shows
+    /// every mark at 20, 28, 36 and 56 points, or the strip in each of its states.
+    static var appsGallery: String? { defaults.string(forKey: "appsGallery")?.lowercased() }
+    /// `-appsPicker YES` (with `-tab wallet -walletPlace apps`): the Apps screen opens with its picker up.
+    static var appsPicker: Bool { defaults.bool(forKey: "appsPicker") }
+    // END lane apps
+
+    // BEGIN lane one-bar (squad ios-seamless)
+    /// `-searchFocus YES`: Markets opens with the bar focused and the keyboard up, as after a
+    /// tap on it. With nothing typed, that is where the person's apps show.
+    static var searchFocus: Bool { defaults.bool(forKey: "searchFocus") }
+    /// `-barApp uniswap` (with `-searchFocus YES`): that app is picked in the bar's strip.
+    static var barApp: String? { defaults.string(forKey: "barApp")?.lowercased() }
+    // END lane one-bar
+
+    // BEGIN lane shell (squad ios-seamless)
+    /// `-menu YES`: the left menu is open at launch. `-tab links|about` still works: it
+    /// opens that page, which is behind the menu now and no longer a tab.
+    static var menu: Bool { defaults.bool(forKey: "menu") }
+    // END lane shell
+
+    // BEGIN lane talk (squad ios-seamless)
+    /// `-talk "<question>"`: cover the app with the Talk screen alone, asking that question
+    /// (`Talk/TalkDemo.swift`). It answers from a fixture and never from the network, unless
+    /// `-talkLive YES` is there too. The same holds for the Talk screen wherever it is shown
+    /// in a launch on a stand-in wallet (any simulator launch without `-wallet YES`).
+    static var talk: String? { defaults.string(forKey: "talk") }
+    /// `-talkFixture reply|clarify|chart|added|sign|order|vote|plan|payment|connect|signin|rate|answers|empty|unreadable|hostile|long|slow|waiting|offline|timeout|down`:
+    /// the Talk screen answers from that fixed answer, wherever it is shown. A second
+    /// question gets a plain follow-up. Nothing is sent anywhere.
+    static var talkFixture: String? { defaults.string(forKey: "talkFixture")?.lowercased() }
+    /// `-talkThen "<question>"`: half a second after the first answer, ask this as the next question.
+    static var talkThen: String? { defaults.string(forKey: "talkThen") }
+    /// `-talkLive YES` (without `-talkFixture`): a harness or stand-in launch asks the real site.
+    static var talkLive: Bool { defaults.bool(forKey: "talkLive") }
+    /// `-talkDelay 2`: seconds a fixture waits before it answers (default 0.6).
+    static var talkDelay: Double? { defaults.object(forKey: "talkDelay") == nil ? nil : max(0, min(defaults.double(forKey: "talkDelay"), 30)) }
+    /// `-talkApps uniswap,aave` (or `none`): the apps that are on in the harness (default: the starting three).
+    static var talkApps: [String]? {
+        guard let raw = defaults.string(forKey: "talkApps")?.lowercased() else { return nil }
+        return raw == "none" ? [] : raw.split(separator: ",").map(String.init)
+    }
+    /// `-talkContext market:ETH` or `holding:USDC:8453`: the harness asks as if from that chart or holding.
+    static var talkContext: AskContext? {
+        let parts = (defaults.string(forKey: "talkContext") ?? "").split(separator: ":").map(String.init)
+        switch (parts.first?.lowercased(), parts.count) {
+        case ("market", 2): return .market(symbol: parts[1].uppercased(), price: nil)
+        case ("holding", 3): return Int(parts[2]).map { .holding(symbol: parts[1].uppercased(), chainId: $0) }
+        default: return nil
+        }
+    }
+    // END lane talk
+
+    // BEGIN lane ask (squad ios-seamless)
+    /// `-askSubmit YES` (with `-askRoute "<sentence>"`): the request asks for the words to be
+    /// RUN as if Go were pressed, as the Markets bar does when Return is pressed on them.
+    static var askSubmit: Bool { defaults.bool(forKey: "askSubmit") }
+    /// `-askOutside YES` (with `-askRoute`): the request says its words came from outside the
+    /// app (a link). With `-askSubmit YES` too, the request is put on the router as it is,
+    /// past `AppRouter.openAsk`'s own refusal, so a test sees the prompt refuse it by itself.
+    static var askOutside: Bool { defaults.bool(forKey: "askOutside") }
+    /// `-askApp uniswap`: the prompt opens with that app picked in its strip.
+    static var askApp: String? { defaults.string(forKey: "askApp")?.lowercased() }
+    // END lane ask
+
+    // BEGIN the asset page's trade (2026-12-08)
+    /// `-chartIntent YES` (with `-chart BTC`): the chart's trade sheet opens by itself.
+    static var chartIntent: Bool { defaults.bool(forKey: "chartIntent") }
+    /// `-intentSide sell`: the sheet opens on Sell. `-intentAmount 50`: with those digits typed.
+    static var intentSide: String? { defaults.string(forKey: "intentSide")?.lowercased() }
+    static var intentAmount: String? { defaults.string(forKey: "intentAmount") }
+    /// `-intentGo YES`: "See how" is pressed once the sheet is up.
+    static var intentGo: Bool { defaults.bool(forKey: "intentGo") }
+    /// `-intentOpen spot:uniswap:8453` (with `-intentGo YES`): that way is open on its details.
+    /// Slice 2: on a fixture or a stand-in wallet, that way's "Review in the app" opens the
+    /// trade sheet from two real builds (`TradeDemo.market`): `-intentAmount 25` on Buy fits
+    /// the buy; on Sell, Max fits the sale. Any other size is refused by the guard, as it should be.
+    static var intentOpen: String? { defaults.string(forKey: "intentOpen") }
+    /// `-intentFixture sample|unquoted|perponly|empty|hostile|waiting|offline|down|nomarket`:
+    /// the sheet answers from that made-up route table. Nothing is sent anywhere.
+    static var intentFixture: String? { defaults.string(forKey: "intentFixture")?.lowercased() }
+    /// `-intentLive YES` (without `-intentFixture`): a stand-in launch reads the real route
+    /// table. The stand-in wallet's made-up address is never sent with it.
+    static var intentLive: Bool { defaults.bool(forKey: "intentLive") }
+    /// `-intentDelay 2`: seconds a fixture waits before it answers (default 0.5).
+    static var intentDelay: Double? { defaults.object(forKey: "intentDelay") == nil ? nil : max(0, min(defaults.double(forKey: "intentDelay"), 30)) }
+    /// `-intentProbe YES`: "Continue on pantessa.com" records where it would lead and does
+    /// not leave the app, and what the sheet asked the site for is readable by a UI test.
+    static var intentProbe: Bool { defaults.bool(forKey: "intentProbe") }
+    // END the asset page's trade
 }
 #endif

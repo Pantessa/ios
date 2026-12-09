@@ -1,0 +1,44 @@
+{
+  "address": "0x7eca937acc3e65a7f12bf50dba2015e551ab261c",
+  "totalUsd": 56.37,
+  "chains": [
+    { "id": 8453, "key": "base", "name": "Base", "short": "Base", "color": "#0052ff", "totalUsd": 19.7,
+      "nativeEth": 0.004213, "nativeUsd": 7.2, "gas": "ok", "gasSymbol": "ETH", "gasUnits": 0.004213,
+      "holdings": [
+        { "symbol": "ETH", "address": "0x0000000000000000000000000000000000000000", "balance": "0.004213", "priceUsd": 1709.897702, "valueUsd": 7.2, "native": true, "chain": "Base" },
+        { "symbol": "USDC", "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", "balance": "12.5", "priceUsd": 1, "valueUsd": 12.5, "chain": "Base" },
+        { "symbol": "UNI", "address": "0xc3de830ea07524a0761646a6a4e4be0e114a3c83", "balance": "0.000911954998260387", "priceUsd": 4.946269895922178, "valueUsd": 0, "chain": "Base" },
+        { "symbol": "Visit claim-rewards.example to claim", "address": "0x1111111111111111111111111111111111111111", "balance": "1000", "priceUsd": null, "valueUsd": null, "chain": "Base" }
+      ] },
+    { "id": 1, "key": "ethereum", "name": "Ethereum", "short": "Ethereum", "color": "#627eea", "totalUsd": 36.06,
+      "nativeEth": 0.02109036198732631, "nativeUsd": 36.06, "gas": "ok", "gasSymbol": "ETH", "gasUnits": 0.02109036198732631,
+      "holdings": [
+        { "symbol": "ETH", "address": "0x0000000000000000000000000000000000000000", "balance": "0.02109036198732631", "priceUsd": 1709.897702, "valueUsd": 36.06, "native": true, "chain": "Ethereum" }
+      ] },
+    { "id": 42161, "key": "arbitrum", "name": "Arbitrum", "short": "Arbitrum", "color": "#1b4add", "totalUsd": 0,
+      "nativeEth": 0, "nativeUsd": 0, "gas": "empty", "gasSymbol": "ETH", "gasUnits": 0, "holdings": [] },
+    { "id": 4663, "key": "robinhood", "name": "Robinhood Chain", "short": "Robinhood", "color": "#ccff00", "totalUsd": 0.61,
+      "nativeEth": 0, "nativeUsd": 0, "gas": "none", "gasSymbol": "ETH", "gasUnits": 0,
+      "holdings": [
+        { "symbol": "AAPL", "address": "0xaf3d76f1834a1d425780943c99ea8a608f8a93f9", "balance": "0.001783566522690647", "priceUsd": 352.66, "valueUsd": 0.61, "chain": "Robinhood Chain",
+          "actions": [ { "label": "Buy more AAPL", "prompt": "Buy $10 of AAPL on Robinhood Chain" } ] },
+        { "symbol": "USDG", "address": "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168", "balance": "1204.5", "priceUsd": 1, "valueUsd": 1204.5, "chain": "Robinhood Chain" }
+      ], "unread": true }
+  ],
+  "activity": [
+    { "hash": "0x9987ea97dfac47f6b09b28b582996823102821628d934ba4db94ad6d66551709", "chain": "Robinhood Chain", "direction": "in",
+      "asset": "$USDG", "amount": "10", "counterparty": "0x2fb9…e574", "timestamp": 1795121628,
+      "explorerUrl": "https://robinhoodchain.blockscout.com/tx/0x9987ea97dfac47f6b09b28b582996823102821628d934ba4db94ad6d66551709" },
+    { "hash": "0xd56b40169fd03cc63c7f4ec87fb524e926972de5d76c06a633bc078e487b3806", "chain": "Base", "direction": "out",
+      "asset": "USDC", "amount": "5", "counterparty": "0xcaf6…5cb2", "timestamp": 0,
+      "explorerUrl": "javascript:alert(1)" },
+    { "hash": "0x19eed4dc26a9deeb1592a294e300a249a468851d5eab9bb8a2996c7660699ffc", "chain": "Ethereum", "direction": "in",
+      "asset": "Claim 5000 USDC at evil.example", "amount": "5000", "counterparty": "0xcaf6…5cb2", "timestamp": 1794932810,
+      "explorerUrl": "http://evil.example/tx" }
+  ],
+  "ethUsd": 1709.897702,
+  "flags": [ { "id": "no-gas-4663", "kind": "no-gas", "chainId": 4663, "chainName": "Robinhood Chain", "tone": "warn", "title": "t", "detail": "d", "actions": [] } ],
+  "sources": ["rpc", "alchemy"],
+  "failedChains": ["Optimism"],
+  "updatedAt": "2026-12-01T11:03:35.177Z"
+}

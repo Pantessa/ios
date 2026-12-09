@@ -1,0 +1,13 @@
+{
+  "reply": "**Swap 5 USDC for ETH on Base.** The route is checked and ready.",
+  "txRequest": {
+    "chainId": 8453,
+    "to": "0x0000000000000000000000000000000000000001",
+    "data": "0x",
+    "value": "0x0"
+  },
+  "guardrails": {
+    "valueUsd": 5
+  },
+  "buildPath": "native-swap"
+}

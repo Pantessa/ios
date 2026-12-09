@@ -7,6 +7,9 @@ struct PantessaApp: App {
     @State private var links = LinksStore()
     // Onboarding (lane onboarding): first-run flows and market links.
     @State private var onboarding = Onboarding()
+    // BEGIN lane reach (squad ios-act): the Home Screen "Ask" action needs an app delegate.
+    @UIApplicationDelegateAdaptor(ReachAppDelegate.self) private var reach
+    // END lane reach
 
     init() {
         // Lane extras: Geist labels on the system tab bar.
@@ -96,13 +99,25 @@ struct PantessaApp: App {
                 }
                 #endif
                 // END lane history
+                // BEGIN lane talk (squad ios-seamless): `-talk "<question>"` covers the app with the
+                // Talk screen alone (debug only). This line is the harness's one way up: the
+                // launch hook it replaced (`Talk/TalkBoot.m`) is deleted.
+                #if DEBUG
+                .overlay {
+                    if let question = DebugLaunch.talk { TalkHarness(question: question) }
+                }
+                #endif
+                // END lane talk
         }
     }
 }
 
 struct RootView: View {
+    /// Where a person is. Markets and Wallet are the tabs in the bar. Links and About are
+    /// not tabs any more (squad ios-seamless): they are pages behind the left menu, and
+    /// `router.tab = .links` opens that page over the app (`ShellFrame`).
     enum Tab: String {
-        case markets, links, about
+        case markets, wallet, links, about
     }
 
     @Environment(Account.self) private var account
@@ -113,17 +128,16 @@ struct RootView: View {
     #if DEBUG
     @State private var debugFlow = DebugLaunch.accountFlowReason != nil
     #endif
-    /// Lane join: THE app's in-app sign-in, the wallet. Nil (nothing made, nothing
-    /// injected, the three buttons open the web sheet) unless `Features.wallet` is on.
+    /// Lane join: THE app's in-app sign-in, the wallet. In every build.
     @State private var walletSignIn: WalletSignIn? = RootView.makeWalletSignIn()
     /// What the account flow is given: the wallet, or in a debug launch the stand-in.
     @State private var native: (any NativeSignIn)? = RootView.makeNative()
 
     static func makeWalletSignIn() -> WalletSignIn? {
-        guard Features.wallet else { return nil }
         #if DEBUG
-        // `-walletPreview ready|mfa|signedout`: the same AppWallet on a backend that talks to nothing.
-        if let mode = DebugLaunch.walletPreview {
+        // `-walletPreview ready|mfa|signedout`, and a simulator with no `-wallet YES`
+        // (`Features.walletStandIn`): the same AppWallet on a backend that talks to nothing.
+        if let mode = Features.walletStandIn {
             return WalletSignIn(wallet: AppWallet(isOn: { true }, makeBackend: { PreviewWalletBackend(mode) }))
         }
         #endif
@@ -131,7 +145,6 @@ struct RootView: View {
     }
 
     private static func makeNative() -> (any NativeSignIn)? {
-        guard Features.wallet else { return nil }
         #if DEBUG
         // `-accountFlowNative email|code|working|failed|…`: a stand-in that never talks to anything.
         if let name = DebugLaunch.accountFlowNative { return PreviewNativeSignIn(name) }
@@ -139,21 +152,35 @@ struct RootView: View {
         return nil
     }
 
-    @State private var tab: Tab = {
+    /// Squad ios-act: every "take me to that screen" goes through the router.
+    @State private var router: AppRouter = {
         #if DEBUG
-        if let raw = DebugLaunch.tab, let tab = Tab(rawValue: raw) { return tab }
+        // `-tab links|about` opens that page; `-menu YES` opens the left menu at launch.
+        if let raw = DebugLaunch.tab, let tab = Tab(rawValue: raw) {
+            let router = AppRouter(tab: tab)
+            router.menu = DebugLaunch.menu
+            return router
+        }
+        if DebugLaunch.menu {
+            let router = AppRouter()
+            router.menu = true
+            return router
+        }
         #endif
-        return .markets
+        return AppRouter()
     }()
+    /// The tab on screen lives in the router.
+    private var tab: Tab {
+        get { router.tab }
+        nonmutating set { router.tab = newValue }
+    }
+    /// Squad ios-act: ONE read of what the wallet holds, shared by the Wallet tab and any
+    /// screen that says what is yours.
+    @State private var walletStore: WalletStore? = WalletStore.forApp()
 
     /// Lane extras: our own glyph (filled when picked), the system bar does the rest.
-    private func tabLabel(_ title: String, _ glyph: TabGlyph) -> some View {
-        let picked: Bool = switch glyph {
-        case .markets: tab == .markets
-        case .links: tab == .links
-        case .about: tab == .about
-        }
-        return Label { Text(title) } icon: { Image(uiImage: glyph.image(filled: picked)) }
+    private func tabLabel(_ title: String, _ glyph: TabGlyph, picked: Bool) -> some View {
+        Label { Text(title) } icon: { Image(uiImage: glyph.image(filled: picked)) }
     }
 
     /// Every link the app receives. `t/<SYM>` opens a chart and `x/<handle>/<SYM>`
@@ -161,7 +188,7 @@ struct RootView: View {
     /// to the account exactly as before, which ignores what it does not know.
     private func route(_ url: URL) {
         // BEGIN lane wallet-core: the wallet's sign-in sheet coming back through the app,
-        // `<bundle id>://cdp-oauth-callback` only, and only while the wallet switch is on.
+        // `<bundle id>://cdp-oauth-callback` only.
         // fix-ios #3: the callback URL is always consumed here; the wallet honours it only
         // while a sign-in it started is pending, and drops it silently otherwise.
         if AppWallet.isOAuthCallback(url) {
@@ -169,6 +196,13 @@ struct RootView: View {
             return
         }
         // END lane wallet-core
+        // BEGIN lane reach (squad ios-act): `pantessa://ask?q=<sentence>` types the words into
+        // the Ask prompt and never runs them.
+        if let ask = AskLink(url: url) {
+            router.open(ask)
+            return
+        }
+        // END lane reach
         if let link = MarketLink(url: url) {
             tab = .markets
             onboarding.arrive(link)
@@ -178,22 +212,33 @@ struct RootView: View {
     }
 
     var body: some View {
-        TabView(selection: $tab) {
-            MarketsView()
-                .tabItem { tabLabel("Markets", .markets) }
-                .tag(Tab.markets)
-            LinksView()
-                .tabItem { tabLabel("Links", .links) }
-                .tag(Tab.links)
-            AboutView()
-                .tabItem { tabLabel("About", .about) }
-                .tag(Tab.about)
+        // The bar holds what a person does: Markets and Wallet. The account, Links and
+        // About are in the left menu (`ShellFrame` draws it, and the pages behind it).
+        ShellFrame(start: router.tab, menu: router.menu) { selection in
+            TabView(selection: selection) {
+                MarketsView()
+                    .tabItem { tabLabel("Markets", .markets, picked: selection.wrappedValue == .markets) }
+                    .tag(Tab.markets)
+                // Wallet tab: balances, send and receive.
+                WalletTabView()
+                    .tabItem { tabLabel("Wallet", .wallet, picked: selection.wrappedValue == .wallet) }
+                    .tag(Tab.wallet)
+            }
         }
+        // The prompt's one presenter (squad ios-seamless): every `router.openAsk`, from the
+        // bar's Return, an app's sentence, a link or the Home Screen action, is answered
+        // here, over whatever is on screen (a tab, a chart, the menu, Links or About).
+        // No screen needs an Ask icon for the prompt to open on it.
+        .answersAsk()
         // MARK: Onboarding (lane onboarding) ---------------------------------
         // `pantessa://t/ETH` or `pantessa://x/<handle>/ETH`: straight to that chart.
         // Everything else as before: `pantessa://pair?code=…` from the Camera app,
         // or the sign-in page coming back outside the sign-in sheet.
         .onOpenURL { url in route(url) }
+        // BEGIN lane reach (squad ios-act): the Home Screen action and the intents leave a
+        // request in the inbox (the prompt, or a chart); the router shows it.
+        .reachInbox()
+        // END lane reach
         #if DEBUG
         // Lane extras: `-open pantessa://x/dcinvestor/ETH` runs the same routing
         // a link does (the simulator's "Open in Pantessa?" prompt cannot be pressed).
@@ -253,10 +298,11 @@ struct RootView: View {
         // `-accountFlow <reason>`: the flow as a sheet.
         .accountFlow(isPresented: $debugFlow, reason: DebugLaunch.accountFlowReason ?? .manual)
         #endif
-        // Lane join: the wallet joins the one account flow, switch on only. When off
-        // both are nil: nothing is injected and no CDP client is ever made.
+        // Lane join: the wallet joins the one account flow.
         .nativeSignIn(native ?? walletSignIn)
         .environment(walletSignIn?.wallet)
+        .environment(router)
+        .environment(walletStore)
         .task {
             // A relaunch brings the wallet session back with no screen; the account
             // stays connected whatever Coinbase says (read-only needs only the token).

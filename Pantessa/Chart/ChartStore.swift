@@ -60,14 +60,29 @@ final class ChartStore {
 
     private let api: APIClient
 
+    // BEGIN live price (2026-12-08)
+    /// Trades are arriving from the venue's own stream right now: `quote.last` and the newest
+    /// candle follow them, and a poll (an older price by the time it lands) does not undo them.
+    private(set) var isLive = false
+    /// The venue's trade stream. Nil (tests, the debug harnesses): the poll is all there is.
+    @ObservationIgnored private let live: LiveSource?
+    /// The newest trade taken, kept to fold into a series a poll has just replaced.
+    @ObservationIgnored private var liveTick: LiveTick?
+    @ObservationIgnored private var lastFold = Date.distantPast
+    /// The price moves at most this often (seconds), the newest candle at most every `foldBeat`.
+    nonisolated static let liveBeat: TimeInterval = 0.25
+    nonisolated static let foldBeat: TimeInterval = 1
+    // END live price
+
     init(symbol: String, quote: Quote? = nil, api: APIClient = .shared,
-         history: (any CandleHistorySource)? = nil, cap: Int = CandleHistory.cap) {
+         history: (any CandleHistorySource)? = nil, cap: Int = CandleHistory.cap, live: LiveSource? = nil) {
         self.symbol = symbol
         self.quote = quote
         self.api = api
         self.source = history ?? api
         self.cap = cap
         self.keepsSeries = history == nil
+        self.live = live
     }
 
     /// Lane qa: whether this store shares series through `ChartSeriesCache` (the app's stores
@@ -80,6 +95,13 @@ final class ChartStore {
     /// memory, not read again; a failing route waits longer each time (`Backoff`), never less
     /// than the 20 s poll.
     func run(timeframe: Timeframe) async {
+        // The venue's trades, beside the poll, for as long as this run lasts (the chart is on
+        // screen and the app is in front).
+        let following = Task { await followLive() }
+        defer {
+            following.cancel()
+            isLive = false
+        }
         var lastCandleRead = Date.distantPast
         if loadedTimeframe != timeframe {
             startClean()
@@ -104,8 +126,73 @@ final class ChartStore {
         }
     }
 
-    /// The live price poll. Nothing on the chart polls faster.
+    /// The live price poll. Nothing on the chart polls faster. (Since 2026-12-08 the venue's
+    /// own trade stream moves the price between polls: see `followLive`.)
     nonisolated static let quoteInterval: TimeInterval = 20
+
+    // BEGIN live price (2026-12-08)
+
+    /// Listens to the venue's trades for this market until cancelled. Waits for a quote (it
+    /// names the feed), opens the stream, and takes each trade; when the socket drops it waits
+    /// (longer each time, a minute at most) and opens another. A venue that does not list the
+    /// market, or answers with another market's prices, ends it: the poll carries on alone.
+    func followLive() async {
+        guard let live else { return }
+        var failures = 0
+        while !Task.isCancelled {
+            guard let quote else {
+                // The quote names the feed: until one is here there is nothing to follow.
+                try? await Task.sleep(for: .seconds(1))
+                continue
+            }
+            // A feed with no stream (a stock, an index): the poll is all there is.
+            guard let venue = LiveVenue.of(feed: quote.feed, symbol: symbol) else { return }
+            do {
+                for try await tick in live(venue) {
+                    guard accepts(tick, from: venue) else { throw LiveRefused(reason: "another market's price") }
+                    take(tick, from: venue)
+                    failures = 0
+                    try await Task.sleep(for: .seconds(Self.liveBeat))
+                }
+            } catch is LiveRefused {
+                isLive = false
+                return
+            } catch {}
+            isLive = false
+            if Task.isCancelled { return }
+            failures += 1
+            try? await Task.sleep(for: .seconds(min(60, 2 * pow(2, Double(min(failures, 5))))))
+        }
+    }
+
+    /// The first trade of a stream must be near the polled price where the venue's spelling of
+    /// the market is a guess (`LiveVenue.firstTickTolerance`).
+    private func accepts(_ tick: LiveTick, from venue: LiveVenue) -> Bool {
+        guard !isLive, let tolerance = venue.firstTickTolerance, let polled = quote?.last, polled > 0 else { return true }
+        return abs(tick.price - polled) / polled <= tolerance
+    }
+
+    /// One trade: the price now, and the newest candle at most once a `foldBeat`.
+    /// Internal (not private) for the tests.
+    func take(_ tick: LiveTick, from venue: LiveVenue, now: Date = Date()) {
+        isLive = true
+        liveTick = tick
+        if let held = quote, held.last != tick.price { quote = held.with(last: tick.price, at: tick.time) }
+        if now.timeIntervalSince(lastFold) >= Self.foldBeat, foldLive(venue: venue) { lastFold = now }
+    }
+
+    /// Puts the newest trade into the newest candle, when the candles come from the same
+    /// venue as the trades (a fallback tape is another market's worth of prices).
+    @discardableResult
+    private func foldLive(venue: LiveVenue? = nil) -> Bool {
+        guard isLive, phase == .loaded, let tick = liveTick, let timeframe = loadedTimeframe,
+              let venue = venue ?? LiveVenue.of(feed: quote?.feed, symbol: symbol), feed == venue.feed,
+              let folded = LiveCandle.fold(tick, into: candles, timeframe: timeframe)
+        else { return false }
+        candles = folded
+        return true
+    }
+    // END live price
 
     /// Bumped whenever `candles` is replaced by a new series (a new timeframe, a reload after
     /// the app slept, another feed), not when a poll merges or a page prepends. Candle indices
@@ -261,6 +348,8 @@ final class ChartStore {
     @discardableResult
     func loadCandles(_ timeframe: Timeframe) async -> Bool {
         let ok = await readCandles(timeframe)
+        // The poll's newest candle is seconds old: put the live trade back on top of it.
+        if ok { foldLive() }
         if ok { remember(read: true) }
         return ok
     }
@@ -367,7 +456,11 @@ final class ChartStore {
     @discardableResult
     private func loadQuote() async -> Bool {
         do {
-            if let fresh = try await api.quotes(for: [symbol])[symbol] { quote = fresh }
+            if let fresh = try await api.quotes(for: [symbol])[symbol] {
+                // While trades stream in, the polled price is the older one: take the poll's
+                // reference for the day's change and keep the live price.
+                if isLive, let tick = liveTick { quote = fresh.with(last: tick.price, at: tick.time) } else { quote = fresh }
+            }
             return true
         } catch {
             return false

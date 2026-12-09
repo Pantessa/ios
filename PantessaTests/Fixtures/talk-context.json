@@ -1,0 +1,29 @@
+{
+  "reply": "Three proposals are open:\n\n1. Fund the grants round\n2. Raise the supply cap\n3. Renew the service provider",
+  "workingContext": {
+    "v": 1,
+    "age": 0,
+    "scope": {
+      "server": "snapshot-free",
+      "label": "Aave DAO",
+      "params": {
+        "space": "aavedao.eth"
+      }
+    },
+    "offers": {
+      "kind": "proposal",
+      "items": [
+        {
+          "n": 1,
+          "id": "0x01",
+          "title": "Fund the grants round"
+        },
+        {
+          "n": 2,
+          "id": "0x02",
+          "title": "Raise the supply cap"
+        }
+      ]
+    }
+  }
+}

@@ -10,6 +10,11 @@ import LocalAuthentication
 // allow-list, calldata reading, freshness, intent binding), then device
 // authentication, and only then returns a permit for exactly that transaction.
 // There is no debug bypass of authentication anywhere in this file.
+//
+// Wallet tab (2026-12-01): a second door, `issue(forTransfer:)`, for a plain send of
+// ETH or USDC on Base (Debug builds only). Same order: the verifier (`TransferGuard`,
+// which builds the transaction and reads it back), device authentication, then a permit
+// for exactly that transaction. These two functions are the only ways to get one.
 
 /// Proof that the verifier passed this exact transaction. Cannot be made outside this file.
 struct SendPermit: Equatable, Sendable {
@@ -129,4 +134,44 @@ enum SendGuard {
             throw SendGuardError.refused(refusal)
         }
     }
+}
+
+// MARK: - A plain send (wallet tab)
+
+extension SendGuard {
+    /// What the system sheet says for a send: the amount and where it goes.
+    static func reason(for reading: TransferReading) -> String { reading.line }
+
+    /// The single way to get a `SendPermit` for a send: verify (the guard builds the
+    /// transaction and reads it back), authenticate, then a permit bound to exactly
+    /// that transaction. Nothing in a send changes with time, so there is no second
+    /// verify after Face ID as there is for a swap.
+    static func issue(
+        forTransfer intent: TransferIntent,
+        verifier: TransferGuard,
+        balances: TransferBalances,
+        authenticator: DeviceAuthenticator
+    ) async throws -> (permit: SendPermit, reading: TransferReading) {
+        let reading: TransferReading
+        do {
+            reading = try verifier.verify(intent, balances: balances)
+        } catch let refusal as TransferRefusal {
+            throw TransferGuardError.refused(refusal)
+        }
+        do {
+            try await authenticator.authenticate(reason: reason(for: reading))
+        } catch let problem as DeviceAuthProblem {
+            throw TransferGuardError.notAuthenticated(problem)
+        } catch {
+            throw TransferGuardError.notAuthenticated(.failed)
+        }
+        return (SendPermit(tx: reading.tx), reading)
+    }
+}
+
+enum TransferGuardError: Error, Equatable {
+    /// The verifier refused the send.
+    case refused(TransferRefusal)
+    /// Face ID / passcode did not pass, or the device cannot ask for it.
+    case notAuthenticated(DeviceAuthProblem)
 }
