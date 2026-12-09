@@ -18,8 +18,9 @@ permissions:
 jobs:
   test:
     name: Unit tests and Release build
-    # macos-latest stops at Xcode 26, whose compiler gives up type-checking
-    # AccountFlow.swift. The app is built with Xcode 27, on this image.
+    # GitHub's newest Mac image. Its newest Xcode (26.6 on 2026-12-09) is older
+    # than the one the app is built with (27), so CI also guards that the app
+    # still compiles a release behind.
     runs-on: macos-26
     timeout-minutes: 30
     steps:
