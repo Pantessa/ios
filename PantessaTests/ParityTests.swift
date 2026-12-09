@@ -135,7 +135,8 @@ private final class StubLookup: @unchecked Sendable {
 
     @Test func aCancelledPauseAsksNothing() async {
         let stub = StubLookup(["SKY": quote(chartable: true)])
-        let live = LiveSearch(pause: .seconds(5)) { try await stub($0) }
+        // An hour, so a slow CI runner cannot reach the end of the pause before the cancel.
+        let live = LiveSearch(pause: .seconds(3600)) { try await stub($0) }
         let task = Task { await live.update(text: "SKY", catalog: catalog) }
         try? await Task.sleep(for: .milliseconds(50))
         task.cancel()
