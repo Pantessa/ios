@@ -18,13 +18,16 @@ permissions:
 jobs:
   test:
     name: Unit tests and Release build
-    runs-on: macos-latest
+    # macos-latest stops at Xcode 26, whose compiler gives up type-checking
+    # AccountFlow.swift. The app is built with Xcode 27, on this image.
+    runs-on: macos-26
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
       - name: Use the newest Xcode on the runner
         run: |
+          ls -d /Applications/Xcode_*.app
           XCODE=$(ls -d /Applications/Xcode_*.app | grep -vi beta | sort -V | tail -1)
           sudo xcode-select -s "$XCODE/Contents/Developer"
           xcodebuild -version
@@ -53,7 +56,9 @@ jobs:
           xcodebuild -project Pantessa.xcodeproj -scheme Pantessa -configuration Debug \
             -destination "id=$SIM_UDID" -derivedDataPath build/dd \
             CODE_SIGNING_ALLOWED=NO \
-            test -only-testing:PantessaTests | tail -n 200
+            test -only-testing:PantessaTests > unit.log 2>&1 || {
+              grep -E " error: |failed|Fail" unit.log | head -n 80; tail -n 60 unit.log; exit 1; }
+          grep -E "Executed|Test run with|passed after|failed after" unit.log | tail -n 5
 
       - name: Release build compiles
         run: |
