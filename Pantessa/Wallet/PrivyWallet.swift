@@ -13,7 +13,7 @@ final class PrivyWallet: WalletBackend, @unchecked Sendable {
     /// web app's): App settings > Basics for the app ID, App settings > Clients for the
     /// client ID. Empty until they are filled in: the wallet then answers "could not start"
     /// and nothing from Privy is made.
-    static let appId = ""
+    static let appId = "cmxg0h87y01cj0gk0niltld5y"
     static let appClientId = ""
 
     /// The scheme Privy's Google sheet returns on. It must be an allowed URL scheme of the
