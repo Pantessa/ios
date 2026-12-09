@@ -149,6 +149,11 @@ struct AccountFlow: View {
     }
 
     var body: some View {
+        reactions(page)
+    }
+
+    // Split from `body` so Xcode 26's compiler (CI's) type-checks it in time.
+    private var page: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 if showsConnected {
@@ -170,9 +175,15 @@ struct AccountFlow: View {
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(isPresented: $showPair) { PairView() }
         .navigationDestination(isPresented: $showKey) { AccessKeyView() }
+    }
+
+    private func reactions(_ page: some View) -> some View {
+        page
         .onChange(of: account.activity) { old, new in
             // The sheet went away with no code and no problem: the person closed it.
-            sheetClosed = old == .waitingForSignIn && new == .idle && account.problem == nil && !account.isConnected
+            let wasWaiting: Bool = old == .waitingForSignIn && new == .idle
+            let nothingWrong: Bool = account.problem == nil && !account.isConnected
+            sheetClosed = wasWaiting && nothingWrong
         }
         .onChange(of: account.isConnected) { _, isConnected in
             if isConnected {
