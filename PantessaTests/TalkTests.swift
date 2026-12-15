@@ -276,7 +276,7 @@ struct TalkAnswerTests {
     func anAnswerWithSomethingToSignKeepsOnlyTheFactOfIt(_ name: String, _ step: TalkSiteStep) throws {
         let answer = try answer(name)
         #expect(answer.site == step)
-        #expect(!step.title.isEmpty && step.detail.contains("pantessa.com"))
+        #expect(!step.title().isEmpty && step.detail.contains("pantessa.com"))
         // Nothing of the payload survives: the answer is words, a kind and no more.
         let kept = String(describing: answer)
         #expect(!kept.contains("0x0000000000000000000000000000000000000001"))

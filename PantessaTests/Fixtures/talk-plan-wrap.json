@@ -1,0 +1,16 @@
+{
+  "reply": "**Wrap 0.01 ETH to WETH on Base.** One transaction, checked and ready.",
+  "txRequest": {
+    "to": "0x4200000000000000000000000000000000000006",
+    "data": "0xd0e30db0",
+    "value": "10000000000000000",
+    "chainId": 8453,
+    "action": "wrap"
+  },
+  "guardrails": {
+    "ok": true,
+    "valueUsd": 31,
+    "checks": []
+  },
+  "buildPath": "native-wrap"
+}

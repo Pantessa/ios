@@ -9,7 +9,9 @@ import Foundation
 // WHAT NEVER LEAVES: the account's `yfa_` token, an access key, a cookie, a signature.
 // The route does not read the token, so nothing here ever takes one as a parameter.
 //
-// Nothing here signs, builds or opens anything. An answer is data to show.
+// Nothing here signs, builds or opens anything. An answer is data to show. The one thing
+// read out of an answer beyond its words is a wish (`PlanWire`, through `TalkAnswer.read`),
+// and only for the wallet address this very request carried.
 
 /// What carries a turn to the site. Injected, so a test never touches the network.
 protocol TalkTransport: Sendable {
@@ -170,11 +172,17 @@ struct TalkClient: Sendable {
     /// so tests and screenshots still see the whole body.
     static func sendsWallet(live: Bool, madeUpWallet: Bool) -> Bool { !(live && madeUpWallet) }
 
+    /// The turn as it leaves: the stand-in wallet's address taken out on the live site.
+    func leaving(_ asked: TalkAsk) -> TalkAsk {
+        var ask = asked
+        if !Self.sendsWallet(live: transport is TalkLive, madeUpWallet: madeUpWallet) { ask.walletAddress = nil }
+        return ask
+    }
+
     /// The request for a turn. JSON in, JSON out. No `Authorization`, no cookie: the
     /// route is public and metered by address, and the phone's token is not for it.
     func request(for asked: TalkAsk) -> URLRequest {
-        var ask = asked
-        if !Self.sendsWallet(live: transport is TalkLive, madeUpWallet: madeUpWallet) { ask.walletAddress = nil }
+        let ask = leaving(asked)
         var request = URLRequest(url: base.appending(path: Self.path))
         request.httpMethod = "POST"
         request.cachePolicy = .reloadIgnoringLocalCacheData
@@ -186,7 +194,12 @@ struct TalkClient: Sendable {
         return request
     }
 
-    func ask(_ ask: TalkAsk) async throws -> TalkAnswer {
+    /// Ask one turn. `typed` is the last sentence the person typed in this conversation:
+    /// with it, and with the wallet address THIS request carried, an answer the phone's
+    /// recipes can do themselves is read into a wish (`PlanWire`). A turn that carried no
+    /// address (no wallet, or a stand-in wallet on the live site) never yields one.
+    /// `pressed`: this turn was a choice the person pressed; its sentence (the site's).
+    func ask(_ ask: TalkAsk, typed: String? = nil, pressed: String? = nil) async throws -> TalkAnswer {
         let data: Data
         let response: HTTPURLResponse
         do {
@@ -209,7 +222,8 @@ struct TalkClient: Sendable {
         case 500...: throw TalkFailure.down
         default: throw TalkFailure.refused(response.statusCode)
         }
-        guard data.count <= Self.answerMax, let answer = TalkAnswer.read(data) else { throw TalkFailure.unreadable }
+        let wallet = TalkBody.address(leaving(ask).walletAddress)
+        guard data.count <= Self.answerMax, let answer = TalkAnswer.read(data, wallet: wallet, typed: typed, pressed: pressed) else { throw TalkFailure.unreadable }
         return answer
     }
 }
