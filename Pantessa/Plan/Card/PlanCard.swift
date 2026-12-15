@@ -56,6 +56,9 @@ private struct PlanCardHost: View {
     var body: some View {
         PlanCardBody(model: model, inSheet: false, onDone: onDone, close: nil)
             .cutCard(padding: 16)
+            // Whatever sheet the card stands in (the conversation's) cannot be swiped away
+            // while a step is in flight: busy is set before any task runs (security L9).
+            .interactiveDismissDisabled(model.isBusy)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("plan.card")
     }

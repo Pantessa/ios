@@ -261,7 +261,8 @@ final class PlanCardUITests: XCTestCase {
         XCTAssertEqual(el("plan.leaves").label, "Leaves, 50.25 USDC in Morpho")
         XCTAssertEqual(el("plan.arrives").label, "Arrives, 50.25 USDC")
         XCTAssertFalse(el("plan.rate").exists)
-        XCTAssertEqual(el("plan.mosaic").value as? String ?? "", "Step 1 of 1: " + (el("plan.mosaic").value as? String ?? "").dropFirst("Step 1 of 1: ".count))
+        // The chain already has the position: one step, no approval.
+        XCTAssertTrue((el("plan.mosaic").value as? String ?? "").hasPrefix("Step 1 of 1: "))
     }
 
     /// With nothing in Morpho the recipe refuses in its own words, and the sheet offers Close.
