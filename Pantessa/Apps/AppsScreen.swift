@@ -182,6 +182,8 @@ struct AppPage: View {
     var swap: (() -> Void)? = nil
 
     @Environment(AppRouter.self) private var router: AppRouter?
+    /// The app's one read of the wallet. Optional: a harness that shows the page by itself has none.
+    @Environment(WalletStore.self) private var wallet: WalletStore?
     @Environment(\.dynamicTypeSize) private var typeSize
 
     private var section: AppSection { store.section(app, for: address) }
@@ -196,7 +198,14 @@ struct AppPage: View {
     /// The wallet's own sentences first, then the app's starters. Shown once the read is
     /// over, so a row never changes under a thumb.
     private var asks: [AppAsk] {
-        AppStarters.asks(for: app, live: section.asks, limit: AppTile.askLimit)
+        Moves.others(AppStarters.asks(for: app, live: section.asks, limit: AppTile.askLimit), beside: moves)
+    }
+
+    /// Squad ios-plan: the sentences the phone can sign itself, composed from what this
+    /// wallet holds and has here (`Moves`). They lead. An app with no recipe has none, and
+    /// its page is as it was.
+    private var moves: [Move] {
+        MovesStore.shared.moves(forApp: app.id, in: wallet?.view, address: address)
     }
 
     var body: some View {
@@ -233,11 +242,11 @@ struct AppPage: View {
                     // ask either, gets a line.
                     if failed, cards.isEmpty {
                         line(AppsStore.failedSentence)
-                    } else if cards.isEmpty, asks.isEmpty {
+                    } else if cards.isEmpty, asks.isEmpty, moves.isEmpty {
                         line(Self.nothing)
                     }
                     ForEach(cards) { tile in card(tile) }
-                    if !asks.isEmpty { sentences }
+                    if !asks.isEmpty || !moves.isEmpty { sentences }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -255,7 +264,10 @@ struct AppPage: View {
         }
         // The page reads for itself: the list's own read stops when this page covers it.
         .refreshable { await store.load(address, fresh: true) }
-        .task(id: address) { await store.load(address) }
+        .task(id: address) {
+            await store.load(address)
+            await MovesStore.shared.load(address)
+        }
     }
 
     static let nothing = "Nothing to show for this wallet."
@@ -335,6 +347,9 @@ struct AppPage: View {
         VStack(alignment: .leading, spacing: 0) {
             // Rows above end on a hairline of their own: one line between, not two.
             if cards.last?.rows.isEmpty ?? true { Hairline().padding(.bottom, 8) }
+            ForEach(moves) { move in
+                MoveSentence(move: move) { type(AppAsk(label: move.title, prompt: move.title)) }
+            }
             ForEach(asks) { ask in
                 SentenceButton(ask.label) { type(ask) }
                     .accessibilityHint("Types this into Ask")

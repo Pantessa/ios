@@ -1,0 +1,118 @@
+import SwiftUI
+
+// Squad ios-plan, lane moves. How a move and a finished plan are drawn. Each is one row in
+// a list that was already there: nothing here is a new kind of surface.
+
+/// The quiet word beside a sentence the phone can sign itself: the same word, in the same
+/// type, as the Intent sheet's in-app way (`IntentWay.tag`, `IntentSheet`).
+struct InAppTag: View {
+    static let text = "In the app"
+
+    var body: some View {
+        Text(Self.text).font(.mono(.caption)).foregroundStyle(Palette.muted).lineLimit(1)
+    }
+}
+
+/// A move on a holding's page: the app's mark and the sentence, drawn as the page's other
+/// row ("See the chart") is drawn. Pressing it types the sentence into the prompt.
+struct MoveRow: View {
+    let move: Move
+    let action: () -> Void
+
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                if let app = move.catalogApp { AppMark(app: app, size: 28) }
+                Text(move.title)
+                    .font(.ui(.body))
+                    .foregroundStyle(Palette.text)
+                    .lineLimit(typeSize.isAccessibilitySize ? 4 : 2)
+                    .multilineTextAlignment(.leading)
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.right").font(.footnote).foregroundStyle(Palette.muted)
+                    .accessibilityHidden(true)
+            }
+            .frame(minHeight: 48)
+        }
+        .buttonStyle(WalletRowButtonStyle())
+        .accessibilityLabel(move.title)
+        .accessibilityHint("Types this into Ask")
+        .accessibilityIdentifier("holding-move")
+    }
+}
+
+/// A move on an app's page: the sentence as every sentence there is drawn (`SentenceButton`),
+/// with the tag after it.
+struct MoveSentence: View {
+    let move: Move
+    let action: () -> Void
+
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        Button(action: action) {
+            // Under the sentence at the largest text sizes, so neither is cut.
+            let row = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+                : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
+            row {
+                Text(move.title)
+                    .lineLimit(typeSize.isAccessibilitySize ? 4 : 2)
+                    .multilineTextAlignment(.leading)
+                InAppTag()
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .buttonStyle(CutButtonStyle(.quiet, flush: true))
+        .accessibilityLabel("\(move.title), \(InAppTag.text)")
+        .accessibilityHint("Types this into Ask")
+        .accessibilityIdentifier("app-move")
+    }
+}
+
+/// A finished plan in the wallet's activity: the sentence is the receipt.
+struct PlanReceiptRow: View {
+    let receipt: PlanReceipt
+
+    var body: some View {
+        if let link = MovesActivity.link(receipt) {
+            Link(destination: link) { row(linked: true) }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("wallet-activity-plan")
+        } else {
+            row(linked: false)
+                .accessibilityIdentifier("wallet-activity-plan")
+        }
+    }
+
+    private func row(linked: Bool) -> some View {
+        HStack(spacing: 12) {
+            Group {
+                if let app = AppCatalog.app(receipt.app) {
+                    AppMark(app: app, size: 24)
+                } else {
+                    Image(systemName: "arrow.left.arrow.right")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(Palette.muted)
+                }
+            }
+            .frame(width: 24)
+            .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(MovesActivity.title(receipt)).font(.ui(.body)).foregroundStyle(Palette.text)
+                    .lineLimit(2).multilineTextAlignment(.leading)
+                Text(MovesActivity.detail(receipt)).font(.mono(.caption)).foregroundStyle(Palette.muted)
+            }
+            Spacer(minLength: 8)
+            if linked {
+                Image(systemName: "arrow.up.right").font(.footnote).foregroundStyle(Palette.muted)
+                    .accessibilityHidden(true)
+            }
+        }
+        .frame(minHeight: 56)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+    }
+}
