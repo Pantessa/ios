@@ -9,10 +9,16 @@ import Observation
 struct PlanCardDoors: Sendable {
     var make: @Sendable (PlanWish, String?) async -> Result<Plan, PlanRefusal>
     var rate: @Sendable (PlanWish) async -> Double?
+    /// The door's own sentence for a plan: what Face ID will say, and the card's display
+    /// line (security L1). Nil: the door would refuse this plan, and the card offers no
+    /// button for it. The default writes the same sentence from the last step's reading,
+    /// for a plan made by hand (a test, the Debug demo) that no recipe would read back.
+    var sentence: @Sendable (Plan) -> String? = { PlanFace.line($0) }
 
     static let live = PlanCardDoors(
         make: { wish, wallet in await PlanMaker.make(wish, wallet: wallet, chain: PlanChain.live) },
-        rate: { wish in await PlanRecipes.recipe(for: wish)?.rate(for: wish, chain: PlanChain.live) }
+        rate: { wish in await PlanRecipes.recipe(for: wish)?.rate(for: wish, chain: PlanChain.live) },
+        sentence: { SendGuard.sentence(for: $0) }
     )
 }
 
@@ -73,8 +79,11 @@ final class PlanCardModel: Identifiable {
     /// The display line: the plan's own, and before there is a plan the phone's own
     /// sentence for the wish. Never the person's words, never anybody else's.
     var line: String {
-        plan?.line ?? PlanWords.sentence(wish.verb, app: wish.app, token: wish.token, amount: wish.amount)
+        doorLine ?? plan.map(PlanFace.line) ?? PlanWords.sentence(wish.verb, app: wish.app, token: wish.token, amount: wish.amount)
     }
+
+    /// The door's sentence for the plan on the card, asked when the plan was made.
+    private var doorLine: String?
 
     /// A step is in flight: nothing closes the sheet.
     var isBusy: Bool { signing || (runner.map { PlanFace.inFlight($0.phase) } ?? false) }
@@ -95,6 +104,11 @@ final class PlanCardModel: Identifiable {
         return runner.plan.wallet.lowercased() != address?.lowercased()
     }
 
+    /// Nothing this card does is sent: a Debug demo made it, or its runner is the Debug
+    /// stand-in's script. The sheet wears the band; the card in a conversation says so in
+    /// one small line. Always false in a Release build.
+    var sendsNothing: Bool { isDemo }
+
     // MARK: Making
 
     /// Make the plan once, the first time the card is on screen.
@@ -111,6 +125,7 @@ final class PlanCardModel: Identifiable {
         let mine = generation
         stage = .making
         rate = nil
+        doorLine = nil
 
         let standing = await settled(wallet)
         guard mine == generation else { return }
@@ -124,7 +139,17 @@ final class PlanCardModel: Identifiable {
         case .failure(let refusal):
             stage = .refused(refusal)
         case .success(let plan):
+            // The door is asked before the person is: a plan it would refuse at Face ID is
+            // refused here, in the door's own words, and never gets a button.
+            guard let sentence = doors.sentence(plan) else {
+                stage = .refused(SendGuard.planUnread)
+                return
+            }
+            doorLine = sentence
             stage = .plan(PlanRunner(plan: plan, signer: wallet?.signer))
+            // A rate is what lending earns. On a withdraw, a wrap or an unwrap it would be
+            // a number about something the plan does not do, so it is not asked for.
+            guard PlanFace.asksRate(wish.verb) else { return }
             let rate = await doors.rate(wish)
             guard mine == generation else { return }
             self.rate = rate
@@ -162,7 +187,31 @@ final class PlanCardModel: Identifiable {
             await runner.sign()
         }
         signing = false
-        PlanShelf.let(go: self)
+        // A card is drawing the outcome: nothing more to keep. No card is (the conversation
+        // it stood in was closed): the outcome stays on the shelf until one draws it, so
+        // "the approval went through and nothing else was sent" is never said to nobody.
+        if onScreen > 0 { PlanShelf.let(go: self) }
+    }
+
+    // MARK: On screen (security L8)
+
+    /// How many cards are drawing this model now.
+    @ObservationIgnored private(set) var onScreen = 0
+    @ObservationIgnored private var told = false
+
+    /// A card is drawing this model. An outcome kept for want of a card has now been seen.
+    func appeared() {
+        onScreen += 1
+        if !isBusy { PlanShelf.let(go: self) }
+    }
+
+    func disappeared() { onScreen = max(0, onScreen - 1) }
+
+    /// The receipt to hand to the card's host, once and only once.
+    func receiptToTell() -> PlanReceipt? {
+        guard !told, let receipt else { return nil }
+        told = true
+        return receipt
     }
 
     #if DEBUG
@@ -182,20 +231,22 @@ final class PlanCardModel: Identifiable {
     #endif
 }
 
-/// The cards with a run in flight, by wish. A card in a conversation can leave the screen
-/// (the conversation is closed and opened again) while its plan is still being sent: the
-/// card that comes back for the same wish is given the same run, never a fresh "Hold to
-/// sign" for a plan already on its way.
+/// The cards with a run in flight, or with an outcome nobody has seen yet, by wish. A card
+/// in a conversation can leave the screen (the conversation is closed and opened again)
+/// while its plan is still being sent: the card that comes back for the same wish is given
+/// the same run and its outcome, never a fresh "Hold to sign" for a plan already on its
+/// way. Once a card has drawn the outcome it is let go, and the next card is a new one.
+/// In memory only: it lasts as long as the app is running.
 @MainActor
 enum PlanShelf {
-    private static var inFlight: [PlanWish: PlanCardModel] = [:]
+    private static var kept: [PlanWish: PlanCardModel] = [:]
 
-    static func keep(_ model: PlanCardModel) { inFlight[model.wish] = model }
+    static func keep(_ model: PlanCardModel) { kept[model.wish] = model }
 
     static func `let`(go model: PlanCardModel) {
-        if inFlight[model.wish] === model { inFlight[model.wish] = nil }
+        if kept[model.wish] === model { kept[model.wish] = nil }
     }
 
-    /// The run in flight for this wish, or a new card.
-    static func model(for wish: PlanWish) -> PlanCardModel { inFlight[wish] ?? PlanCardModel(wish: wish) }
+    /// The run kept for this wish, or a new card.
+    static func model(for wish: PlanWish) -> PlanCardModel { kept[wish] ?? PlanCardModel(wish: wish) }
 }

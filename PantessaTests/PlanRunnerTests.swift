@@ -127,6 +127,8 @@ private struct RunDoor: PlanDoor {
     final class Box: @unchecked Sendable {
         var confirms = 0
         var issued: [Int] = []
+        /// How often the runner said "this run is over".
+        var ended = 0
         var confirmedAt: TimeInterval = 0
         var refuseConfirm: PlanRefusal?
         var refuseStep: [Int: PlanRefusal] = [:]
@@ -155,6 +157,8 @@ private struct RunDoor: PlanDoor {
         box.issued.append(index)
         return PlanStepPermit(tx: box.swapTx ?? plan.steps[index].tx, permit: nil)
     }
+
+    func end(_ pass: PlanPass) { box.ended += 1 }
 }
 
 /// Whether the app has left the screen, as the test says.
@@ -715,6 +719,51 @@ private let approvalAllows = "It lets Morpho take 50 USDC and no more."
         #expect(!watch.away)
     }
 
+    @Test func theDoorIsToldOnceWhenARunIsOverHoweverItEnds() async {
+        // Done.
+        let done = Rig()
+        await done.runner.sign()
+        #expect(done.door.box.ended == 1)
+        // Refused at step two.
+        let refused = Rig()
+        refused.door.box.refuseStep = [1: SendGuard.planChanged]
+        await refused.runner.sign()
+        #expect(refused.door.box.ended == 1)
+        // No number for step two.
+        let offline = Rig()
+        offline.nonces.box.failAt = [1]
+        await offline.runner.sign()
+        #expect(offline.door.box.ended == 1)
+        // The app left the screen before step one.
+        let away = Rig()
+        away.presence.away = true
+        await away.runner.sign()
+        #expect(away.door.box.ended == 1)
+        // An outcome nobody saw.
+        let lost = Rig()
+        lost.signer.answers = [.lost]
+        await lost.runner.sign()
+        #expect(lost.door.box.ended == 1)
+        // Rejected by the network.
+        let rejected = Rig()
+        rejected.receipts.box.answers = [.rejected]
+        await rejected.runner.sign()
+        #expect(rejected.door.box.ended == 1)
+        // Face ID closed, or the plan refused: there was no confirmation to end.
+        let closed = Rig()
+        closed.auth.box.problem = .cancelled
+        await closed.runner.sign()
+        #expect(closed.door.box.ended == 0)
+        // Each try that passes Face ID is ended once.
+        closed.auth.box.problem = nil
+        closed.nonces.box.offline = true
+        await closed.runner.sign()
+        closed.nonces.box.offline = false
+        await closed.runner.sign()
+        #expect(closed.door.box.confirms == 2)
+        #expect(closed.door.box.ended == 2)
+    }
+
     // MARK: The network says no
 
     @Test func aRevertAtStepOneStopsAndStepTwoIsNeverSent() async {
@@ -1001,18 +1050,20 @@ private final class RealRig {
     let receipts = RunReceipts()
     let hold = MemorySendHoldStore()
     let presence = RunPresence()
+    let door: WatchedDoor
     var kept: [PlanReceipt] = []
     private(set) var runner: PlanRunner!
 
-    init(_ plan: Plan) {
+    init(_ plan: Plan, holder: PlanHolder = .real(Hand.wallet)) {
         self.plan = plan
+        door = WatchedDoor(holder: holder)
         clock.uptime = 0
         receipts.box.hold = hold
         receipts.box.clock = clock
         let clock = clock
         runner = PlanRunner(plan: plan, signer: signer, authenticator: auth, nonces: nonces, receipts: receipts,
                             hold: hold, presence: presence, record: { [weak self] in self?.kept.append($0) },
-                            uptime: { ProcessInfo.processInfo.systemUptime + clock.uptime }, now: { clock.date })
+                            door: door, uptime: { ProcessInfo.processInfo.systemUptime + clock.uptime }, now: { clock.date })
     }
 
     var failure: PlanFailure? {
@@ -1026,6 +1077,29 @@ private final class RealRig {
     }
 }
 
+/// The real door, with the pass it handed back kept so a test can ask the door about it,
+/// and told whose wallet the phone holds (`SendGuard.confirm(_:authenticator:holder:)`, the
+/// door's own overload for tests), so no test rests on how the test host was launched.
+private struct WatchedDoor: PlanDoor {
+    final class Box: @unchecked Sendable { var pass: PlanPass? }
+    let box = Box()
+    var holder: PlanHolder = .real(Hand.wallet)
+    private let real = SendGuardDoor()
+
+    func confirm(_ plan: Plan, authenticator: DeviceAuthenticator) async throws -> PlanPass {
+        let holder = holder
+        let pass = PlanPass(confirmation: try await SendGuard.confirm(plan, authenticator: authenticator, holder: { holder }))
+        box.pass = pass
+        return pass
+    }
+
+    func permit(forStep index: Int, of plan: Plan, pass: PlanPass, uptime: TimeInterval) throws -> PlanStepPermit {
+        try real.permit(forStep: index, of: plan, pass: pass, uptime: uptime)
+    }
+
+    func end(_ pass: PlanPass) { real.end(pass) }
+}
+
 private enum Real {
     /// "Lend 50 USDC on Morpho", as the recipe builds it for a wallet that has allowed
     /// Morpho `allowance` atoms of USDC so far.
@@ -1037,9 +1111,87 @@ private enum Real {
         return try MorphoRecipe().plan(for: PlanWords.wish(.supply, app: MorphoPins.app, token: "USDC", amount: .exact("50")),
                                        wallet: Hand.wallet, facts: facts)
     }
+
+    static func wrap() throws -> Plan {
+        var facts = PlanFacts()
+        facts.eth = 40_000_000_000_000_000
+        facts.balances["WETH"] = 0
+        return try WrapRecipe().plan(for: PlanWords.wish(.wrap, app: PlanWish.wrapped, token: "ETH", amount: .exact("0.01")),
+                                     wallet: Hand.wallet, facts: facts)
+    }
 }
 
 extension PlanRunnerTests {
+    @Test func aRealWrapIsOneSend() async throws {
+        let rig = RealRig(try Real.wrap())
+        #expect(rig.plan.steps.map(\.reading.kind) == [.wrap])
+        await rig.runner.sign()
+        #expect(rig.signer.sent == rig.plan.steps.map(\.tx))
+        #expect(rig.signer.sentNonces == [7])
+        #expect(rig.receipt?.hashes.count == 1)
+        #expect(rig.receipt?.words == "Wrap 0.01 ETH")
+        #expect(rig.auth.box.reasons == ["Wrap 0.01 ETH"])
+        #expect(rig.hold.marker == nil)
+    }
+
+    @Test func aRealWrapRejectedByTheNetworkSaysTheEthIsStillThere() async throws {
+        let rig = RealRig(try Real.wrap())
+        rig.receipts.box.answers = [.rejected]
+        await rig.runner.sign()
+        #expect(rig.failure == PlanFailure(step: 0, sentence: "The network rejected the wrap.",
+                                           money: "Your 0.01 ETH is still in your wallet; only the network fee was spent."))
+    }
+
+    @Test func theRealDoorIsNotAskedForStepTwoOnceTheAppHasLeftTheScreen() async throws {
+        let rig = RealRig(try Real.lend())
+        let gate = RunGate()
+        rig.receipts.box.gate = gate
+        let run = Task { await rig.runner.sign() }
+        for _ in 0..<4_000 where rig.receipts.box.asked.isEmpty { try? await Task.sleep(for: .milliseconds(1)) }
+        rig.presence.away = true
+        await gate.release()
+        await run.value
+        #expect(rig.signer.sent == [rig.plan.steps[0].tx])
+        #expect(rig.failure?.sentence == "The app left the screen before the deposit could be sent, so it stopped.")
+        #expect(rig.failure?.money == "The approval went through and nothing else was sent. It lets Morpho on Base take 50 USDC and no more.")
+        #expect(rig.failure?.canRetry == true)
+    }
+
+    #if DEBUG
+    @Test func aStoppedRunEndsItsConfirmationAtTheRealDoor() async throws {
+        let rig = RealRig(try Real.lend())
+        let gate = RunGate()
+        rig.receipts.box.gate = gate
+        let run = Task { await rig.runner.sign() }
+        for _ in 0..<4_000 where rig.receipts.box.asked.isEmpty { try? await Task.sleep(for: .milliseconds(1)) }
+        // Step one is with Base: the confirmation is live, with step two still to come.
+        let pass = try #require(rig.door.box.pass)
+        let confirmation = try #require(pass.confirmation)
+        #expect(SendGuard.isOpen(confirmation))
+        rig.presence.away = true
+        await gate.release()
+        await run.value
+
+        // The run stopped before step two. The confirmation is closed: nothing can ask the
+        // door for that step now, with all of its three minutes left.
+        #expect(rig.failure?.step == 1)
+        #expect(!SendGuard.isOpen(confirmation))
+        #expect(throws: PlanGuardError.refused(SendGuard.planOrder)) {
+            try SendGuardDoor().permit(forStep: 1, of: rig.plan, pass: pass, uptime: ProcessInfo.processInfo.systemUptime)
+        }
+        #expect(rig.signer.sent.count == 1)
+    }
+
+    @Test func anUnseenOutcomeEndsTheConfirmationToo() async throws {
+        let rig = RealRig(try Real.lend())
+        rig.receipts.box.answers = [.unconfirmed]
+        await rig.runner.sign()
+        let confirmation = try #require(rig.door.box.pass?.confirmation)
+        #expect(rig.runner.outcomeUnknown)
+        #expect(!SendGuard.isOpen(confirmation))
+    }
+    #endif
+
     @Test func aRealLendIsOneFaceIDAndTwoSendsBehindTheRealDoor() async throws {
         let rig = RealRig(try Real.lend())
         #expect(rig.plan.steps.map(\.reading.kind) == [.approve, .supply])
@@ -1096,6 +1248,20 @@ extension PlanRunnerTests {
         #expect(unseen.hold.marker?.nonce == 8)
     }
 
+    @Test func theRealDoorRefusesAPlanForAWalletThePhoneDoesNotHold() async throws {
+        // Another wallet is logged in.
+        let other = RealRig(try Real.lend(), holder: .real("0x1111111111111111111111111111111111111111"))
+        await other.runner.sign()
+        #expect(other.failure == PlanFailure(step: 0, sentence: SendGuard.planWallet.sentence, money: "Nothing was sent."))
+        #expect(other.auth.box.reasons.isEmpty)
+        #expect(other.signer.sent.isEmpty)
+        // Nobody is logged in.
+        let nobody = RealRig(try Real.lend(), holder: .real(nil))
+        await nobody.runner.sign()
+        #expect(nobody.failure == PlanFailure(step: 0, sentence: PlanRefusal.noWallet.sentence, money: "Nothing was sent."))
+        #expect(nobody.signer.sent.isEmpty)
+    }
+
     @Test func aPlanNoRecipeReadsBackNeverReachesFaceIDOrTheWallet() async {
         // Made by hand: the bytes are not what any recipe builds.
         let rig = RealRig(Hand.lend)
@@ -1131,6 +1297,8 @@ extension PlanRunnerTests {
         var parts = PlanRunDemo.parts(script, for: plan)
         parts.record = { kept.receipts.append($0) }
         parts.presence = RunPresence()
+        // The real door, told the phone is on a stand-in (which is when these parts are made).
+        parts.door = WatchedDoor(holder: .standIn)
         return (PlanRunner(plan: plan, parts: parts), { kept.receipts })
     }
 

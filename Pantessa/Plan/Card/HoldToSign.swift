@@ -46,7 +46,7 @@ struct HoldToSign: View {
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @Environment(\.accessibilitySwitchControlEnabled) private var switchControl
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var progress: CGFloat = 0
+    @State private var progress: CGFloat = HoldToSign.heldAt
     @State private var fired = false
 
     private static let shape = CutCorner(cut: 9)
@@ -111,6 +111,16 @@ struct HoldToSign: View {
         progress = 1
         Haptics.firm()
         action()
+    }
+
+    /// Debug only, `-planHoldAt 0.5`: the fill drawn part of the way, as it is mid-hold, so
+    /// the travelling edge can be seen in a screenshot. A press starts it again from there.
+    private static var heldAt: CGFloat {
+        #if DEBUG
+        CGFloat(min(max(UserDefaults.standard.double(forKey: "planHoldAt"), 0), 1))
+        #else
+        0
+        #endif
     }
 
     /// Debug only, `-planPlainSign YES`: the ordinary button without VoiceOver running, so a

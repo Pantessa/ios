@@ -232,6 +232,47 @@ final class PlanCardUITests: XCTestCase {
         XCTAssertFalse(el("plan.checks").exists)
     }
 
+    // MARK: A real plan (the real recipes and the real door, on a stand-in wallet)
+
+    /// `-planWish`: no demo plan. The phone's own recipe builds the lend, the door reads it
+    /// back, and the card shows the door's sentence. A stand-in wallet reads no network.
+    func testARealLendOnAStandInWalletComesUpReady() {
+        app.launchForTest(["-walletPreview", "ready", "-planWish", "supply morpho USDC 50"])
+        XCTAssertTrue(el("plan.sheet").waitForExistence(timeout: 20))
+        XCTAssertTrue(el("plan.sign").waitForExistence(timeout: 10))
+        XCTAssertEqual(el("plan.line").label, "Lend 50 USDC on Morpho")
+        XCTAssertEqual(el("plan.leaves").label, "Leaves, 50 USDC")
+        XCTAssertEqual(el("plan.arrives").label, "Arrives, 50 USDC in Morpho")
+        XCTAssertTrue(el("plan.checks").label.hasSuffix("checks passed on this iPhone"))
+        // An approval, then the lend: two tiles, one signature.
+        XCTAssertTrue((el("plan.mosaic").value as? String ?? "").hasPrefix("Step 1 of 2: "))
+        // The phone composed the sentence, so it is written once.
+        XCTAssertFalse(el("plan.words").exists)
+        XCTAssertFalse(el("plan.refused").exists)
+    }
+
+    /// A withdraw of everything: the line says "all your" (what the bytes carry), the rows
+    /// carry the amount read from the chain, and there is no rate on a withdraw.
+    func testARealWithdrawOfEverythingShowsTheAmountFromTheChain() {
+        app.launchForTest(["-walletPreview", "ready", "-planWish", "withdraw morpho USDC all", "-planPosition", "sample"])
+        XCTAssertTrue(el("plan.sign").waitForExistence(timeout: 30))
+        XCTAssertEqual(el("plan.line").label, "Withdraw all your USDC from Morpho")
+        XCTAssertEqual(el("plan.words").label, "You asked: Withdraw all my USDC from Morpho")
+        XCTAssertEqual(el("plan.leaves").label, "Leaves, 50.25 USDC in Morpho")
+        XCTAssertEqual(el("plan.arrives").label, "Arrives, 50.25 USDC")
+        XCTAssertFalse(el("plan.rate").exists)
+        XCTAssertEqual(el("plan.mosaic").value as? String ?? "", "Step 1 of 1: " + (el("plan.mosaic").value as? String ?? "").dropFirst("Step 1 of 1: ".count))
+    }
+
+    /// With nothing in Morpho the recipe refuses in its own words, and the sheet offers Close.
+    func testARealRefusalIsTheRecipesSentenceAndAWayOut() {
+        app.launchForTest(["-walletPreview", "ready", "-planWish", "withdraw morpho USDC all"])
+        XCTAssertTrue(el("plan.refused").waitForExistence(timeout: 30))
+        XCTAssertFalse(el("plan.refused").label.isEmpty)
+        XCTAssertFalse(el("plan.sign").exists)
+        XCTAssertTrue(app.buttons["plan.refused.close"].exists)
+    }
+
     // MARK: The bare card, as it sits in a conversation
 
     /// The card by itself runs in place, becomes the receipt, and tells its host once.

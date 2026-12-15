@@ -14,12 +14,13 @@ struct PlanCardBody: View {
     @Environment(AppWallet.self) private var wallet: AppWallet?
     @Environment(Account.self) private var account: Account?
     @Environment(\.dynamicTypeSize) private var typeSize
-    @State private var checksOpen = false
+    @State private var checksOpen = PlanCardBody.checksSeed
     @State private var showLogIn = false
     @State private var showWalletLogIn = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
+            if model.sendsNothing, !inSheet { demoNote }
             if let refusal = model.refusal {
                 words
                 refused(refusal)
@@ -33,10 +34,16 @@ struct PlanCardBody: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .task { await model.makeIfNeeded(wallet: wallet) }
+        .onAppear {
+            model.appeared()
+            // A run that ended while no card was on screen: its host is told now.
+            if let receipt = model.receiptToTell() { onDone?(receipt) }
+        }
+        .onDisappear { model.disappeared() }
         .onChange(of: model.receipt) { _, receipt in
-            guard let receipt else { return }
+            guard receipt != nil else { return }
             Haptics.success()
-            onDone?(receipt)
+            if let receipt = model.receiptToTell() { onDone?(receipt) }
         }
         .onChange(of: status) { _, status in
             if let status { AccessibilityNotification.Announcement(status).post() }
@@ -62,10 +69,32 @@ struct PlanCardBody: View {
         }
     }
 
+    /// Debug only, `-planChecksOpen YES`: the checks open at launch, for a screenshot.
+    /// Closed by default everywhere else.
+    private static var checksSeed: Bool {
+        #if DEBUG
+        UserDefaults.standard.bool(forKey: "planChecksOpen")
+        #else
+        false
+        #endif
+    }
+
     private var phase: PlanPhase? { model.runner?.phase }
     private var status: String? {
         guard let plan = model.plan, let phase else { return nil }
         return PlanFace.status(phase, plan: plan)
+    }
+
+    /// In a conversation there is no band: one small line at the top of the card says it.
+    private var demoNote: some View {
+        Text(PlanDemoBand.words)
+            .font(.mono(.caption))
+            .textCase(.uppercase)
+            .tracking(1.3)
+            .foregroundStyle(Palette.magenta)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.bottom, 10)
+            .accessibilityIdentifier("plan.demoBand")
     }
 
     // MARK: The words and the line
@@ -86,8 +115,6 @@ struct PlanCardBody: View {
             .font(.display(28))
             .foregroundStyle(model.plan == nil ? Palette.muted : Palette.text)
             .fixedSize(horizontal: false, vertical: true)
-            // A display line at the very largest sizes would fill the card by itself.
-            .dynamicTypeSize(...DynamicTypeSize.accessibility2)
             .accessibilityAddTraits(.isHeader)
             .accessibilityIdentifier("plan.line")
     }
@@ -97,8 +124,8 @@ struct PlanCardBody: View {
     private var money: some View {
         let stacked = typeSize.isAccessibilitySize
         return VStack(alignment: .leading, spacing: stacked ? 10 : 6) {
-            moneyRow("Leaves", model.plan?.leaves.line, id: "plan.leaves", stacked: stacked)
-            moneyRow("Arrives", model.plan?.arrives.line, id: "plan.arrives", stacked: stacked)
+            moneyRow("Leaves", model.plan.map { PlanFace.leaves($0).line }, id: "plan.leaves", stacked: stacked)
+            moneyRow("Arrives", model.plan.map { PlanFace.arrives($0).line }, id: "plan.arrives", stacked: stacked)
             if model.plan != nil, let rate = PlanFace.rate(model.rate) {
                 row("Rate", stacked: stacked) {
                     (Text(rate).font(.mono(.subheadline)) + Text(" " + PlanFace.rateWords).font(.ui(.subheadline)))
@@ -269,18 +296,29 @@ struct PlanCardBody: View {
     }
 
     private func hashRow(_ row: PlanFace.HashRow, linked: Bool) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(row.word)
-                .font(.ui(.subheadline))
-                .foregroundStyle(Palette.muted)
-            Spacer(minLength: 8)
+        let word = Text(row.word)
+            .font(.ui(.subheadline))
+            .foregroundStyle(Palette.muted)
+        let hash = HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(row.short)
                 .font(.mono(.subheadline))
                 .foregroundStyle(Palette.text)
+                .lineLimit(1)
             if linked {
                 Image(systemName: "arrow.up.right")
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(Palette.violet)
+            }
+        }
+        // At the largest sizes the word and the hash do not fit on one line: the hash goes
+        // under its word, whole, and is never broken in two.
+        return Group {
+            if typeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 2) { word; hash }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.vertical, 8)
+            } else {
+                HStack(alignment: .firstTextBaseline, spacing: 8) { word; Spacer(minLength: 8); hash }
             }
         }
         .frame(minHeight: 44)

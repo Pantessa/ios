@@ -30,6 +30,9 @@ protocol PlanDoor: Sendable {
     func confirm(_ plan: Plan, authenticator: DeviceAuthenticator) async throws -> PlanPass
     /// Step `index` of the confirmed plan, and only that. Throws `PlanGuardError`.
     func permit(forStep index: Int, of plan: Plan, pass: PlanPass, uptime: TimeInterval) throws -> PlanStepPermit
+    /// The run this pass was for is over (done, failed or stopped): nothing more is to be
+    /// let through on it. The runner says so once, on every way out after `confirm`.
+    func end(_ pass: PlanPass)
 }
 
 /// The real door. Every plan the app runs goes through this one.
@@ -43,5 +46,11 @@ struct SendGuardDoor: PlanDoor {
         guard let confirmation = pass.confirmation else { throw PlanGuardError.refused(SendGuard.planOrder) }
         let permit = try SendGuard.issue(forStep: index, of: plan, confirmation: confirmation, uptime: uptime)
         return PlanStepPermit(tx: permit.tx, permit: permit)
+    }
+
+    /// security.md M1, fix 2: the confirmation opens nothing more, whatever is left of its
+    /// three minutes. Ending one twice, or one that already ran out, does nothing.
+    func end(_ pass: PlanPass) {
+        if let confirmation = pass.confirmation { SendGuard.end(confirmation) }
     }
 }

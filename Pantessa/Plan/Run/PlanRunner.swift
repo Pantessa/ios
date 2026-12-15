@@ -245,6 +245,9 @@ final class PlanRunner {
             return fail(0, PlanRunWords.notChecked, PlanRunWords.nothingSent)
         }
 
+        // However the run ends from here, the door is told: nothing more on this confirmation.
+        defer { door.end(pass) }
+
         for index in plan.steps.indices {
             guard await send(index, pass: pass, signer: signer, address: address) else { return }
         }

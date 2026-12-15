@@ -255,6 +255,17 @@ private func unwrap(_ digits: String) -> Want { Want(.unwrap, PlanWish.wrapped, 
         for text in misses { #expect(read(text) == nil, "\(text)") }
     }
 
+    /// A full stop is a decimal point, as the swap's reader has it, and the digits are kept
+    /// as typed so the line read back shows exactly what was read (security N8).
+    @Test func theDigitsAreKeptAsTyped() {
+        #expect(Want(read("lend 1.000 usdc on morpho")) == lend("1.000"))
+        #expect(AskReading.of("lend 1.000 usdc on morpho", offers: four)?.line == "Lend 1.000 USDC on Morpho on Base.")
+        #expect(Want(read("lend 007 usdc on morpho")) == lend("7"))
+        #expect(Want(read("wrap 0.010 eth")) == wrap("0.010"))
+        #expect(read("lend 1,000 usdc on morpho") == nil)
+        #expect(read("lend 1.000,50 usdc on morpho") == nil)
+    }
+
     @Test func aRecoveryPhraseOrALongSentenceIsNotRead() {
         let phrase = "legal winner thank year wave sausage worth useful legal winner thank yellow"
         #expect(read(phrase) == nil)
@@ -447,7 +458,7 @@ private func unwrap(_ digits: String) -> Want { Want(.unwrap, PlanWish.wrapped, 
         // A near-miss says what will happen to it instead: Pantessa answers.
         #expect(reading("wrap 0.01 eth on arbitrum") == AskReading(kind: .talk, line: AskReading.talkLine, detail: AskReading.talkDetail))
         #expect(AskReading.of("wrap 0.01 eth", markets: markets, offers: [])?.kind == .talk)
-        for line in ["Lend 50 USDC on Morpho on Base.", AskSheet.logInForPlanSentence] {
+        for line in ["Lend 50 USDC on Morpho on Base.", AskSheet.logInForPlanSentence, AskRunner.busy] {
             #expect(!line.contains("\u{2014}"))
             #expect(!line.lowercased().contains("yeetful"))
         }
@@ -513,6 +524,11 @@ private func unwrap(_ digits: String) -> Want { Want(.unwrap, PlanWish.wrapped, 
         if case .problem(let sentence) = AskPlan.door(wish, standing: .needsSecondStep(address: "0x1")) {
             #expect(sentence == WalletStanding.secondStepSentence)
         } else { Issue.record("not a problem") }
+        // While something sent has not seen its outcome no plan opens (the router's own rule).
+        if case .problem(let sentence) = AskPlan.door(wish, standing: .readyToSign(address: "0x1"), busy: true) {
+            #expect(sentence == AskRunner.busy)
+        } else { Issue.record("a plan opened over a send in flight") }
+        if case .logIn = AskPlan.door(wish, standing: .logInToSign, busy: true) {} else { Issue.record("not logIn") }
         // After the log-in: the plan only for a wallet that can now sign.
         #expect(AskPlan.afterLogIn(wish, standing: .readyToSign(address: "0x1")) == wish)
         #expect(AskPlan.afterLogIn(wish, standing: .logInToSign) == nil)
@@ -530,6 +546,7 @@ private func unwrap(_ digits: String) -> Want { Want(.unwrap, PlanWish.wrapped, 
         #expect(AskPlan.atOnce("lend 50 usdc on morpho", runs: true, standing: .opening, offers: four) == nil)
         #expect(AskPlan.atOnce("lend 50 usdc on morpho", runs: true, standing: .needsSecondStep(address: "0x1"), offers: four) == nil)
         #expect(AskPlan.atOnce("lend 50 usdc on morpho", runs: true, standing: ready, offers: []) == nil)
+        #expect(AskPlan.atOnce("lend 50 usdc on morpho", runs: true, standing: ready, busy: true, offers: four) == nil)
         #expect(AskPlan.atOnce("swap $5 of ETH to USDC", runs: true, standing: ready, offers: four) == nil)
         #expect(AskPlan.atOnce("what is morpho", runs: true, standing: ready, offers: four) == nil)
     }
@@ -615,7 +632,9 @@ private func unwrap(_ digits: String) -> Want { Want(.unwrap, PlanWish.wrapped, 
     @Test func theBarReadsAWishAsASentence() {
         let catalog = MarketCatalog.bundled
         for text in ["lend 50 usdc on morpho", "Lend 50 USDC on Morpho", "wrap 0.01 eth", "Wrap 0.01 ETH", "unwrap 0.02 weth",
-                     "withdraw all my usdc from morpho", "deposit $50 into morpho", "supply 50 usdc to morpho", "wrap all my eth"] {
+                     "withdraw all my usdc from morpho", "deposit $50 into morpho", "supply 50 usdc to morpho", "wrap all my eth",
+                     "take out 20 usdc from morpho", "pull 20 usdc from morpho", "redeem 20 usdc from morpho",
+                     "wrap 0.01 eth to weth on base", "unwrap all my weth"] {
             let hits = OneBar.matches(text, in: catalog.all)
             #expect(OneBar.intent(text, hits: hits) == .ask, "\(text)")
             let reading = OneBar.reading(text, bundled: hits, looked: OneBar.looked(text, catalog: catalog, state: .idle, subject: nil))
