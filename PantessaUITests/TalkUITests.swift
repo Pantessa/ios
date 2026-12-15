@@ -81,8 +81,12 @@ final class TalkUITests: XCTestCase {
         let app = launch("Swap 5 USDC for ETH on Base", fixture: "sign")
         let card = element(app, "talk.site")
         XCTAssertTrue(card.waitForExistence(timeout: 5))
-        XCTAssertTrue(card.label.contains("A transaction is ready to sign"))
-        XCTAssertTrue(card.label.contains("This iPhone does not sign it"))
+        // Squad ios-plan: the card no longer says "This iPhone does not sign it". This
+        // answer's transaction is not one the phone's recipes read and its `buildPath` is
+        // not in the phone's table, so no app is named and it is finished on the site.
+        XCTAssertTrue(card.label.contains("This is finished on pantessa.com"), card.label)
+        XCTAssertTrue(card.label.contains("You sign there, in your own wallet"), card.label)
+        XCTAssertFalse(element(app, "talk.plan").exists)
         XCTAssertEqual(probe(app, "talk-probe-opened"), "opened=nil")
         app.buttons["talk.continue"].tap()
         let opened = probe(app, "talk-probe-opened")
@@ -174,5 +178,116 @@ final class TalkUITests: XCTestCase {
         XCTAssertTrue(element(app, "talk.added").waitForExistence(timeout: 5))
         XCTAssertEqual(element(app, "talk.added").label, "Switched on: Aave, Morpho")
         XCTAssertEqual(element(app, "talk.apps").label, "Apps on: Uniswap, Aave, Morpho")
+    }
+
+    // MARK: Squad ios-plan: a plan in the conversation, and the hand-off card
+
+    /// The harness with the stand-in wallet signed in (`-planTalkWallet YES`): a wish is
+    /// read only for the address the turn sent. The wallet talks to nothing and signs nothing.
+    private let withWallet = ["-planTalkWallet", "YES"]
+
+    func testAnAnswerThePhoneCanDoItselfIsAPlanInTheConversation() {
+        let app = launch("I want my ETH as WETH", fixture: "wrap", withWallet)
+        let plan = element(app, "talk.plan")
+        XCTAssertTrue(plan.waitForExistence(timeout: 8))
+        // The phone's own card stands in for the site's words and for the hand-off card.
+        XCTAssertFalse(element(app, "talk.answer").exists)
+        XCTAssertFalse(element(app, "talk.site").exists)
+        XCTAssertFalse(app.buttons["talk.continue"].exists)
+        // The site's words for its own transaction are nowhere on the screen.
+        XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'checked and ready'")).count, 0)
+        // The turn carried the stand-in wallet's address, to the fixture only.
+        XCTAssertTrue(probe(app, "talk-probe-sent").contains("walletAddress"))
+        XCTAssertEqual(probe(app, "talk-probe-opened"), "opened=nil")
+        // The conversation goes on under the card.
+        let field = element(app, "talk.field")
+        field.tap()
+        field.typeText("What is WETH for?")
+        app.buttons["talk.send"].tap()
+        let answers = app.descendants(matching: .any).matching(identifier: "talk.answer")
+        XCTAssertTrue(answers.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(plan.exists)
+    }
+
+    func testAnApprovalAndALendAreOnePlanInTheConversation() {
+        let app = launch("put my idle dollars to work", fixture: "lend", withWallet)
+        XCTAssertTrue(element(app, "talk.plan").waitForExistence(timeout: 8))
+        XCTAssertFalse(element(app, "talk.answer").exists)
+        XCTAssertFalse(element(app, "talk.site").exists)
+        XCTAssertFalse(app.buttons["talk.continue"].exists)
+    }
+
+    /// A stand-in launch signs with parts that talk to nothing (`-planRun`): the real
+    /// runner and the real door, and nothing is sent.
+    func testAPlanSignedInTheConversationHoldsTheScreenThenStaysAsTheReceipt() {
+        let app = launch("put my idle dollars to work", fixture: "lend", withWallet + ["-planRun", "slow"])
+        let sign = element(app, "plan.sign")
+        XCTAssertTrue(sign.waitForExistence(timeout: 20))
+        // Loose words are not the plan's words: the card's line is the phone's own sentence.
+        XCTAssertEqual(element(app, "plan.line").label, "Lend 120 USDC on Morpho")
+        sign.press(forDuration: 1.3)
+        XCTAssertTrue(element(app, "plan.status").waitForExistence(timeout: 3))
+        // Security L9: Close while the plan is signing closes nothing, and one line says why.
+        app.buttons["talk.close"].tap()
+        let held = app.staticTexts["talk.signing"]
+        XCTAssertTrue(held.waitForExistence(timeout: 2))
+        XCTAssertTrue(element(app, "talk.plan").exists)
+        keep("talk-plan-signing-dark.png")
+        let done = element(app, "plan.done")
+        XCTAssertTrue(done.waitForExistence(timeout: 30))
+        // Landed: the line goes, the card stays as the receipt, and the conversation goes on.
+        XCTAssertTrue(held.waitForNonExistence(timeout: 3))
+        keep("talk-plan-receipt-dark.png")
+        let field = element(app, "talk.field")
+        field.tap()
+        field.typeText("How do I take it back?")
+        app.buttons["talk.send"].tap()
+        XCTAssertTrue(element(app, "talk.answer").waitForExistence(timeout: 5))
+        XCTAssertTrue(done.exists)
+        XCTAssertEqual(probe(app, "talk-probe-opened"), "opened=nil")
+    }
+
+    /// `TEST_RUNNER_TALK_SHOT_DIR=<folder> xcodebuild test …` keeps a picture of the screen
+    /// in that folder. Without it, nothing is written.
+    private func keep(_ name: String) {
+        guard let folder = ProcessInfo.processInfo.environment["TALK_SHOT_DIR"], !folder.isEmpty else { return }
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: folder).appendingPathComponent(name))
+    }
+
+    func testWithNoWalletTheSameAnswerIsAHandOff() {
+        // No address left with the turn, so nothing is read into a wish.
+        let app = launch("I want my ETH as WETH", fixture: "wrap")
+        let card = element(app, "talk.site")
+        XCTAssertTrue(card.waitForExistence(timeout: 5))
+        XCTAssertTrue(card.label.contains("This wrap is finished on pantessa.com"), card.label)
+        XCTAssertFalse(element(app, "talk.plan").exists)
+        XCTAssertFalse(probe(app, "talk-probe-sent").contains("walletAddress"))
+    }
+
+    func testAHandOffNamesTheAppInThePhonesOwnWords() {
+        let app = launch("Supply 100 USDC to Aave", fixture: "aave", withWallet)
+        let card = element(app, "talk.site")
+        XCTAssertTrue(card.waitForExistence(timeout: 8))
+        XCTAssertEqual(card.label, "Aave is finished on pantessa.com, pantessa.com opens with your words typed in. You sign there, in your own wallet.")
+        XCTAssertFalse(element(app, "talk.plan").exists)
+        // Neither the site's summary nor its step titles are on the card.
+        XCTAssertFalse(card.label.contains("Approve USDC"))
+        XCTAssertFalse(card.label.contains("Supply 100 USDC to Aave"))
+        // The one button carries the words the person typed, and nothing was opened before it.
+        XCTAssertEqual(probe(app, "talk-probe-opened"), "opened=nil")
+        app.buttons["talk.continue"].tap()
+        let opened = probe(app, "talk-probe-opened")
+        XCTAssertTrue(opened.hasPrefix("opened=https://www.pantessa.com/chat?prompt=Supply%20100%20USDC%20to%20Aave"), opened)
+        XCTAssertFalse(app.buttons["trade.confirm"].exists)
+        XCTAssertFalse(app.buttons["send.confirm"].exists)
+    }
+
+    func testAChainWithAStepTheRecipesDoNotReadIsAHandOff() {
+        let app = launch("Swap 25 USDC for ETH", fixture: "unread", withWallet)
+        let card = element(app, "talk.site")
+        XCTAssertTrue(card.waitForExistence(timeout: 8))
+        XCTAssertTrue(card.label.hasPrefix("Uniswap is finished on pantessa.com"), card.label)
+        XCTAssertFalse(element(app, "talk.plan").exists)
+        XCTAssertTrue(app.buttons["talk.continue"].exists)
     }
 }

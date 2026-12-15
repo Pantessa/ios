@@ -1,0 +1,34 @@
+{
+  "reply": "**Supply 100 USDC to Aave on Ethereum.** Two steps: approve, then supply.",
+  "buildPath": "native-aave-supply",
+  "txChain": {
+    "summary": "Supply 100 USDC to Aave",
+    "steps": [
+      {
+        "label": "approve",
+        "title": "Approve USDC",
+        "tx": {
+          "to": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+          "data": "0x095ea7b300000000000000000000000000000000000000000000000000000000000000aa0000000000000000000000000000000000000000000000000000000005f5e100",
+          "value": "0",
+          "chainId": 1
+        }
+      },
+      {
+        "label": "supply",
+        "title": "Supply USDC",
+        "tx": {
+          "to": "0x00000000000000000000000000000000000000aa",
+          "data": "0x617ba037",
+          "value": "0",
+          "chainId": 1
+        }
+      }
+    ]
+  },
+  "guardrails": {
+    "ok": true,
+    "valueUsd": 100,
+    "checks": []
+  }
+}

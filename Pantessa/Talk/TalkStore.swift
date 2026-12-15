@@ -68,6 +68,8 @@ final class TalkStore {
     /// The apps that are on for this conversation: the ones it opened with, then any the
     /// site switched on along the way. Not saved: the person's own picks are theirs.
     private(set) var apps: [WalletApp]
+    /// The plans signed in this conversation, by the turn whose answer offered them.
+    private(set) var receipts: [TalkTurn.ID: PlanReceipt] = [:]
 
     @ObservationIgnored private let client: TalkClient
     @ObservationIgnored private var context: AskContext?
@@ -83,6 +85,8 @@ final class TalkStore {
     }
 
     var isWaiting: Bool { turns.last?.state == .waiting }
+    /// Some answer in this conversation became a plan card.
+    var hasPlan: Bool { turns.contains { $0.answer?.wish != nil } }
     var canAsk: Bool { !isWaiting }
 
     /// The first question, once.
@@ -122,6 +126,22 @@ final class TalkStore {
     func handOff(for id: TalkTurn.ID) -> String? {
         guard let at = turns.firstIndex(where: { $0.id == id }) else { return nil }
         return turns[...at].last(where: \.typed)?.sent
+    }
+
+    /// The last sentence the person TYPED, at or before that turn, exactly as they wrote
+    /// it. A plan read out of the turn's answer may carry these words, and only when the
+    /// phone's own reader reads them as that same plan (`PlanWire`, security M3). A
+    /// choice's words were written by the site and are never used. Nil: nothing was typed.
+    func typedWords(for id: TalkTurn.ID) -> String? {
+        guard let at = turns.firstIndex(where: { $0.id == id }) else { return nil }
+        return turns[...at].last(where: \.typed)?.asked
+    }
+
+    /// A plan in the conversation was signed and landed. The card keeps the receipt; the
+    /// conversation only remembers that it happened, and goes on.
+    func planDone(_ id: TalkTurn.ID, _ receipt: PlanReceipt) {
+        guard turns.contains(where: { $0.id == id }) else { return }
+        receipts[id] = receipt
     }
 
     /// Ask the last question again after a failure.
@@ -170,11 +190,15 @@ final class TalkStore {
         guard let index = turns.indices.last else { return }
         let id = turns[index].id
         let ask = request(for: index)
+        let typed = typedWords(for: id)
+        // A pressed choice's sentence is the site's: it is checked against what the answer
+        // would do, and never becomes a plan's words.
+        let pressed = turns[index].typed ? nil : turns[index].asked
         running?.cancel()
         running = Task { [client] in
             let state: TalkTurn.State
             do {
-                state = .answered(try await client.ask(ask))
+                state = .answered(try await client.ask(ask, typed: typed, pressed: pressed))
             } catch is CancellationError {
                 return
             } catch let failure as TalkFailure {
