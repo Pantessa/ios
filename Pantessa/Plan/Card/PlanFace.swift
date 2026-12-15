@@ -201,6 +201,9 @@ enum PlanFace {
 
     static let rateWords = "a year now"
 
+    /// Only a plan that lends has a rate to show.
+    static func asksRate(_ verb: PlanWish.Verb) -> Bool { verb == .supply }
+
     // MARK: Refused
 
     /// The one way on from a refusal.

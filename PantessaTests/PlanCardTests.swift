@@ -266,6 +266,22 @@ import Testing
         #expect(PlanFace.rate(10) == nil)
     }
 
+    @Test func onlyAPlanThatLendsHasARate() {
+        #expect(PlanFace.asksRate(.supply))
+        #expect(!PlanFace.asksRate(.withdraw))
+        #expect(!PlanFace.asksRate(.wrap))
+        #expect(!PlanFace.asksRate(.unwrap))
+    }
+
+    @MainActor @Test func aWithdrawIsNotShownARate() async {
+        let plan = Self.wrap
+        let wish = PlanWish(verb: .withdraw, app: "morpho", token: "USDC", amount: .all, words: "Withdraw all my USDC from Morpho")
+        let model = PlanCardModel(wish: wish, doors: PlanCardDoors(make: { _, _ in .success(plan) }, rate: { _ in 0.052 }))
+        await model.make(wallet: nil)
+        #expect(model.plan != nil)
+        #expect(model.rate == nil)
+    }
+
     // MARK: Refused: one way on
 
     @Test func everyRefusalHasOneWayOn() {
@@ -434,6 +450,28 @@ import Testing
         await other.make(wallet: nil)
         #expect(!other.isStale(for: Self.wallet))
         #expect(!other.isStale(for: nil))
+    }
+
+    @MainActor @Test func aPlanTheDoorWouldRefuseGetsNoButton() async {
+        let plan = Self.lend
+        let model = PlanCardModel(wish: Self.lendWish, doors: PlanCardDoors(
+            make: { _, _ in .success(plan) }, rate: { _ in 0.05 }, sentence: { _ in nil }))
+        await model.make(wallet: nil)
+        #expect(model.plan == nil)
+        #expect(model.refusal == SendGuard.planUnread)
+        #expect(PlanFace.way(for: model.refusal!) == .close)
+        #expect(!model.claim())
+    }
+
+    @MainActor @Test func theDisplayLineIsTheDoorsSentenceNotThePlansLine() async {
+        let plan = Self.lend
+        let model = PlanCardModel(wish: Self.lendWish, doors: PlanCardDoors(
+            make: { _, _ in .success(plan) }, rate: { _ in nil }, sentence: { _ in "The door's own sentence" }))
+        await model.make(wallet: nil)
+        #expect(model.plan == plan)
+        #expect(model.line == "The door's own sentence")
+        // The real door refuses a plan made by hand: nothing a recipe did not build is signable.
+        #expect(PlanCardDoors.live.sentence(plan) == nil)
     }
 
     @MainActor @Test func makeIfNeededMakesOnce() async {

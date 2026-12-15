@@ -9,10 +9,16 @@ import Observation
 struct PlanCardDoors: Sendable {
     var make: @Sendable (PlanWish, String?) async -> Result<Plan, PlanRefusal>
     var rate: @Sendable (PlanWish) async -> Double?
+    /// The door's own sentence for a plan: what Face ID will say, and the card's display
+    /// line (security L1). Nil: the door would refuse this plan, and the card offers no
+    /// button for it. The default writes the same sentence from the last step's reading,
+    /// for a plan made by hand (a test, the Debug demo) that no recipe would read back.
+    var sentence: @Sendable (Plan) -> String? = { PlanFace.line($0) }
 
     static let live = PlanCardDoors(
         make: { wish, wallet in await PlanMaker.make(wish, wallet: wallet, chain: PlanChain.live) },
-        rate: { wish in await PlanRecipes.recipe(for: wish)?.rate(for: wish, chain: PlanChain.live) }
+        rate: { wish in await PlanRecipes.recipe(for: wish)?.rate(for: wish, chain: PlanChain.live) },
+        sentence: { SendGuard.sentence(for: $0) }
     )
 }
 
@@ -73,8 +79,11 @@ final class PlanCardModel: Identifiable {
     /// The display line: the plan's own, and before there is a plan the phone's own
     /// sentence for the wish. Never the person's words, never anybody else's.
     var line: String {
-        plan.map(PlanFace.line) ?? PlanWords.sentence(wish.verb, app: wish.app, token: wish.token, amount: wish.amount)
+        doorLine ?? plan.map(PlanFace.line) ?? PlanWords.sentence(wish.verb, app: wish.app, token: wish.token, amount: wish.amount)
     }
+
+    /// The door's sentence for the plan on the card, asked when the plan was made.
+    private var doorLine: String?
 
     /// A step is in flight: nothing closes the sheet.
     var isBusy: Bool { signing || (runner.map { PlanFace.inFlight($0.phase) } ?? false) }
@@ -116,6 +125,7 @@ final class PlanCardModel: Identifiable {
         let mine = generation
         stage = .making
         rate = nil
+        doorLine = nil
 
         let standing = await settled(wallet)
         guard mine == generation else { return }
@@ -129,7 +139,17 @@ final class PlanCardModel: Identifiable {
         case .failure(let refusal):
             stage = .refused(refusal)
         case .success(let plan):
+            // The door is asked before the person is: a plan it would refuse at Face ID is
+            // refused here, in the door's own words, and never gets a button.
+            guard let sentence = doors.sentence(plan) else {
+                stage = .refused(SendGuard.planUnread)
+                return
+            }
+            doorLine = sentence
             stage = .plan(PlanRunner(plan: plan, signer: wallet?.signer))
+            // A rate is what lending earns. On a withdraw, a wrap or an unwrap it would be
+            // a number about something the plan does not do, so it is not asked for.
+            guard PlanFace.asksRate(wish.verb) else { return }
             let rate = await doors.rate(wish)
             guard mine == generation else { return }
             self.rate = rate
