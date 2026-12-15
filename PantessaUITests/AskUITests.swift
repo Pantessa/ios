@@ -516,10 +516,14 @@ final class AskUITests: XCTestCase {
     func testAnAppsSentenceIsTypedAndGoOpensItsPlan() {
         app.launchForTest(planning + ["-askRoute", "", "-askApp", "morpho"])
         waitForPrompt()
-        XCTAssertTrue(app.buttons["Lend 100 USDC"].waitForExistence(timeout: 5))
-        app.buttons["Lend 100 USDC"].tap()
-        XCTAssertEqual(field.value as? String, "Lend 100 USDC on Morpho")
-        XCTAssertEqual(app.staticTexts["ask.reading"].label, "Lend 100 USDC on Morpho on Base.")
+        // Morpho's lending sentence, whichever leads: the site's starter ("Lend 100 USDC"),
+        // or the one the phone composed from what this wallet holds (lane moves).
+        let lend = app.buttons.matching(NSPredicate(format: "identifier == 'ask.app.sentence' AND label BEGINSWITH 'Lend '")).firstMatch
+        XCTAssertTrue(lend.waitForExistence(timeout: 5))
+        lend.tap()
+        let typed = (field.value as? String) ?? ""
+        XCTAssertTrue(typed.hasPrefix("Lend ") && typed.hasSuffix(" USDC on Morpho"), typed)
+        XCTAssertEqual(app.staticTexts["ask.reading"].label, typed + " on Base.")
         XCTAssertFalse(plan.waitForExistence(timeout: 2), "the sentence was typed, not run")
         app.buttons["ask.go"].tap()
         XCTAssertTrue(plan.waitForExistence(timeout: 10))
