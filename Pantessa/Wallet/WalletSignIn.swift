@@ -50,6 +50,7 @@ final class WalletSignIn: NativeSignIn {
         let mapped: AppWallet.Method = switch method {
         case .apple: .apple
         case .google: .google
+        case .x: .x
         case .email: .email
         }
         await wallet.signIn(mapped, email: email)

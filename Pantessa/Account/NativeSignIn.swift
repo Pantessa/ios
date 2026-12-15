@@ -1,9 +1,9 @@
 import SwiftUI
 
-/// The three providers, in the order the account flow shows them. The raw
-/// value is the `start=` query of the sign-in page.
+/// The providers, in the order the account flow shows them. The raw value is the
+/// `start=` query of the sign-in page (the site says `x`, Privy says `twitter`).
 enum SignInMethod: String, CaseIterable, Equatable {
-    case apple, google, email
+    case apple, google, x, email
 }
 
 /// Where a sign-in inside the app stands. The account flow draws only this.
@@ -116,7 +116,7 @@ final class PreviewNativeSignIn: NativeSignIn {
     }
 
     func signIn(_ method: SignInMethod, email: String?) async {
-        state = method == .email ? .awaitingEmailCode : .working("Opening \(method.rawValue.capitalized)")
+        state = method == .email ? .awaitingEmailCode : .working("Opening \(method == .x ? "X" : method.rawValue.capitalized)")
     }
     private static func sample(_ kind: WalletProblem.Kind, _ raw: String) -> NativeSignInProblem {
         NativeSignInProblem(sentence: WalletProblem(kind).sentence, detail: raw)

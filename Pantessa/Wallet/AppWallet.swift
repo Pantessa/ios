@@ -6,11 +6,12 @@ import UIKit
 //
 // On in every build. The one exception is a Debug build in a simulator launched without
 // `-wallet YES` (`Features.realWalletClient` is false there): nothing here creates the
-// Coinbase client, every entry point answers `.switchedOff` before the lazy starter runs,
-// so no CDP code runs and no request goes to Coinbase.
+// Privy client, every entry point answers `.switchedOff` before the lazy starter runs,
+// so no Privy code runs and no request goes to Privy.
 // `WalletStarter.started` counts starts; `switchedOffTouchesNoBackend` pins it at zero.
 
-/// What the wallet needs from Coinbase's SDK. `CDPWallet` is the real one; tests use a fake.
+/// What the wallet needs from the wallet provider's SDK. `PrivyWallet` is the real one
+/// (Privy, since 2026-12-09; Coinbase's `CDPCore` before); tests use a fake.
 /// Every error a backend throws is a `WalletSDKError`.
 protocol WalletBackend: AnyObject, Sendable {
     func start() async throws
@@ -18,7 +19,7 @@ protocol WalletBackend: AnyObject, Sendable {
     func setListener(_ listener: @escaping @Sendable (WalletEvent) -> Void) async
     /// Returns the flow id the code belongs to.
     func sendEmailCode(_ email: String) async throws -> String
-    /// Returns true for a user Coinbase had not seen before.
+    /// Returns true for a user the provider had not seen before.
     func verifyEmailCode(flowId: String, code: String) async throws -> Bool
     func signInWithOAuth(_ provider: WalletOAuthProvider) async throws
     /// fix-ios #3: the same, returning the SDK's flow id when it gives one.
@@ -28,7 +29,8 @@ protocol WalletBackend: AnyObject, Sendable {
     func createEoa() async throws -> String
     func signMessage(address: String, message: String) async throws -> String
     /// Base only; `nonce` nil lets the SDK choose (the app's signer never passes nil).
-    /// `idempotencyKey`: the same key twice is the same request to Coinbase, not a second send.
+    /// `idempotencyKey`: for a provider that takes one, the same key twice is the same
+    /// request, not a second send. Privy takes none; the caller's `nonce` does that job.
     func sendTransaction(address: String, tx: EvmTx, nonce: Int?, idempotencyKey: String?) async throws -> String
     func link(_ provider: WalletOAuthProvider) async throws
     func signOut() async throws
@@ -42,7 +44,7 @@ extension WalletBackend {
     }
 }
 
-enum WalletOAuthProvider: String, Sendable { case apple, google }
+enum WalletOAuthProvider: String, Sendable { case apple, google, x }
 
 /// fix-ios #8: one account, one wallet. The address the device token belongs to and the
 /// wallet that signs must be the same; nil when they are, the sentence when they are not.
@@ -82,7 +84,7 @@ enum WalletStarter {
 @MainActor
 @Observable
 final class AppWallet {
-    enum Method: String, CaseIterable, Sendable { case apple, google, email }
+    enum Method: String, CaseIterable, Sendable { case apple, google, x, email }
 
     enum State: Equatable {
         case signedOut
@@ -99,7 +101,7 @@ final class AppWallet {
     private(set) var signer: WalletSigner?
     /// True after a code was sent and before it was verified.
     private(set) var awaitingCode = false
-    /// The sign-in methods on this wallet's Coinbase account.
+    /// The sign-in methods on this wallet's account at the provider.
     private(set) var methods: [Method] = []
     private(set) var mfaEnrolled: [String] = []
     /// "new" or "existing" after a sign-in; nil after a restored session.
@@ -125,6 +127,8 @@ final class AppWallet {
 
     /// fix-ios #3: an Apple/Google sign-in THIS app started and has not finished.
     /// `<bundle id>://cdp-oauth-callback` is honoured only while this is set and fresh.
+    /// (Coinbase's kit came back that way. Privy's sheets capture their own return, so with
+    /// Privy no such link is ever expected and every one is dropped.)
     struct PendingOAuth: Equatable {
         let started: Date
         /// The SDK's flow id, when `signInWithOAuth` returned one before the callback came.
@@ -158,7 +162,7 @@ final class AppWallet {
 
     init(
         isOn: @escaping () -> Bool = { Features.realWalletClient },
-        makeBackend: @escaping () throws -> WalletBackend = { try CDPWallet() },
+        makeBackend: @escaping () throws -> WalletBackend = { try PrivyWallet() },
         rpc: EvmRPC = EvmRPC(),
         now: @escaping () -> Date = Date.init,
         knownAddress: @escaping () -> String? = { UserDefaults.standard.string(forKey: "account.address") },
@@ -174,7 +178,7 @@ final class AppWallet {
 
     // MARK: Start (lazy) and restore
 
-    /// First use after a launch: starts the SDK and, if Coinbase still has a session,
+    /// First use after a launch: starts the SDK and, if the provider still has a session,
     /// loads the wallet with no screen. Safe to call more than once.
     func restore() async {
         do {
@@ -236,9 +240,13 @@ final class AppWallet {
                 }
                 awaitingCode = true
                 state = .signedOut
-            case .apple, .google:
-                let provider: WalletOAuthProvider = method == .apple ? .apple : .google
-                state = .working(method == .apple ? "Waiting for Apple" : "Waiting for Google")
+            case .apple, .google, .x:
+                let provider: WalletOAuthProvider = switch method {
+                case .apple: .apple
+                case .google: .google
+                default: .x
+                }
+                state = .working("Waiting for \(method.label)")
                 pendingOAuth = PendingOAuth(started: now(), flowId: nil)
                 do {
                     let flow = try await backend.signInWithOAuthFlow(provider)
@@ -359,7 +367,7 @@ final class AppWallet {
             if let first = user.evmAddresses.first {
                 address = first
             } else {
-                // `createOnLogin: .eoa` should have made it, as on the website. If not, once.
+                // Privy makes no wallet at sign-in from a phone, so a new user gets theirs here, once.
                 address = try await backend.createEoa()
                 accountOrigin = "created here, by this app"
             }
@@ -460,6 +468,7 @@ final class AppWallet {
 
     func linkApple() async -> WalletProblem? { await link(.apple) }
     func linkGoogle() async -> WalletProblem? { await link(.google) }
+    func linkX() async -> WalletProblem? { await link(.x) }
 
     private func link(_ provider: WalletOAuthProvider) async -> WalletProblem? {
         guard let backend, case .ready = state else { return WalletProblem(.signedOut) }

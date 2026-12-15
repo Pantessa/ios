@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import Pantessa
 
-// Lane wallet-core (2026-11-30). No Coinbase account, no network: a fake backend,
+// Lane wallet-core (2026-11-30). No wallet-provider account, no network: a fake backend,
 // `MockSigner`, and a stubbed site. Nothing here signs with a real key or sends.
 
 // MARK: - Fakes
@@ -347,7 +347,7 @@ extension WalletNetworked { @MainActor @Suite struct AppWalletTests {
         return defaults
     }
 
-    // Decision 2: switched off, nothing from Coinbase is created or started.
+    // Decision 2: switched off, nothing from the wallet provider is created or started.
 
     @Test func switchedOffTouchesNoBackend() async {
         let before = WalletStarter.started
@@ -369,11 +369,11 @@ extension WalletNetworked { @MainActor @Suite struct AppWalletTests {
 
     /// Was `theRealWalletWithTheSwitchOffCreatesNoCDPClient`. The switch is gone; what is
     /// pinned now is that a simulator launched without `-wallet YES` (as the test host is)
-    /// never makes the real Coinbase client, even when something asks `AppWallet.shared`.
+    /// never makes the real wallet client (Privy), even when something asks `AppWallet.shared`.
     @Test func inASimulatorTheRealWalletCreatesNoCDPClient() async {
         #expect(Features.realWalletClient == false)
         let before = WalletStarter.started
-        let w = AppWallet() // the real CDP factory
+        let w = AppWallet() // the real factory (Privy)
         _ = AppWallet.shared
         await w.restore()
         await w.signIn(.google)

@@ -7,7 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		A100000000000000000000C0 /* CDPCore in Frameworks */ = {isa = PBXBuildFile; productRef = A100000000000000000000C2 /* CDPCore */; };
+		A100000000000000000000C0 /* Privy in Frameworks */ = {isa = PBXBuildFile; productRef = A100000000000000000000C2 /* Privy */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -57,7 +57,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				A100000000000000000000C0 /* CDPCore in Frameworks */,
+				A100000000000000000000C0 /* Privy in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -119,7 +119,7 @@
 			);
 			name = Pantessa;
 			packageProductDependencies = (
-				A100000000000000000000C2 /* CDPCore */,
+				A100000000000000000000C2 /* Privy */,
 			);
 			productName = Pantessa;
 			productReference = A10000000000000000000004 /* Pantessa.app */;
@@ -200,7 +200,7 @@
 			mainGroup = A10000000000000000000002;
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
-				A100000000000000000000C1 /* XCRemoteSwiftPackageReference "cdp-swift" */,
+				A100000000000000000000C1 /* XCRemoteSwiftPackageReference "privy-ios" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = A10000000000000000000003 /* Products */;
@@ -329,6 +329,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = Pantessa.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = "";
@@ -361,6 +362,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = Pantessa.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = "";
@@ -500,21 +502,21 @@
 /* End XCConfigurationList section */
 
 /* Begin XCRemoteSwiftPackageReference section */
-		A100000000000000000000C1 /* XCRemoteSwiftPackageReference "cdp-swift" */ = {
+		A100000000000000000000C1 /* XCRemoteSwiftPackageReference "privy-ios" */ = {
 			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/coinbase/cdp-swift";
+			repositoryURL = "https://github.com/privy-io/privy-ios";
 			requirement = {
 				kind = exactVersion;
-				version = 0.1.1;
+				version = 2.19.1;
 			};
 		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
-		A100000000000000000000C2 /* CDPCore */ = {
+		A100000000000000000000C2 /* Privy */ = {
 			isa = XCSwiftPackageProductDependency;
-			package = A100000000000000000000C1 /* XCRemoteSwiftPackageReference "cdp-swift" */;
-			productName = CDPCore;
+			package = A100000000000000000000C1 /* XCRemoteSwiftPackageReference "privy-ios" */;
+			productName = Privy;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

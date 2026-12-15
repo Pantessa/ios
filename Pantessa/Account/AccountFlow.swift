@@ -235,11 +235,11 @@ struct AccountFlow: View {
         }
     }
 
-    // MARK: The three providers
+    // MARK: The providers
 
     private var providers: some View {
         VStack(alignment: .leading, spacing: 10) {
-            // Apple and Google are their marks alone, side by side: the logo says it,
+            // Apple, Google and X are their marks alone, side by side: the logo says it,
             // "Continue with" does not need saying twice. VoiceOver still hears the words.
             HStack(spacing: 10) {
                 Button { start(.apple) } label: {
@@ -260,6 +260,16 @@ struct AccountFlow: View {
                 .buttonStyle(CutButtonStyle(.secondary))
                 .accessibilityLabel("Continue with Google")
                 .accessibilityIdentifier("connect-google")
+
+                Button { start(.x) } label: {
+                    XMark()
+                        .foregroundStyle(Palette.text)
+                        .frame(width: 20, height: 20)
+                        .frame(maxWidth: .infinity, minHeight: 32)
+                }
+                .buttonStyle(CutButtonStyle(.secondary))
+                .accessibilityLabel("Continue with X")
+                .accessibilityIdentifier("connect-x")
             }
 
             Button { start(.email) } label: {
@@ -463,6 +473,33 @@ struct AccountFlow: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("account-flow-connected")
+    }
+}
+
+/// X's mark, from X's published logo (1200 x 1227), in the text colour so it reads on
+/// black and on white. Shown only beside "Continue with X".
+struct XMark: View {
+    var body: some View {
+        Canvas { context, size in
+            let k = min(size.width / 1200, size.height / 1227)
+            let dx = (size.width - 1200 * k) / 2, dy = (size.height - 1227 * k) / 2
+            func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: dx + x * k, y: dy + y * k) }
+            var mark = Path()
+            mark.move(to: p(714.163, 519.284)); mark.addLine(to: p(1160.89, 0))
+            mark.addLine(to: p(1055.03, 0)); mark.addLine(to: p(667.137, 450.887))
+            mark.addLine(to: p(357.328, 0)); mark.addLine(to: p(0, 0))
+            mark.addLine(to: p(468.492, 681.821)); mark.addLine(to: p(0, 1226.37))
+            mark.addLine(to: p(105.866, 1226.37)); mark.addLine(to: p(515.491, 750.218))
+            mark.addLine(to: p(842.672, 1226.37)); mark.addLine(to: p(1200, 1226.37))
+            mark.addLine(to: p(714.137, 519.284)); mark.closeSubpath()
+            mark.move(to: p(569.165, 687.828)); mark.addLine(to: p(521.697, 616.976))
+            mark.addLine(to: p(144.011, 76.6944)); mark.addLine(to: p(306.615, 76.6944))
+            mark.addLine(to: p(611.412, 512.664)); mark.addLine(to: p(658.88, 583.517))
+            mark.addLine(to: p(1055.08, 1150.3)); mark.addLine(to: p(892.476, 1150.3))
+            mark.addLine(to: p(569.165, 687.854)); mark.closeSubpath()
+            context.fill(mark, with: .foreground)
+        }
+        .accessibilityHidden(true)
     }
 }
 

@@ -27,7 +27,7 @@
 		</dict>
 		<dict>
 			<key>CFBundleURLName</key>
-			<string>com.pantessa.app.cdp-oauth</string>
+			<string>com.pantessa.app.oauth</string>
 			<key>CFBundleTypeRole</key>
 			<string>Viewer</string>
 			<key>CFBundleURLSchemes</key>
