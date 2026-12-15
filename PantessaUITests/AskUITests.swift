@@ -448,4 +448,101 @@ final class AskUITests: XCTestCase {
         XCTAssertEqual(app.staticTexts["ask.problem"].label, sentence)
         XCTAssertFalse(answer.exists)
     }
+
+    // MARK: Squad ios-plan (2026-12-15), lane say: a sentence becomes a plan
+
+    /// `-planSayOffers demo`: the reader reads this run's four sentences whatever recipes
+    /// have landed. The plan's card builds nothing a test signs: the wallet is a stand-in.
+    private var planning: [String] { wallet + ["-planSayOffers", "demo"] }
+
+    /// The plan, on the prompt's own sheet (whatever lane card draws inside it).
+    private var plan: XCUIElement { app.descendants(matching: .any).matching(identifier: "ask.plan").firstMatch }
+
+    /// A wish is read back before Go like a swap, and Go turns the prompt into the plan on
+    /// the same sheet: no field left, no second sheet, the app never back in front between.
+    func testAWishIsReadBackAndGoOpensItsPlan() {
+        app.launchForTest(planning + ["-ask", "lend 50 usdc on morpho"])
+        waitForPrompt()
+        XCTAssertEqual(app.staticTexts["ask.reading"].label, "Lend 50 USDC on Morpho on Base.")
+        XCTAssertEqual(app.staticTexts["ask.reading.detail"].label, "You review it before anything is signed.")
+        // Nothing ran: the prompt is still open and no plan is.
+        XCTAssertFalse(plan.waitForExistence(timeout: 2))
+        XCTAssertTrue(app.buttons["ask.go"].isEnabled)
+        app.buttons["ask.go"].tap()
+        XCTAssertTrue(plan.waitForExistence(timeout: 10))
+        XCTAssertFalse(field.exists)
+        XCTAssertFalse(app.buttons["ask.go"].exists)
+        XCTAssertFalse(app.tabBars.buttons["Wallet"].isHittable, "the sheet never left: the plan is on it")
+        XCTAssertEqual(app.state, .runningForeground)
+    }
+
+    /// One word more than a recipe takes and it is not a plan: Pantessa's chat answers it.
+    func testANearMissIsNotAPlan() {
+        app.launchForTest(planning + ["-ask", "wrap 0.01 eth"])
+        waitForPrompt()
+        XCTAssertEqual(app.staticTexts["ask.reading"].label, "Wrap 0.01 ETH on Base.")
+        field.typeText(" every week")
+        XCTAssertEqual(app.staticTexts["ask.reading"].label, "Pantessa answers this here.")
+        app.buttons["ask.go"].tap()
+        XCTAssertTrue(answer.waitForExistence(timeout: 15))
+        XCTAssertFalse(plan.exists)
+    }
+
+    /// Return in the app's own bar (a submitted request) opens straight on the plan.
+    func testASubmittedWishOpensStraightOnItsPlan() {
+        app.launchForTest(planning + ["-askRoute", "wrap 0.01 eth", "-askSubmit", "YES"])
+        XCTAssertTrue(plan.waitForExistence(timeout: 20))
+        XCTAssertFalse(field.exists)
+        XCTAssertFalse(app.buttons["ask.go"].exists)
+    }
+
+    /// Words from outside the app are typed and never run, so they never become a plan
+    /// without the person pressing Go: even a request that says both "from outside" and
+    /// "submit".
+    func testAWishFromOutsideIsTypedAndNeverRun() {
+        app.launchForTest(planning + ["-askRoute", "lend 50 usdc on morpho", "-askOutside", "YES", "-askSubmit", "YES"])
+        waitForPrompt()
+        XCTAssertEqual(field.value as? String, "lend 50 usdc on morpho")
+        XCTAssertTrue(app.staticTexts["ask.outside"].exists)
+        XCTAssertFalse(plan.waitForExistence(timeout: 4))
+        XCTAssertTrue(app.buttons["ask.go"].isEnabled, "the prompt still waits for Go")
+        XCTAssertEqual(app.staticTexts["ask.reading"].label, "Lend 50 USDC on Morpho on Base.")
+        // Go is the person's own: then it is a plan.
+        app.buttons["ask.go"].tap()
+        XCTAssertTrue(plan.waitForExistence(timeout: 10))
+    }
+
+    /// An app's sentence pressed in the prompt is typed, never run; Go then opens its plan.
+    func testAnAppsSentenceIsTypedAndGoOpensItsPlan() {
+        app.launchForTest(planning + ["-askRoute", "", "-askApp", "morpho"])
+        waitForPrompt()
+        XCTAssertTrue(app.buttons["Lend 100 USDC"].waitForExistence(timeout: 5))
+        app.buttons["Lend 100 USDC"].tap()
+        XCTAssertEqual(field.value as? String, "Lend 100 USDC on Morpho")
+        XCTAssertEqual(app.staticTexts["ask.reading"].label, "Lend 100 USDC on Morpho on Base.")
+        XCTAssertFalse(plan.waitForExistence(timeout: 2), "the sentence was typed, not run")
+        app.buttons["ask.go"].tap()
+        XCTAssertTrue(plan.waitForExistence(timeout: 10))
+    }
+
+    /// With no wallet logged in a wish meets the door a send meets, and no plan opens.
+    func testAWishWithNoWalletMeetsTheLogInDoor() {
+        let out = planning.map { $0 == "ready" ? "signedout" : $0 }
+        app.launchForTest(out + ["-ask", "wrap 0.01 eth", "-askGo", "YES"])
+        XCTAssertTrue(app.staticTexts["ask.login.sentence"].waitForExistence(timeout: 20))
+        XCTAssertEqual(app.staticTexts["ask.login.sentence"].label, "Log in to your wallet to do this from this iPhone.")
+        XCTAssertTrue(app.buttons["ask.login"].exists)
+        XCTAssertFalse(plan.exists)
+    }
+
+    /// From a USDC holding the prompt offers one sentence that is a wish. It only types.
+    func testAUsdcHoldingOffersToLendAndOnlyTypesIt() {
+        app.launchForTest(planning + ["-askRoute", "", "-askContext", "holding:USDC:8453"])
+        waitForPrompt()
+        XCTAssertTrue(app.buttons["Lend 5 USDC on Morpho"].waitForExistence(timeout: 5))
+        app.buttons["Lend 5 USDC on Morpho"].tap()
+        XCTAssertEqual(field.value as? String, "Lend 5 USDC on Morpho")
+        XCTAssertEqual(app.staticTexts["ask.reading"].label, "Lend 5 USDC on Morpho on Base.")
+        XCTAssertFalse(plan.waitForExistence(timeout: 2))
+    }
 }

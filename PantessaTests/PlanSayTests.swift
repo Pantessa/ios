@@ -255,6 +255,17 @@ private func unwrap(_ digits: String) -> Want { Want(.unwrap, PlanWish.wrapped, 
         for text in misses { #expect(read(text) == nil, "\(text)") }
     }
 
+    /// A full stop is a decimal point, as the swap's reader has it, and the digits are kept
+    /// as typed so the line read back shows exactly what was read (security N8).
+    @Test func theDigitsAreKeptAsTyped() {
+        #expect(Want(read("lend 1.000 usdc on morpho")) == lend("1.000"))
+        #expect(AskReading.of("lend 1.000 usdc on morpho", offers: four)?.line == "Lend 1.000 USDC on Morpho on Base.")
+        #expect(Want(read("lend 007 usdc on morpho")) == lend("7"))
+        #expect(Want(read("wrap 0.010 eth")) == wrap("0.010"))
+        #expect(read("lend 1,000 usdc on morpho") == nil)
+        #expect(read("lend 1.000,50 usdc on morpho") == nil)
+    }
+
     @Test func aRecoveryPhraseOrALongSentenceIsNotRead() {
         let phrase = "legal winner thank year wave sausage worth useful legal winner thank yellow"
         #expect(read(phrase) == nil)
@@ -615,7 +626,9 @@ private func unwrap(_ digits: String) -> Want { Want(.unwrap, PlanWish.wrapped, 
     @Test func theBarReadsAWishAsASentence() {
         let catalog = MarketCatalog.bundled
         for text in ["lend 50 usdc on morpho", "Lend 50 USDC on Morpho", "wrap 0.01 eth", "Wrap 0.01 ETH", "unwrap 0.02 weth",
-                     "withdraw all my usdc from morpho", "deposit $50 into morpho", "supply 50 usdc to morpho", "wrap all my eth"] {
+                     "withdraw all my usdc from morpho", "deposit $50 into morpho", "supply 50 usdc to morpho", "wrap all my eth",
+                     "take out 20 usdc from morpho", "pull 20 usdc from morpho", "redeem 20 usdc from morpho",
+                     "wrap 0.01 eth to weth on base", "unwrap all my weth"] {
             let hits = OneBar.matches(text, in: catalog.all)
             #expect(OneBar.intent(text, hits: hits) == .ask, "\(text)")
             let reading = OneBar.reading(text, bundled: hits, looked: OneBar.looked(text, catalog: catalog, state: .idle, subject: nil))
