@@ -348,8 +348,15 @@ extension SendGuard {
     /// - ETH rides only on a wrap, and then exactly what the reading says leaves.
     /// - An approval is exact (`PlanApprove.read`), is never last, and is for the next
     ///   step: its spender is the contract the next step goes to, its amount what the next
-    ///   step's reading says leaves.
+    ///   step's reading says leaves, and its token the phone's own pin for the symbol that
+    ///   reading names (`PinnedBase.swapToken`).
     /// - The last step, and only the last, is the thing the wish asked for.
+    /// - The plan's own three lines are the last reading's: `leaves` and `arrives` are
+    ///   equal to it, and `line` is the door's own sentence. One exception, because the
+    ///   bytes carry no amount: a step that moves "all" as shares (its reading's `atoms` is
+    ///   empty). There the number on the plan is the chain's, read when the plan was made;
+    ///   the token and the place must still be the reading's, the line must still be the
+    ///   phone's own sentence for that number, and Face ID says the reading's words.
     private static func verify(_ plan: Plan) throws -> PlanSeal {
         let unread = PlanGuardError.refused(planUnread)
         let takers = PlanRecipes.all.filter { $0.takes(plan.wish) }
@@ -387,21 +394,43 @@ extension SendGuard {
                 guard !isLast, let approval = PlanApprove.read(rebuilt) else { throw unread }
                 let next = plan.steps[index + 1]
                 guard next.reading.kind != .approve, next.tx.to == approval.spender,
-                      let amount = PlanABI.digits(approval.atoms), next.reading.leaves?.atoms == amount
+                      let taken = next.reading.leaves,
+                      let amount = PlanABI.digits(approval.atoms), taken.atoms == amount,
+                      let token = PinnedBase.swapToken(taken.symbol), !token.isNative, token.address == approval.token
                 else { throw unread }
             } else {
                 guard isLast else { throw unread }
             }
             sealed.append(rebuilt)
         }
-        return PlanSeal(txs: sealed, sentence: PlanWords.sentence(plan.wish.verb, app: plan.wish.app, token: moved.symbol, amount: .exact(moved.human)))
+
+        // The card's display line and its two rows.
+        let arrives = last.reading.arrives
+        if moved.atoms.isEmpty {
+            guard plan.leaves.symbol == moved.symbol, plan.leaves.place == moved.place,
+                  plan.arrives.symbol == arrives?.symbol, plan.arrives.place == arrives?.place
+            else { throw unread }
+        } else {
+            guard plan.leaves == moved, plan.arrives == arrives else { throw unread }
+        }
+        let line = PlanWords.sentence(plan.wish.verb, app: plan.wish.app, token: plan.leaves.symbol, amount: .exact(plan.leaves.human))
+        let sentence = PlanWords.sentence(plan.wish.verb, app: plan.wish.app, token: moved.symbol, amount: .exact(moved.human))
+        guard plan.line == line, !sentence.isEmpty else { throw unread }
+        return PlanSeal(txs: sealed, sentence: sentence)
     }
 
     /// What Face ID says for a plan: the door's own words, made from the wish's verb and
     /// app (both checked against the steps) and from what the last step's reading says
-    /// leaves. Never `plan.line`, which nothing but a recipe vouches for. Nil: the door
-    /// would refuse this plan.
+    /// leaves. It is `plan.line` (the door requires that) except for a step that moves
+    /// "all" as shares, where the door says the reading's words ("Withdraw all your USDC
+    /// from Morpho") and the plan's line has the chain's number. Nil: the door would
+    /// refuse this plan.
     static func sentence(for plan: Plan) -> String? { try? verify(plan).sentence }
+
+    /// The run is over (done, failed, stopped, or its outcome was not seen): the
+    /// confirmation opens nothing more, whatever is left of its three minutes. Ending one
+    /// twice, or one that already ran out, does nothing.
+    static func end(_ confirmation: PlanConfirmation) { PlanStepLedger.close(confirmation.id) }
 
     /// The wallet this phone signs with. A plan is confirmed only for that wallet.
     private static func holder() async -> PlanHolder {

@@ -12,7 +12,8 @@ import Foundation
 //   the receipt reads use (`EvmRPC.baseMainnet`, `TwoSourceReceipts.secondEndpoint`), and
 //   both must give the same answer. A node that cannot be reached, an answer that is not
 //   plain hex, two answers that differ: `PlanRefusal.offline`. No plan is built from one
-//   node's word.
+//   node's word. Two honest nodes can be a block apart, so answers that differ at
+//   "latest" are asked again of BOTH nodes at one block number both have, and must agree there.
 // - What is asked is checked before it leaves: an address is 20 bytes of ASCII hex,
 //   calldata is whole bytes of ASCII hex. What comes back is checked the same way.
 // - A test process never reaches the network (`PlanChain.underTest`).
@@ -67,17 +68,22 @@ struct PlanChain: PlanChainReading {
 /// One question for a node. Built only from checked pieces (`PlanAsk.balance` and the
 /// others below), so what leaves the phone is always canonical lowercase hex.
 struct PlanAsk: Equatable, Hashable, Sendable {
-    /// `eth_getBalance` or `eth_call`.
+    /// `eth_getBalance`, `eth_call` or `eth_blockNumber`.
     let method: String
     /// The address asked about (`eth_getBalance`) or called (`eth_call`): lowercase.
     let to: String
-    /// Calldata for `eth_call`: lowercase `0x` hex. Nil for `eth_getBalance`.
+    /// Calldata for `eth_call`: lowercase `0x` hex. Nil otherwise.
     let data: String?
+    /// The block the answer is for: "latest", or a block number as a hex quantity.
+    var block = "latest"
 
     /// ERC-20 `balanceOf(address)`.
     static let balanceOfSelector = "70a08231"
     /// ERC-20 `allowance(address,address)`.
     static let allowanceSelector = "dd62ed3e"
+
+    /// How high the node's chain is.
+    static let blockNumber = PlanAsk(method: "eth_blockNumber", to: "", data: nil)
 
     static func ethBalance(_ owner: String) -> PlanAsk? {
         guard let owner = StrictASCII.address(owner) else { return nil }
@@ -109,10 +115,19 @@ struct PlanAsk: Equatable, Hashable, Sendable {
     /// Bytes of calldata a read may carry. A recipe's view call is a few words.
     static let mostCalldata = 4_096
 
+    /// The same question about one block, by number.
+    func at(block height: Int) -> PlanAsk? {
+        guard height > 0, method != "eth_blockNumber" else { return nil }
+        var pinned = self
+        pinned.block = "0x" + String(height, radix: 16)
+        return pinned
+    }
+
     /// The JSON-RPC `params`. No `from`: the answer must not depend on who asks.
     var params: [Any] {
-        if let data { return [["to": to, "data": data], "latest"] }
-        return [to, "latest"]
+        if method == "eth_blockNumber" { return [] }
+        if let data { return [["to": to, "data": data], block] }
+        return [to, block]
     }
 }
 
@@ -181,15 +196,20 @@ struct PlanNode: PlanNodeAsking {
 
 /// Every read, asked of two nodes at once. Both must answer, and with the same thing.
 ///
-/// The two nodes can be a block apart, and a balance that moved in that block reads
-/// differently on each. So a disagreement is asked again (after `pause`) before it is
-/// refused; a node that did not answer at all is refused at once.
+/// Two honest nodes can be a block apart, and a number that moved in that block reads
+/// differently on each at "latest". So when the two answers differ, both nodes are asked
+/// how high their chain is, and the question is asked again of BOTH at the lower of the
+/// two heights: one block, the same on each. They must agree there. A node that did not
+/// answer the first ask at all is refused at once.
 struct PlanTwoNodes: PlanChainReading {
     var first: any PlanNodeAsking = PlanNode(endpoint: EvmRPC.baseMainnet)
     var second: any PlanNodeAsking = PlanNode(endpoint: TwoSourceReceipts.secondEndpoint)
-    /// How many times a disagreement is asked again.
+    /// How many times answers that differ are asked again at one block.
     var retries = 2
-    var pause: @Sendable () async -> Void = { try? await Task.sleep(for: .milliseconds(1_200)) }
+    var pause: @Sendable () async -> Void = { try? await Task.sleep(for: .milliseconds(800)) }
+    /// Blocks the two nodes may be apart (a minute on Base). Further, and one of them is
+    /// not following the chain: nothing is read from either.
+    static let mostApart = 30
 
     func ethBalance(_ owner: String) async throws -> Decimal {
         guard let ask = PlanAsk.ethBalance(owner) else { throw PlanChain.badAsk }
@@ -213,18 +233,30 @@ struct PlanTwoNodes: PlanChainReading {
 
     /// Ask both, read both the same strict way, and return the answer they share.
     private func agreed<T: Equatable & Sendable>(_ ask: PlanAsk, read: (String) -> T?) async throws -> T {
-        var attempt = 0
-        while true {
-            async let a = Self.one(first, ask)
-            async let b = Self.one(second, ask)
-            let (rawA, rawB) = await (a, b)
-            // A node that did not answer, or answered with something unreadable: no retry.
-            guard let rawA, let rawB, let one = read(rawA), let other = read(rawB) else { throw PlanRefusal.offline }
-            if one == other { return one }
-            guard attempt < retries, !Task.isCancelled else { throw PlanRefusal.offline }
-            attempt += 1
-            await pause()
+        // A node that did not answer, or answered with something unreadable: refused.
+        guard let latest = await both(ask, read: read) else { throw PlanRefusal.offline }
+        if latest.0 == latest.1 { return latest.0 }
+        // They differ. Ask both again at one block both have.
+        for attempt in 0..<retries {
+            if attempt > 0 { await pause() }
+            guard !Task.isCancelled, let heights = await both(.blockNumber, read: Self.height),
+                  abs(heights.0 - heights.1) <= Self.mostApart,
+                  let pinned = ask.at(block: min(heights.0, heights.1))
+            else { throw PlanRefusal.offline }
+            // A node that does not have that block yet is asked again; two that differ
+            // at the same block are not the same chain.
+            if let answers = await both(pinned, read: read), answers.0 == answers.1 { return answers.0 }
         }
+        throw PlanRefusal.offline
+    }
+
+    /// One question to both nodes at once. Nil unless both answered readably.
+    private func both<T: Sendable>(_ ask: PlanAsk, read: (String) -> T?) async -> (T, T)? {
+        async let a = Self.one(first, ask)
+        async let b = Self.one(second, ask)
+        let (rawA, rawB) = await (a, b)
+        guard let rawA, let rawB, let one = read(rawA), let other = read(rawB) else { return nil }
+        return (one, other)
     }
 
     private static func one(_ node: any PlanNodeAsking, _ ask: PlanAsk) async -> String? {
@@ -237,6 +269,14 @@ struct PlanTwoNodes: PlanChainReading {
     static func quantity(_ result: String) -> Decimal? {
         guard let body = StrictASCII.hexBody(result), (1...64).contains(body.utf8.count) else { return nil }
         return amount(body)
+    }
+
+    /// A block number (`eth_blockNumber`): `0x` and 1 to 12 hex digits, above zero.
+    static func height(_ result: String) -> Int? {
+        guard let body = StrictASCII.hexBody(result), (1...12).contains(body.utf8.count),
+              let height = Int(body, radix: 16), height > 0
+        else { return nil }
+        return height
     }
 
     /// One 32-byte word (`balanceOf`, `allowance`): exactly 64 hex digits. An empty answer

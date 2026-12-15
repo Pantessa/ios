@@ -11,23 +11,32 @@ private let morphoWord = "000000000000000000000000bbbbbbbbbb9cc5e90e3b3af64bdaf6
 
 private func word(_ hex: String) -> String { "0x" + String(repeating: "0", count: 64 - hex.count) + hex }
 
-/// A node that answers from a script: one answer per ask, the last one for ever after.
+/// A node that answers from a script: one answer per read, the last one for ever after.
+/// "How high is your chain?" is answered apart, from `heights`, the same way.
 private final class FakeNode: PlanNodeAsking, @unchecked Sendable {
     private let lock = NSLock()
     private var script: [String?]
+    private var heights: [String?]
     private var seen: [PlanAsk] = []
 
-    init(_ script: String?...) { self.script = script }
+    init(_ script: String?..., heights: [String?] = ["0x64"]) {
+        self.script = script
+        self.heights = heights
+    }
 
-    var asked: [PlanAsk] { lock.lock(); defer { lock.unlock() }; return seen }
+    /// Every read, in order, without the asks for the height.
+    var asked: [PlanAsk] { lock.lock(); defer { lock.unlock() }; return seen.filter { $0 != .blockNumber } }
+    var heightAsks: Int { lock.lock(); defer { lock.unlock() }; return seen.filter { $0 == .blockNumber }.count }
+
+    private func next(_ ask: PlanAsk) -> String? {
+        lock.lock(); defer { lock.unlock() }
+        seen.append(ask)
+        if ask == .blockNumber { return heights.count > 1 ? heights.removeFirst() : heights.first ?? nil }
+        return script.count > 1 ? script.removeFirst() : script.first ?? nil
+    }
 
     func answer(_ ask: PlanAsk) async throws -> String {
-        let next: String? = {
-            lock.lock(); defer { lock.unlock() }
-            seen.append(ask)
-            return script.count > 1 ? script.removeFirst() : script.first ?? nil
-        }()
-        guard let next else { throw PlanRefusal.offline }
+        guard let next = next(ask) else { throw PlanRefusal.offline }
         return next
     }
 }
@@ -110,6 +119,22 @@ private func refused<T>(_ body: () async throws -> T) async -> String? {
         #expect(reply(long) == nil)
     }
 
+    /// What the two public nodes sent back on 2026-12-15, asked by hand with the same
+    /// request bodies (`PlanNode.body`): `balanceOf` on WETH, `eth_getBalance`, a view
+    /// call returning a string, and `eth_blockNumber`. Both nodes answer in these shapes.
+    @Test func theRepliesTheNodesReallySendAreRead() throws {
+        func result(_ json: String) throws -> String { try PlanNode.result(in: Data(json.utf8), status: 200) }
+        let word = try result(#"{"jsonrpc":"2.0","id":1,"result":"0x00000000000000000000000000000000000000000000133124a9ab8df123d063"}"#)
+        #expect(PlanTwoNodes.word(word) == Atoms.parse("90631495465417580990563"))
+        let quantity = try result(#"{"jsonrpc":"2.0","id":1,"result":"0x3d706b4706d9f8616bb1"}"#)
+        #expect(PlanTwoNodes.quantity(quantity) == Atoms.parse("290138120946122477366193"))
+        let symbol = try result(#"{"jsonrpc":"2.0","id":1,"result":"0x000000000000000000000000000000000000000000000000000000000000002000000000000000000000000000000000000000000000000000000000000000045745544800000000000000000000000000000000000000000000000000000000"}"#)
+        #expect(PlanTwoNodes.bytes(symbol)?.utf8.count == 2 + 192)
+        #expect(PlanTwoNodes.word(symbol) == nil) // three words are not a balance
+        let height = try result(#"{"jsonrpc":"2.0","id":1,"result":"0x4394ba9"}"#)
+        #expect(PlanTwoNodes.height(height) == 70_863_785)
+    }
+
     @Test func theStrictReadersOfAResult() {
         #expect(PlanTwoNodes.quantity("0x0") == 0)
         #expect(PlanTwoNodes.quantity("0xb1a2bc2ec50000") == 50_000_000_000_000_000)
@@ -153,15 +178,18 @@ private func refused<T>(_ body: () async throws -> T) async -> String? {
         #expect(try await chain(e, f).call(to: morpho, data: "0x5c60e39a" + meWord) == "0xab" + String(repeating: "0", count: 62))
     }
 
-    @Test func twoNodesThatDisagreeAreAskedAgainAndThenRefused() async {
+    @Test func twoNodesThatDisagreeAtTheSameBlockAreRefused() async {
         let a = FakeNode(word("1")), b = FakeNode(word("2"))
         #expect(await refused { try await chain(a, b).balance(token: PinnedBase.usdc, owner: me) } == "offline")
-        // The first ask and two more.
+        // Once at "latest", then twice more at one block number.
         #expect(a.asked.count == 3 && b.asked.count == 3)
+        #expect(a.asked.map(\.block) == ["latest", "0x64", "0x64"])
+        #expect(b.asked.map(\.block) == ["latest", "0x64", "0x64"])
+        #expect(a.heightAsks == 2 && b.heightAsks == 2)
 
         let c = FakeNode(word("1")), d = FakeNode(word("2"))
         #expect(await refused { try await chain(c, d, retries: 0).allowance(token: PinnedBase.usdc, owner: me, spender: morpho) } == "offline")
-        #expect(c.asked.count == 1)
+        #expect(c.asked.count == 1 && c.heightAsks == 0)
 
         let e = FakeNode("0x01"), f = FakeNode("0x02")
         #expect(await refused { try await chain(e, f).call(to: morpho, data: "0x5c60e39a") } == "offline")
@@ -169,10 +197,59 @@ private func refused<T>(_ body: () async throws -> T) async -> String? {
         #expect(await refused { try await chain(g, h).ethBalance(me) } == "offline")
     }
 
-    @Test func aNodeThatWasABlockBehindAgreesOnTheSecondAsk() async throws {
-        let a = FakeNode(word("1"), word("2")), b = FakeNode(word("2"))
-        #expect(try await chain(a, b).balance(token: PinnedBase.weth, owner: me) == 2)
-        #expect(a.asked.count == 2 && b.asked.count == 2)
+    @Test func twoNodesABlockApartAreAskedAgainAtTheLowerBlockAndAgree() async throws {
+        // At "latest" the first node is a block ahead and its number has moved.
+        let a = FakeNode(word("2"), word("1"), heights: ["0x65"]), b = FakeNode(word("1"), heights: ["0x64"])
+        #expect(try await chain(a, b).balance(token: PinnedBase.weth, owner: me) == 1)
+        let pinned = PlanAsk(method: "eth_call", to: PinnedBase.weth, data: "0x70a08231" + meWord, block: "0x64")
+        #expect(a.asked == [PlanAsk.balance(token: PinnedBase.weth, owner: me)!, pinned])
+        #expect(b.asked == a.asked)
+        #expect(a.heightAsks == 1 && b.heightAsks == 1)
+
+        // The same for the wallet's ETH and for a recipe's own call.
+        let c = FakeNode("0x2", "0x1", heights: ["0x1f4"]), d = FakeNode("0x1", heights: ["0x1f5"])
+        #expect(try await chain(c, d).ethBalance(me) == 1)
+        #expect(c.asked.last == PlanAsk(method: "eth_getBalance", to: me, data: nil, block: "0x1f4"))
+        let e = FakeNode("0xaa", "0xbb"), f = FakeNode("0xbb")
+        #expect(try await chain(e, f).call(to: morpho, data: "0x5c60e39a") == "0xbb")
+    }
+
+    @Test func aNodeThatDoesNotHaveTheBlockYetIsAskedAgain() async throws {
+        // First pinned ask: the second node has no such block. Second: it does.
+        let a = FakeNode(word("2"), word("1")), b = FakeNode(word("1"), nil, word("1"))
+        #expect(try await chain(a, b).balance(token: PinnedBase.usdc, owner: me) == 1)
+        #expect(a.asked.count == 3 && b.asked.count == 3)
+        // And when it never does, nothing is read.
+        let c = FakeNode(word("2"), word("1")), d = FakeNode(word("1"), nil)
+        #expect(await refused { try await chain(c, d).balance(token: PinnedBase.usdc, owner: me) } == "offline")
+    }
+
+    @Test func nodesThatCannotSayHowHighTheyAreOrAreFarApartAreRefused() async {
+        func differing(_ a: [String?], _ b: [String?]) -> PlanChain {
+            chain(FakeNode(word("1"), heights: a), FakeNode(word("2"), word("1"), heights: b))
+        }
+        #expect(await refused { try await differing([nil], ["0x64"]).balance(token: PinnedBase.usdc, owner: me) } == "offline")
+        #expect(await refused { try await differing(["0x64"], ["latest"]).balance(token: PinnedBase.usdc, owner: me) } == "offline")
+        #expect(await refused { try await differing(["0x0"], ["0x0"]).balance(token: PinnedBase.usdc, owner: me) } == "offline")
+        // Thirty blocks apart is a minute on Base: still one chain. Thirty-one is not read.
+        #expect(await refused { try await differing(["0x64"], ["0x82"]).balance(token: PinnedBase.usdc, owner: me) } == nil)
+        #expect(await refused { try await differing(["0x64"], ["0x83"]).balance(token: PinnedBase.usdc, owner: me) } == "offline")
+        #expect(PlanTwoNodes.mostApart == 30)
+    }
+
+    @Test func aBlockNumberIsPlainHexAboveZero() {
+        #expect(PlanTwoNodes.height("0x4394ba9") == 70_863_785)
+        #expect(PlanTwoNodes.height("0x1") == 1)
+        #expect(PlanTwoNodes.height("0x0") == nil)
+        #expect(PlanTwoNodes.height("0x") == nil)
+        #expect(PlanTwoNodes.height("70863785") == nil)
+        #expect(PlanTwoNodes.height("0x-1") == nil)
+        #expect(PlanTwoNodes.height("0x" + String(repeating: "f", count: 13)) == nil)
+        #expect(PlanAsk.blockNumber.params.isEmpty)
+        #expect(PlanAsk.blockNumber.at(block: 5) == nil)
+        #expect(PlanAsk.ethBalance(me)?.at(block: 0) == nil)
+        #expect(PlanAsk.ethBalance(me)?.at(block: -4) == nil)
+        #expect(PlanAsk.ethBalance(me)?.at(block: 255)?.params as? [String] == [me, "0xff"])
     }
 
     @Test func oneNodeAloneIsNeverEnough() async {
