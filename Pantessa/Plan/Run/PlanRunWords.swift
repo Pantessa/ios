@@ -36,6 +36,7 @@ enum PlanRunWords {
     // MARK: What happened
 
     static func expired(_ kind: PlanReading.Kind) -> String { "Your confirmation ran out before the \(noun(kind)) could be sent." }
+    static func away(_ kind: PlanReading.Kind) -> String { "The app left the screen before the \(noun(kind)) could be sent, so it stopped." }
     static func notSent(_ kind: PlanReading.Kind) -> String { "Your wallet did not send the \(noun(kind))." }
     static func lost(_ kind: PlanReading.Kind) -> String { "We could not confirm whether your \(noun(kind)) was sent." }
     static func unconfirmed(_ kind: PlanReading.Kind) -> String { "The \(noun(kind)) was sent, but the app could not confirm what happened to it." }

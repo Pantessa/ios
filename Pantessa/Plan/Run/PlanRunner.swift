@@ -14,8 +14,10 @@ import Observation
 //         → confirming ── Face ID closed ──────────────────────────→ ready
 //                      ── refused / not you ───────────────────────→ failed, nothing sent
 //         → for each step, in order:
-//             working(i, checking)  the transaction number from two nodes; the hold marker
-//                                   is written; the door reads the step back (SendGuard.issue)
+//             working(i, checking)  the transaction number from two nodes; has the app left
+//                                   the screen since the hold? (→ failed, no new step);
+//                                   the hold marker is written; the door reads the step
+//                                   back (SendGuard.issue)
 //             working(i, sending)   the wallet is asked, once, with that number
 //             working(i, waiting)   the receipt, from two nodes
 //               ├ included and ok        → the marker is cleared → the next step
@@ -31,7 +33,10 @@ import Observation
 //   here, written in the marker, and handed to the signer;
 // - a retry of a send by the app itself: nothing in this file sends twice. After a step
 //   has gone through, or an outcome was not seen, `sign()` does nothing ever again;
-// - "nothing was sent" about a step whose outcome the app did not see.
+// - "nothing was sent" about a step whose outcome the app did not see;
+// - a step signed with nobody there: once the app has gone to the background after the
+//   hold, no new step is asked for (`PlanPresence`, security.md M1). A step already with
+//   the wallet still finishes and is waited for.
 
 /// Everything a run needs besides the plan. Made in two places: `live` (the app), and the
 /// Debug stand-in's script (`PlanRunDemo`). Tests give each part themselves.
@@ -42,6 +47,8 @@ struct PlanRunParts {
     var nonces: NonceSource
     var receipts: ReceiptSource
     var hold: SendHoldStore
+    /// Has the app left the screen since the button was held? Made per runner.
+    var presence: PlanPresence
     /// A finished plan's receipt is handed here once. The app keeps it in `PlanLedger`.
     var record: (PlanReceipt) -> Void
     /// Monotonic seconds, for the confirmation's lifetime (`PlanConfirmation.lifetime`).
@@ -54,7 +61,8 @@ struct PlanRunParts {
     @MainActor
     static func live(_ signer: WalletSigner?) -> PlanRunParts {
         PlanRunParts(signer: signer, authenticator: LocalDeviceAuthenticator(), nonces: TwoNodeNonces(),
-                     receipts: TwoSourceReceipts(), hold: DefaultsSendHoldStore(), record: { PlanLedger.add($0) })
+                     receipts: TwoSourceReceipts(), hold: DefaultsSendHoldStore(), presence: AppPresence(),
+                     record: { PlanLedger.add($0) })
     }
 }
 
@@ -83,6 +91,7 @@ final class PlanRunner {
     @ObservationIgnored private let nonces: NonceSource
     @ObservationIgnored private let receipts: ReceiptSource
     @ObservationIgnored private let hold: SendHoldStore
+    @ObservationIgnored private let presence: PlanPresence
     @ObservationIgnored private let record: (PlanReceipt) -> Void
     @ObservationIgnored private let uptime: @Sendable () -> TimeInterval
     @ObservationIgnored private let now: @Sendable () -> Date
@@ -116,18 +125,18 @@ final class PlanRunner {
         self.init(plan: plan, phase: phase, parts: .live(signer))
     }
 
-    /// Every dependency named. The four that reach outside the app (Face ID, the nodes,
-    /// the marker, the ledger) have no default, so no test reaches a Base node or
-    /// `UserDefaults.standard` by leaving one out.
+    /// Every dependency named. The ones that reach outside the runner (Face ID, the nodes,
+    /// the marker, whether the app is on screen, the ledger) have no default, so no test
+    /// reaches a Base node, `UserDefaults.standard` or the app's own state by leaving one out.
     convenience init(plan: Plan, signer: WalletSigner?, phase: PlanPhase = .ready,
                      authenticator: DeviceAuthenticator, nonces: NonceSource, receipts: ReceiptSource,
-                     hold: SendHoldStore, record: @escaping (PlanReceipt) -> Void,
+                     hold: SendHoldStore, presence: PlanPresence, record: @escaping (PlanReceipt) -> Void,
                      door: PlanDoor = SendGuardDoor(),
                      uptime: @escaping @Sendable () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
                      now: @escaping @Sendable () -> Date = { Date() }) {
         self.init(plan: plan, phase: phase, parts: PlanRunParts(
             signer: signer, door: door, authenticator: authenticator, nonces: nonces, receipts: receipts,
-            hold: hold, record: record, uptime: uptime, now: now))
+            hold: hold, presence: presence, record: record, uptime: uptime, now: now))
     }
 
     init(plan: Plan, phase: PlanPhase = .ready, parts: PlanRunParts) {
@@ -139,6 +148,7 @@ final class PlanRunner {
         self.nonces = parts.nonces
         self.receipts = parts.receipts
         self.hold = parts.hold
+        self.presence = parts.presence
         self.record = parts.record
         self.uptime = parts.uptime
         self.now = parts.now
@@ -194,6 +204,8 @@ final class PlanRunner {
     func claim() -> Bool {
         guard mayStart else { return false }
         inFlight = true
+        // Watched from the instant the button is held (security.md M1).
+        presence.start()
         return true
     }
 
@@ -201,7 +213,7 @@ final class PlanRunner {
     func run() async {
         guard inFlight, !running else { return }
         running = true
-        defer { running = false; inFlight = false }
+        defer { presence.stop(); running = false; inFlight = false }
 
         guard !plan.steps.isEmpty else { return fail(0, PlanRunWords.nothingToSign, PlanRunWords.nothingSent) }
         guard let signer, let address = StrictASCII.address(signer.address) else {
@@ -266,6 +278,16 @@ final class PlanRunner {
             return false
         }
         let nonce = max(counts.pending, lastNonce.map { $0 + 1 } ?? 0)
+
+        // security.md M1: one confirmation covers every step, so somebody must still be
+        // there for each. If the app has gone to the background since the hold (the phone
+        // was locked, another app came to the front), no NEW step is asked for, however
+        // much later the app comes back. Nothing stands between this and the wallet being
+        // asked but the door itself: there is no wait from here to `signer.send`.
+        if presence.away {
+            fail(index, PlanRunWords.away(kind), landed, canRetry: true)
+            return false
+        }
 
         // The marker is written BEFORE the door and BEFORE the wallet is asked, so an app
         // that is ended before the answer still holds the next plan, swap or send. It is

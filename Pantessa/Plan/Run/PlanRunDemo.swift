@@ -41,6 +41,8 @@ enum PlanRunDemo {
             receipts: Receipts(box: box, rejectAt: script == .revert ? last : nil,
                                wait: script == .slow ? .milliseconds(3550) : .milliseconds(550)),
             hold: MemorySendHoldStore(nil),
+            // The real watch: lock the simulator mid-run and the next step is not asked for.
+            presence: AppPresence(),
             // Kept like a real one, under the stand-in wallet's own address, so the
             // wallet's activity has something to show. The hashes are made up.
             record: { PlanLedger.add($0) },

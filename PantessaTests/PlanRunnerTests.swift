@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 import Testing
 @testable import Pantessa
 
@@ -156,6 +157,16 @@ private struct RunDoor: PlanDoor {
     }
 }
 
+/// Whether the app has left the screen, as the test says.
+@MainActor
+private final class RunPresence: PlanPresence {
+    var away = false
+    private(set) var starts = 0
+    private(set) var stops = 0
+    func start() { starts += 1 }
+    func stop() { stops += 1 }
+}
+
 // MARK: - Plans made by hand
 
 private enum Hand {
@@ -225,6 +236,7 @@ private final class Rig {
     let nonces = RunNonces()
     let receipts = RunReceipts()
     let hold = MemorySendHoldStore()
+    let presence = RunPresence()
     let door: RunDoor
     var kept: [PlanReceipt] = []
     private(set) var runner: PlanRunner!
@@ -237,7 +249,7 @@ private final class Rig {
         receipts.box.clock = clock
         let clock = clock
         runner = PlanRunner(plan: plan, signer: signer, authenticator: auth, nonces: nonces, receipts: receipts,
-                            hold: hold, record: { [weak self] in self?.kept.append($0) }, door: door,
+                            hold: hold, presence: presence, record: { [weak self] in self?.kept.append($0) }, door: door,
                             uptime: { clock.uptime }, now: { clock.date })
     }
 
@@ -406,7 +418,7 @@ private let approvalAllows = "It lets Morpho take 50 USDC and no more."
     @Test func noSignerNoRun() async {
         let rig = Rig()
         let runner = PlanRunner(plan: rig.plan, signer: nil, authenticator: rig.auth, nonces: rig.nonces, receipts: rig.receipts,
-                                hold: rig.hold, record: { _ in }, door: rig.door)
+                                hold: rig.hold, presence: rig.presence, record: { _ in }, door: rig.door)
         await runner.sign()
         #expect(runner.phase == .failed(PlanFailure(step: 0, sentence: PlanRefusal.noWallet.sentence, money: "Nothing was sent.")))
         #expect(rig.auth.box.reasons.isEmpty)
@@ -594,6 +606,113 @@ private let approvalAllows = "It lets Morpho take 50 USDC and no more."
         await rig.runner.sign()
         #expect(rig.receipt?.hashes.count == 2)
         #expect(rig.auth.box.reasons.count == 2)
+    }
+
+    // MARK: Somebody must be there for every step (security.md M1)
+
+    @Test func theAppLeavingTheScreenBetweenStepsStopsBeforeStepTwo() async {
+        let rig = Rig()
+        let gate = RunGate()
+        rig.receipts.box.gate = gate
+        let run = Task { await rig.runner.sign() }
+        await rig.until { rig.receipts.box.asked.count == 1 }
+        // The phone is locked while the approval waits for Base. Much later the app is
+        // back on screen and the receipt is in: the watch remembers.
+        rig.presence.away = true
+        await gate.release()
+        await run.value
+
+        // The step already with the wallet finished and was waited for.
+        #expect(rig.runner.hashes == [RunSigner.hash(0)])
+        // No new step was asked for: not of the door, not of the wallet.
+        #expect(rig.door.box.issued == [0])
+        #expect(rig.signer.asked == [rig.plan.steps[0].tx])
+        #expect(rig.failure == PlanFailure(
+            step: 1, sentence: "The app left the screen before the deposit could be sent, so it stopped.",
+            money: "The approval went through and nothing else was sent. " + approvalAllows,
+            hashes: [RunSigner.hash(0)], canRetry: true))
+        // Nothing was handed over for step two, so no marker was written for it.
+        #expect(rig.hold.marker == nil)
+        #expect(rig.runner.needsNewPlan)
+        #expect(rig.kept.isEmpty)
+    }
+
+    @Test func aStepAlreadyWithTheWalletStillFinishesWhenTheAppLeaves() async {
+        let rig = Rig(Hand.wrap)
+        let gate = RunGate()
+        rig.signer.gate = gate
+        let run = Task { await rig.runner.sign() }
+        await rig.until { rig.signer.asked.count == 1 }
+        rig.presence.away = true
+        await gate.release()
+        await run.value
+        // The last step was already handed over: it is waited for and the plan is done.
+        #expect(rig.receipt?.hashes == [RunSigner.hash(0)])
+        #expect(rig.hold.marker == nil)
+    }
+
+    @Test func theAppLeavingBeforeStepOneSendsNothingAndMayBeSignedAgain() async {
+        let rig = Rig()
+        rig.presence.away = true
+        await rig.runner.sign()
+        #expect(rig.failure == PlanFailure(step: 0, sentence: "The app left the screen before the approval could be sent, so it stopped.",
+                                           money: "Nothing was sent.", canRetry: true))
+        #expect(rig.door.box.issued.isEmpty)
+        #expect(rig.signer.asked.isEmpty)
+        #expect(rig.hold.marker == nil)
+        rig.presence.away = false
+        await rig.runner.sign()
+        #expect(rig.receipt?.hashes.count == 2)
+    }
+
+    @Test func theScreenIsWatchedFromTheHoldToTheOutcome() async {
+        let rig = Rig()
+        #expect(rig.presence.starts == 0)
+        #expect(rig.runner.claim())
+        #expect(rig.presence.starts == 1)
+        #expect(rig.presence.stops == 0)
+        await rig.runner.run()
+        #expect(rig.presence.starts == 1)
+        #expect(rig.presence.stops == 1)
+        // A press that starts nothing watches nothing.
+        await rig.runner.sign()
+        #expect(rig.presence.starts == 1)
+    }
+
+    @Test func theAppsOwnWatchRemembersTheBackgroundAfterTheAppIsBack() {
+        // A center of the test's own: the app's real notification is never posted here.
+        let center = NotificationCenter()
+        var inBackground = false
+        let watch = AppPresence(center: center, inBackground: { inBackground })
+        // Not watching yet: nothing is marked.
+        center.post(name: UIApplication.didEnterBackgroundNotification, object: nil)
+        #expect(!watch.away)
+
+        watch.start()
+        #expect(!watch.away)
+        // Face ID, a banner pulled down: inactive is not away.
+        center.post(name: UIApplication.willResignActiveNotification, object: nil)
+        #expect(!watch.away)
+        // The phone is locked.
+        inBackground = true
+        center.post(name: UIApplication.didEnterBackgroundNotification, object: nil)
+        #expect(watch.away)
+        // Forty minutes later it is back on screen. Still away: nobody was there.
+        inBackground = false
+        center.post(name: UIApplication.willEnterForegroundNotification, object: nil)
+        #expect(watch.away)
+
+        // The next hold starts a new watch.
+        watch.stop()
+        watch.start()
+        #expect(!watch.away)
+        // In the background right now, with no notification seen: away.
+        inBackground = true
+        #expect(watch.away)
+        watch.stop()
+        inBackground = false
+        center.post(name: UIApplication.didEnterBackgroundNotification, object: nil)
+        #expect(!watch.away)
     }
 
     // MARK: The network says no
@@ -833,7 +952,7 @@ private let approvalAllows = "It lets Morpho take 50 USDC and no more."
                                    PlanRunWords.otherWallet, PlanRunWords.notChecked]
         let kinds: [PlanReading.Kind] = [.approve, .supply, .withdraw, .wrap, .unwrap]
         for kind in kinds {
-            sentences += [PlanRunWords.expired(kind), PlanRunWords.notSent(kind), PlanRunWords.lost(kind),
+            sentences += [PlanRunWords.expired(kind), PlanRunWords.away(kind), PlanRunWords.notSent(kind), PlanRunWords.lost(kind),
                           PlanRunWords.unconfirmed(kind), PlanRunWords.notSeen(kind), PlanRunWords.rejected(kind)]
         }
         for plan in [Hand.lend, Hand.lendOnly, Hand.wrap, Hand.withdraw] {
@@ -863,4 +982,200 @@ private let approvalAllows = "It lets Morpho take 50 USDC and no more."
             }
         }
     }
+}
+
+// MARK: - Through the real door, with plans the real recipes built
+
+/// A runner behind the REAL door (`SendGuard.confirm`, `SendGuard.issue`), with
+/// `MockSigner`, which applies the real floor (`SendFloor.check`) to every permit: a send
+/// only gets through with a permit `SendGuard` made for exactly that transaction.
+@MainActor
+private final class RealRig {
+    let plan: Plan
+    /// `uptime` is used as an offset on the phone's own monotonic clock: the real door
+    /// stamps a confirmation with the real one.
+    let clock = RunClock()
+    let signer = MockSigner(address: Hand.wallet)
+    let auth = RunAuth()
+    let nonces = RunNonces()
+    let receipts = RunReceipts()
+    let hold = MemorySendHoldStore()
+    let presence = RunPresence()
+    var kept: [PlanReceipt] = []
+    private(set) var runner: PlanRunner!
+
+    init(_ plan: Plan) {
+        self.plan = plan
+        clock.uptime = 0
+        receipts.box.hold = hold
+        receipts.box.clock = clock
+        let clock = clock
+        runner = PlanRunner(plan: plan, signer: signer, authenticator: auth, nonces: nonces, receipts: receipts,
+                            hold: hold, presence: presence, record: { [weak self] in self?.kept.append($0) },
+                            uptime: { ProcessInfo.processInfo.systemUptime + clock.uptime }, now: { clock.date })
+    }
+
+    var failure: PlanFailure? {
+        if case .failed(let failure) = runner.phase { return failure }
+        return nil
+    }
+
+    var receipt: PlanReceipt? {
+        if case .done(let receipt) = runner.phase { return receipt }
+        return nil
+    }
+}
+
+private enum Real {
+    /// "Lend 50 USDC on Morpho", as the recipe builds it for a wallet that has allowed
+    /// Morpho `allowance` atoms of USDC so far.
+    static func lend(allowance: Decimal = 0) throws -> Plan {
+        var facts = PlanFacts()
+        facts.eth = 4_213_000_000_000_000
+        facts.balances["USDC"] = 120_000_000
+        facts.allowances[PlanFacts.allowanceKey(token: "USDC", spender: MorphoPins.singleton)] = allowance
+        return try MorphoRecipe().plan(for: PlanWords.wish(.supply, app: MorphoPins.app, token: "USDC", amount: .exact("50")),
+                                       wallet: Hand.wallet, facts: facts)
+    }
+}
+
+extension PlanRunnerTests {
+    @Test func aRealLendIsOneFaceIDAndTwoSendsBehindTheRealDoor() async throws {
+        let rig = RealRig(try Real.lend())
+        #expect(rig.plan.steps.map(\.reading.kind) == [.approve, .supply])
+        await rig.runner.sign()
+
+        #expect(rig.auth.box.reasons == ["Lend 50 USDC on Morpho"])
+        // `MockSigner` took both: each came with a permit for exactly that transaction.
+        #expect(rig.signer.sent == rig.plan.steps.map(\.tx))
+        #expect(rig.signer.sentNonces == [7, 8])
+        #expect(rig.receipt?.hashes.count == 2)
+        #expect(rig.receipt?.words == "Lend 50 USDC on Morpho")
+        #expect(rig.receipt?.app == "morpho")
+        #expect(rig.kept.count == 1)
+        #expect(rig.hold.marker == nil)
+    }
+
+    @Test func theRealDoorLetsTheConfirmationRunOutAndThePlanMadeAgainIsOneStep() async throws {
+        let rig = RealRig(try Real.lend())
+        // Base takes longer over the approval than one confirmation lasts.
+        rig.receipts.box.slow = [0: PlanConfirmation.lifetime + 1]
+        await rig.runner.sign()
+        #expect(rig.failure == PlanFailure(
+            step: 1, sentence: "Your confirmation ran out before the deposit could be sent.",
+            money: "The approval went through and nothing else was sent. It lets Morpho on Base take 50 USDC and no more.",
+            hashes: rig.runner.hashes, canRetry: true))
+        #expect(rig.runner.hashes.count == 1)
+        #expect(rig.signer.sent == [rig.plan.steps[0].tx])
+        #expect(rig.hold.marker == nil)
+        #expect(rig.runner.needsNewPlan)
+        await rig.runner.sign()
+        #expect(rig.signer.sent.count == 1)
+
+        // The card makes the plan again. The chain allows the 50 USDC now, so the recipe
+        // leaves the approval out and the second run is the one step that is left.
+        let again = RealRig(try Real.lend(allowance: 50_000_000))
+        #expect(again.plan.steps.map(\.reading.kind) == [.supply])
+        await again.runner.sign()
+        #expect(again.signer.sent == [again.plan.steps[0].tx])
+        #expect(again.receipt?.hashes.count == 1)
+    }
+
+    @Test func theRealSentencesAfterARevertAndALostAnswer() async throws {
+        let reverted = RealRig(try Real.lend())
+        reverted.receipts.box.answers = [.ok, .rejected]
+        await reverted.runner.sign()
+        #expect(reverted.failure?.sentence == "The network rejected the deposit.")
+        #expect(reverted.failure?.money == "The approval went through; the deposit did not. Your 50 USDC is still in your wallet; only the network fee was spent. The approval lets Morpho on Base take 50 USDC and no more.")
+        #expect(reverted.hold.marker == nil)
+
+        let unseen = RealRig(try Real.lend())
+        unseen.receipts.box.answers = [.ok, .unconfirmed]
+        await unseen.runner.sign()
+        #expect(unseen.failure?.money == "The approval went through. The deposit may have gone through, and your 50 USDC may have moved. Look at Activity on the Wallet tab before you try again.")
+        #expect(unseen.hold.marker?.nonce == 8)
+    }
+
+    @Test func aPlanNoRecipeReadsBackNeverReachesFaceIDOrTheWallet() async {
+        // Made by hand: the bytes are not what any recipe builds.
+        let rig = RealRig(Hand.lend)
+        await rig.runner.sign()
+        #expect(rig.failure == PlanFailure(step: 0, sentence: SendGuard.planUnread.sentence, money: "Nothing was sent."))
+        #expect(rig.auth.box.reasons.isEmpty)
+        #expect(rig.signer.sent.isEmpty)
+        #expect(rig.hold.marker == nil)
+    }
+
+    @Test func aDoorOfOnesOwnCannotMakeARealSignerSend() async throws {
+        // The test's door says yes to everything and has no permit to give. `MockSigner`
+        // applies the real floor, as `BackendSigner` does: nothing is sent.
+        let plan = try Real.lend()
+        let clock = RunClock()
+        let signer = MockSigner(address: Hand.wallet)
+        let hold = MemorySendHoldStore()
+        let runner = PlanRunner(plan: plan, signer: signer, authenticator: RunAuth(), nonces: RunNonces(), receipts: RunReceipts(),
+                                hold: hold, presence: RunPresence(), record: { _ in }, door: RunDoor(clock: clock), uptime: { clock.uptime })
+        await runner.sign()
+        #expect(runner.phase == .failed(PlanFailure(step: 0, sentence: "Your wallet did not send the approval.", money: "Nothing was sent.")))
+        #expect(signer.sent.isEmpty)
+        #expect(hold.marker == nil)
+    }
+
+    #if DEBUG
+    // MARK: The stand-in's scripted run (Debug only)
+
+    /// The script's parts with the receipt kept here and not in the phone's ledger.
+    private func demo(_ script: PlanRunDemo.Script, _ plan: Plan) -> (PlanRunner, () -> [PlanReceipt]) {
+        final class Kept { var receipts: [PlanReceipt] = [] }
+        let kept = Kept()
+        var parts = PlanRunDemo.parts(script, for: plan)
+        parts.record = { kept.receipts.append($0) }
+        parts.presence = RunPresence()
+        return (PlanRunner(plan: plan, parts: parts), { kept.receipts })
+    }
+
+    @Test func theStandInsRunFinishesThroughTheRealDoor() async throws {
+        let plan = try Real.lend()
+        let (runner, kept) = demo(.ok, plan)
+        #expect(runner.isDemo)
+        await runner.sign()
+        guard case .done(let receipt) = runner.phase else { Issue.record("not done: \(runner.phase)"); return }
+        // One made-up hash per step, each its own, each shaped like a hash.
+        #expect(receipt.hashes.count == 2)
+        #expect(Set(receipt.hashes).count == 2)
+        #expect(receipt.hashes.allSatisfy(EvmRPC.isHash))
+        #expect(kept() == [receipt])
+    }
+
+    @Test func theStandInsRevertStopsOnTheLastStep() async throws {
+        let (runner, kept) = demo(.revert, try Real.lend())
+        await runner.sign()
+        guard case .failed(let failure) = runner.phase else { Issue.record("not failed: \(runner.phase)"); return }
+        #expect(failure.step == 1)
+        #expect(failure.sentence == "The network rejected the deposit.")
+        #expect(failure.hashes.count == 1)
+        #expect(kept().isEmpty)
+    }
+
+    @Test func theStandInsLostAnswerIsTerminal() async throws {
+        let (runner, _) = demo(.lost, try Real.lend())
+        await runner.sign()
+        guard case .failed(let failure) = runner.phase else { Issue.record("not failed: \(runner.phase)"); return }
+        #expect(failure.step == 1)
+        #expect(failure.sentence == "We could not confirm whether your deposit was sent.")
+        #expect(failure.hashes.count == 1)
+        #expect(!failure.canRetry)
+        #expect(runner.outcomeUnknown)
+    }
+
+    @Test func theStandInsConfirmationRunsOutBetweenSteps() async throws {
+        let (runner, _) = demo(.expired, try Real.lend())
+        await runner.sign()
+        guard case .failed(let failure) = runner.phase else { Issue.record("not failed: \(runner.phase)"); return }
+        #expect(failure.step == 1)
+        #expect(failure.canRetry)
+        #expect(failure.money == "The approval went through and nothing else was sent. It lets Morpho on Base take 50 USDC and no more.")
+        #expect(runner.needsNewPlan)
+    }
+    #endif
 }
