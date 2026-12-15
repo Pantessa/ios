@@ -24,12 +24,15 @@ enum PlanLedger {
     /// them can read again. The object is the wallet, lowercased.
     static let didChange = Notification.Name("plan.ledger.didChange")
 
-    private static let lock = NSLock()
+    // No lock is held here, on purpose. Writing `UserDefaults` posts its change notification
+    // before it returns, and an observer on the main queue is waited for: a lock held across
+    // the write would stop the main thread dead the moment it asked for a receipt. The app
+    // adds from the main actor only (the runner), and `UserDefaults` is safe to read from
+    // any thread, so the read, change and write below need nothing more.
 
     /// Newest first, for one wallet.
     static func receipts(for wallet: String, store: UserDefaults = .standard) -> [PlanReceipt] {
         guard let wallet = StrictASCII.address(wallet) else { return [] }
-        lock.lock(); defer { lock.unlock() }
         return read(store)[wallet] ?? []
     }
 
@@ -37,7 +40,6 @@ enum PlanLedger {
     /// hash that is not a hash) is not kept. The same plan added twice is kept once.
     static func add(_ receipt: PlanReceipt, store: UserDefaults = .standard) {
         guard let clean = clean(receipt) else { return }
-        lock.lock()
         var all = read(store)
         var mine = all[clean.wallet] ?? []
         mine.removeAll { $0.id == clean.id }
@@ -49,7 +51,6 @@ enum PlanLedger {
             all[oldest] = nil
         }
         write(all, store)
-        lock.unlock()
         NotificationCenter.default.post(name: didChange, object: clean.wallet)
     }
 
@@ -57,11 +58,9 @@ enum PlanLedger {
     /// screen that owns signing out has one line to call.
     static func forget(_ wallet: String, store: UserDefaults = .standard) {
         guard let wallet = StrictASCII.address(wallet) else { return }
-        lock.lock()
         var all = read(store)
         all[wallet] = nil
         write(all, store)
-        lock.unlock()
         NotificationCenter.default.post(name: didChange, object: wallet)
     }
 
