@@ -127,6 +127,8 @@ private struct RunDoor: PlanDoor {
     final class Box: @unchecked Sendable {
         var confirms = 0
         var issued: [Int] = []
+        /// How often the runner said "this run is over".
+        var ended = 0
         var confirmedAt: TimeInterval = 0
         var refuseConfirm: PlanRefusal?
         var refuseStep: [Int: PlanRefusal] = [:]
@@ -155,6 +157,8 @@ private struct RunDoor: PlanDoor {
         box.issued.append(index)
         return PlanStepPermit(tx: box.swapTx ?? plan.steps[index].tx, permit: nil)
     }
+
+    func end(_ pass: PlanPass) { box.ended += 1 }
 }
 
 /// Whether the app has left the screen, as the test says.
@@ -713,6 +717,47 @@ private let approvalAllows = "It lets Morpho take 50 USDC and no more."
         inBackground = false
         center.post(name: UIApplication.didEnterBackgroundNotification, object: nil)
         #expect(!watch.away)
+    }
+
+    @Test func theDoorIsToldOnceWhenARunIsOverHoweverItEnds() async {
+        // Done.
+        let done = Rig()
+        await done.runner.sign()
+        #expect(done.door.box.ended == 1)
+        // Refused at step two.
+        let refused = Rig()
+        refused.door.box.refuseStep = [1: SendGuard.planChanged]
+        await refused.runner.sign()
+        #expect(refused.door.box.ended == 1)
+        // The app left the screen between steps.
+        let away = Rig()
+        away.receipts.box.slow = [:]
+        away.nonces.box.failAt = [1]
+        await away.runner.sign()
+        #expect(away.door.box.ended == 1)
+        // An outcome nobody saw.
+        let lost = Rig()
+        lost.signer.answers = [.lost]
+        await lost.runner.sign()
+        #expect(lost.door.box.ended == 1)
+        // Rejected by the network.
+        let rejected = Rig()
+        rejected.receipts.box.answers = [.rejected]
+        await rejected.runner.sign()
+        #expect(rejected.door.box.ended == 1)
+        // Face ID closed, or the plan refused: there was no confirmation to end.
+        let closed = Rig()
+        closed.auth.box.problem = .cancelled
+        await closed.runner.sign()
+        #expect(closed.door.box.ended == 0)
+        // Each try that passes Face ID is ended once.
+        closed.auth.box.problem = nil
+        closed.nonces.box.offline = true
+        await closed.runner.sign()
+        closed.nonces.box.offline = false
+        await closed.runner.sign()
+        #expect(closed.door.box.confirms == 2)
+        #expect(closed.door.box.ended == 2)
     }
 
     // MARK: The network says no

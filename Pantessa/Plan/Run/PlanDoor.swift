@@ -30,6 +30,9 @@ protocol PlanDoor: Sendable {
     func confirm(_ plan: Plan, authenticator: DeviceAuthenticator) async throws -> PlanPass
     /// Step `index` of the confirmed plan, and only that. Throws `PlanGuardError`.
     func permit(forStep index: Int, of plan: Plan, pass: PlanPass, uptime: TimeInterval) throws -> PlanStepPermit
+    /// The run this pass was for is over (done, failed or stopped): nothing more is to be
+    /// let through on it. The runner says so once, on every way out after `confirm`.
+    func end(_ pass: PlanPass)
 }
 
 /// The real door. Every plan the app runs goes through this one.
@@ -44,4 +47,11 @@ struct SendGuardDoor: PlanDoor {
         let permit = try SendGuard.issue(forStep: index, of: plan, confirmation: confirmation, uptime: uptime)
         return PlanStepPermit(tx: permit.tx, permit: permit)
     }
+
+    /// security.md M1, fix 2. `SendGuard` has no way to end a confirmation early yet (lane
+    /// guard's to add: `SendGuard.end(_:)`, asked for in requests.md at 19:33). Until it
+    /// has, a confirmation ends by itself: when its last step is issued, when the door
+    /// finds it run out, or 180 seconds after Face ID on a clock that counts sleep. When
+    /// `SendGuard.end` exists, this is the one line that calls it.
+    func end(_ pass: PlanPass) {}
 }
