@@ -374,6 +374,12 @@ struct MorphoRecipe: PlanRecipe {
     /// What lending in the market earns a year now, read from the chain: the rate model's
     /// borrow rate, times how much of the market is lent out, less Morpho's fee.
     func rate(for wish: PlanWish, chain: PlanChainReading) async -> Double? {
+        #if DEBUG
+        // A stand-in reads nothing: its rate is the sample's, like its balances.
+        if chain is PlanChain, Features.walletStandIn != nil {
+            return (try? Self.market(for: wish)).flatMap { MorphoDemo.rate($0) }
+        }
+        #endif
         guard let market = try? Self.market(for: wish), let tuple = market.words,
               let marketCall = PlanABI.calldata(MorphoPins.marketSelector, [market.idWord]),
               let totals = try? await chain.call(to: MorphoPins.singleton, data: marketCall),
