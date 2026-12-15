@@ -369,6 +369,8 @@ private struct TalkAnswerView: View {
     let openChart: (String) -> Void
     let openSite: (() -> Void)?
 
+    @Environment(\.dynamicTypeSize) private var typeSize
+
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             if let wish = answer.wish {
@@ -497,7 +499,9 @@ private struct TalkAnswerView: View {
     /// pantessa.com under a tap.
     private func card(title: String, detail: String, identifier: String, app: WalletApp? = nil) -> some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .top, spacing: 12) {
+            // At the largest text sizes the mark sits above the words, which keep the width.
+            let across = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12)) : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
+            across {
                 if let app { AppMark(app: app, size: 36) }
                 VStack(alignment: .leading, spacing: 6) {
                     Text(title)

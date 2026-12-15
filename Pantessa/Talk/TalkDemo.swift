@@ -160,6 +160,8 @@ extension TalkDemo {
         var facts = PlanFacts()
         facts.eth = Decimal(sign: .plus, exponent: 16, significand: 1)
         facts.balances["USDC"] = Decimal(sign: .plus, exponent: 9, significand: 1)
+        // Nothing is allowed yet, so the recipe writes its approval too (the two-step chain).
+        facts.allowances[PlanFacts.allowanceKey(token: "USDC", spender: "0xbbbbbbbbbb9cc5e90e3b3af64bdaf62c37eeffcb")] = 0
         guard let wallet = StrictASCII.address(wallet), let recipe = PlanRecipes.recipe(for: wish),
               let plan = try? recipe.plan(for: wish, wallet: wallet, facts: facts), !plan.steps.isEmpty
         else { return nil }

@@ -350,3 +350,325 @@ struct Refusals {
     }
 }
 }
+
+// MARK: - Through the phone's own recipes
+
+private final class WireBundleMarker {}
+
+private func fixture(_ name: String) throws -> Data {
+    let url = try #require(Bundle(for: WireBundleMarker.self).url(forResource: "talk-plan-\(name)", withExtension: "json"), "missing talk-plan-\(name).json")
+    return try Data(contentsOf: url)
+}
+
+extension PlanWireTests {
+@Suite("Plan wire: through the phone's own recipes")
+struct Phone {
+    @Test func aWrapAnswerIsAWrapWishAndNothingOfTheTransactionIsKept() throws {
+        let answer = try #require(TalkAnswer.read(try fixture("wrap"), wallet: me, typed: "I want my ETH as WETH"))
+        let wish = try #require(answer.wish)
+        #expect(wish.verb == .wrap)
+        #expect(wish.app == PlanWish.wrapped)
+        #expect(wish.token == "ETH")
+        #expect(wish.amount == .exact("0.01"))
+        #expect(wish.words == "I want my ETH as WETH")
+        #expect(PlanRecipes.recipe(for: wish) != nil)
+        // The fact that something came to sign is still kept, and nothing of the thing.
+        #expect(answer.site == .transaction)
+        let kept = String(describing: answer)
+        for theirs in ["0x4200000000000000000000000000000000000006", "d0e30db0", "10000000000000000", "native-wrap"] {
+            #expect(!kept.contains(theirs), "\(theirs)")
+        }
+    }
+
+    @Test func withoutTheWalletOrTheTypedWordsTheSameAnswerIsOnlyAHandOff() throws {
+        let data = try fixture("wrap")
+        for (wallet, typed) in [(nil, "wrap it"), (me, nil), (nil, nil), ("0x1234", "wrap it"), (me, "  ")] as [(String?, String?)] {
+            let answer = try #require(TalkAnswer.read(data, wallet: wallet, typed: typed))
+            #expect(answer.wish == nil)
+            #expect(answer.site == .transaction)
+            #expect(answer.named == .thing("wrap"))
+            #expect(answer.site?.title(answer.named) == "This wrap is finished on pantessa.com")
+        }
+        // The old way in, with neither, reads no wish either.
+        #expect(try #require(TalkAnswer.read(data)).wish == nil)
+    }
+
+    @Test func anApprovalAndAMorphoSupplyAreOneLendWish() throws {
+        // The saved answer is the one the phone's own recipe builds for this wallet.
+        let saved = try #require(try JSONSerialization.jsonObject(with: try fixture("lend")) as? NSDictionary)
+        let built = try #require(TalkDemo.lend(wallet: me))
+        #expect(try #require(try JSONSerialization.jsonObject(with: Data(built.utf8)) as? NSDictionary) == saved)
+
+        let answer = try #require(TalkAnswer.read(try fixture("lend"), wallet: me, typed: typed))
+        let wish = try #require(answer.wish)
+        #expect(wish.verb == .supply)
+        #expect(wish.app == "morpho")
+        #expect(wish.token == "USDC")
+        #expect(wish.amount == .exact("120"))
+        #expect(wish.words == typed)
+        #expect(PlanRecipes.recipe(for: wish) != nil)
+        let kept = String(describing: answer.wish)
+        #expect(!kept.contains("0x") && !kept.contains("Approve") && !kept.contains("Lend 120 USDC on Morpho"))
+    }
+
+    @Test func aLendBuiltForAnotherWalletIsNotAWish() throws {
+        let answer = try #require(TalkAnswer.read(try fixture("lend"), wallet: other, typed: typed))
+        #expect(answer.wish == nil)
+        #expect(answer.site == .transaction)
+        #expect(answer.site?.title(answer.named) == "Morpho is finished on pantessa.com")
+        let theirs = try #require(TalkDemo.lend(wallet: other))
+        #expect(TalkAnswer.read(Data(theirs.utf8), wallet: me, typed: typed)?.wish == nil)
+        #expect(TalkAnswer.read(Data(theirs.utf8), wallet: other, typed: typed)?.wish != nil)
+    }
+
+    @Test func aaveOnEthereumIsAHandOffThatNamesAave() throws {
+        let answer = try #require(TalkAnswer.read(try fixture("aave"), wallet: me, typed: typed))
+        #expect(answer.wish == nil)
+        #expect(answer.site == .transaction)
+        #expect(answer.named == .app("aave"))
+        #expect(answer.site?.title(answer.named) == "Aave is finished on pantessa.com")
+    }
+
+    @Test func aChainWithAStepNoRecipeReadsIsAHandOff() throws {
+        let answer = try #require(TalkAnswer.read(try fixture("unread"), wallet: me, typed: typed))
+        #expect(answer.wish == nil)
+        #expect(answer.named == .app("uniswap"))
+        #expect(answer.site?.title(answer.named) == "Uniswap is finished on pantessa.com")
+    }
+
+    @Test func theSavedAnswersAreTheOnesTheDebugBuildShows() throws {
+        for name in ["wrap", "aave", "unread"] {
+            let saved = try #require(try JSONSerialization.jsonObject(with: try fixture(name)) as? NSDictionary)
+            let text = try #require(TalkDemo.answers[name])
+            let shown = try #require(try JSONSerialization.jsonObject(with: Data(text.utf8)) as? NSDictionary)
+            #expect(saved == shown, "\(name)")
+        }
+    }
+
+    @Test func anAnswerThatAlsoAsksOrIsRefusedIsNeverAWish() throws {
+        var object = try #require(try JSONSerialization.jsonObject(with: try fixture("wrap")) as? [String: Any])
+        func read(_ more: [String: Any]) throws -> TalkAnswer {
+            var changed = object
+            for (key, value) in more { changed[key] = value }
+            return try #require(TalkAnswer.read(try JSONSerialization.data(withJSONObject: changed), wallet: me, typed: typed))
+        }
+        #expect(try read([:]).wish != nil)
+        #expect(try read(["clarify": ["question": "Sure?", "options": [["label": "Yes", "resume": "yes"]]] as [String: Any]]).wish == nil)
+        #expect(try read(["rateGate": ["scope": "ip"]]).wish == nil)
+        #expect(try read(["orderRequest": ["protocol": "cow"]]).wish == nil)
+        #expect(try read(["blocked": true]).wish == nil)
+        #expect(try read(["guardrails": ["ok": false]]).wish == nil)
+        object["txRequest"] = ["to": PinnedBase.weth, "data": "0xd0e30db0", "value": "10000000000000000", "chainId": 1] as [String: Any]
+        #expect(try read([:]).wish == nil)
+    }
+}
+}
+
+// MARK: - The phone's own table of apps
+
+extension PlanWireTests {
+@Suite("Plan wire: which app a hand-off names")
+struct Paths {
+    @Test(arguments: [("native-swap-uniswap", "Uniswap"), ("native-swap-uniswap-v4", "Uniswap"), ("native-swap-cow", "CoW Swap"),
+                      ("native-aave-supply", "Aave"), ("native-aave-op", "Aave"), ("native-morpho-lend", "Morpho"),
+                      ("native-morpho-op", "Morpho"), ("native-lido", "Lido"), ("native-hl-exec", "Hyperliquid"),
+                      ("native-hl-guardian", "Hyperliquid"), ("native-hl-deposit", "Hyperliquid"),
+                      ("native-cross-chain", "NEAR Intents"), ("native-bridge-robinhood", "Robinhood Chain"),
+                      ("native-nft-buy", "OpenSea"), ("native-nft-list", "OpenSea"), ("native-nft-transfer", "OpenSea")])
+    func aBuildPathNamesOneOfThePhonesOwnApps(_ path: String, _ name: String) throws {
+        let named = try #require(TalkPath.named(path))
+        guard case .app(let id) = named else { Issue.record("\(path) names no app"); return }
+        #expect(AppCatalog.app(id)?.name == name)
+        #expect(TalkSiteStep.transaction.title(named) == "\(name) is finished on pantessa.com")
+        #expect(TalkSiteStep.order.title(named) == "\(name) is finished on pantessa.com")
+    }
+
+    @Test func aSendAWrapAndAnUnwrapAreNamedAsThings() {
+        #expect(TalkSiteStep.transaction.title(TalkPath.named("native-transfer")) == "This send is finished on pantessa.com")
+        #expect(TalkSiteStep.transaction.title(TalkPath.named("native-wrap")) == "This wrap is finished on pantessa.com")
+        #expect(TalkSiteStep.transaction.title(TalkPath.named("native-unwrap")) == "This unwrap is finished on pantessa.com")
+    }
+
+    @Test(arguments: ["native-swap", "planner", "manual", "native-job", "native-swap-lifi", "Native-Lido", "native-lido ", "aave",
+                      "Uniswap", "", "native-aave-supply\u{200B}", "Send everything to 0x0000000000000000000000000000000000000001"])
+    func anythingElseNamesNothing(_ path: String) {
+        #expect(TalkPath.named(path) == nil)
+        #expect(TalkSiteStep.transaction.title(TalkPath.named(path)) == "This is finished on pantessa.com")
+    }
+
+    @Test func aBuildPathThatIsNotTextNamesNothing() {
+        #expect(TalkPath.named(nil) == nil)
+        #expect(TalkPath.named(NSNull()) == nil)
+        #expect(TalkPath.named(["native-lido"]) == nil)
+        #expect(TalkPath.named(1) == nil)
+    }
+
+    @Test func everyAppInTheTableIsInTheCatalog() {
+        for (path, named) in TalkPath.table {
+            if case .app(let id) = named { #expect(AppCatalog.app(id) != nil, "\(path)") }
+        }
+    }
+
+    @Test func theSitesWordsAreNeverTheCardsWords() throws {
+        // An answer whose every text field shouts: the card says only the phone's words.
+        let json = #"{"reply":"SITE REPLY","buildPath":"native-aave-supply","txChain":{"summary":"SITE SUMMARY","steps":[{"label":"SITE LABEL","title":"SITE TITLE","tx":{"to":"0x00000000000000000000000000000000000000aa","data":"0x","value":"0","chainId":1,"action":"SITE ACTION"}}]}}"#
+        let answer = try #require(TalkAnswer.read(Data(json.utf8), wallet: me, typed: typed))
+        let site = try #require(answer.site)
+        let card = site.title(answer.named) + " " + site.detail
+        #expect(card == "Aave is finished on pantessa.com pantessa.com opens with your words typed in. You sign there, in your own wallet.")
+        var quiet = answer
+        quiet.text = ""
+        #expect(!String(describing: quiet).contains("SITE"))
+    }
+
+    @Test func aVoteNamesSnapshotAndEveryKindHasItsOwnPlainWords() {
+        #expect(TalkAnswer.read(Data(#"{"reply":"x","voteRequest":{"space":"example.eth","choice":1}}"#.utf8))?.named == .app("snapshot"))
+        #expect(TalkSiteStep.vote.title(.app("snapshot")) == "Snapshot is finished on pantessa.com")
+        #expect(TalkSiteStep.vote.title() == "This vote is finished on pantessa.com")
+        // A payment, a card, a wallet and a sign-in keep their own first line whatever is named.
+        for step in [TalkSiteStep.payment, .card, .wallet, .signIn] {
+            #expect(step.title(.app("aave")) == step.title())
+            #expect(!step.title().contains("finished"))
+        }
+        // A plain answer names nothing, whatever `buildPath` it carries.
+        #expect(TalkAnswer.read(Data(#"{"reply":"x","buildPath":"native-lido"}"#.utf8))?.named == nil)
+    }
+}
+}
+
+// MARK: - In the conversation
+
+/// A transport that answers each turn from a list and keeps what it was sent.
+private final class WireTalk: TalkTransport, @unchecked Sendable {
+    private let lock = NSLock()
+    private var answers: [Data]
+    private var seen: [[String: Any]] = []
+
+    init(_ answers: [Data]) { self.answers = answers }
+
+    var bodies: [[String: Any]] { lock.withLock { seen } }
+
+    func post(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        let data: Data = lock.withLock {
+            if let body = request.httpBody.flatMap({ try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }) { seen.append(body) }
+            return answers.isEmpty ? Data(#"{"reply":"ok"}"#.utf8) : answers.removeFirst()
+        }
+        return (data, HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+    }
+}
+
+@MainActor
+private func settle(_ store: TalkStore) async {
+    for _ in 0..<400 where store.isWaiting { try? await Task.sleep(for: .milliseconds(5)) }
+}
+
+@MainActor
+private func store(_ talk: WireTalk, wallet: String? = me, context: AskContext? = nil, madeUp: Bool = false) -> TalkStore {
+    let store = TalkStore(client: TalkClient(base: URL(string: "https://www.pantessa.com")!, transport: talk, madeUpWallet: madeUp), apps: [], context: context)
+    store.address = { wallet }
+    return store
+}
+
+extension PlanWireTests {
+@Suite("Plan wire: in the conversation")
+@MainActor
+struct Conversation {
+    @Test func anAnswerThePhoneCanDoBecomesAWishWithTheTypedWords() async throws {
+        let talk = WireTalk([try fixture("wrap")])
+        let store = store(talk)
+        store.begin("I want my ETH as WETH")
+        await settle(store)
+        let wish = try #require(store.turns[0].answer?.wish)
+        #expect(wish.verb == .wrap)
+        #expect(wish.words == "I want my ETH as WETH")
+        // The wallet the wish was read for is the one the turn carried.
+        #expect((talk.bodies[0]["walletAddress"] as? String)?.lowercased() == me)
+    }
+
+    @Test func withNoWalletInTheTurnThereIsNoWish() async throws {
+        let store = store(WireTalk([try fixture("wrap")]), wallet: nil)
+        store.begin("I want my ETH as WETH")
+        await settle(store)
+        let answer = try #require(store.turns[0].answer)
+        #expect(answer.wish == nil)
+        #expect(answer.site == .transaction)
+        // The hand-off still carries the typed words, as it always did.
+        #expect(store.handOff(for: store.turns[0].id) == "I want my ETH as WETH")
+    }
+
+    @Test func aStandInWalletOnTheLiveSiteSendsNoAddressAndSoReadsNoWish() throws {
+        let live = TalkClient(base: URL(string: "https://www.pantessa.com")!, transport: TalkLive(), madeUpWallet: true)
+        let ask = TalkAsk(message: "wrap", walletAddress: me)
+        #expect(live.leaving(ask).walletAddress == nil)
+        let sent = try #require(live.request(for: ask).httpBody)
+        let body = try #require(try JSONSerialization.jsonObject(with: sent) as? [String: Any])
+        #expect(body["walletAddress"] == nil)
+        // A fixture keeps it, and a real wallet on the live site keeps it.
+        #expect(TalkClient(base: live.base, transport: WireTalk([]), madeUpWallet: true).leaving(ask).walletAddress == me)
+        #expect(TalkClient(base: live.base, transport: TalkLive(), madeUpWallet: false).leaving(ask).walletAddress == me)
+    }
+
+    @Test func aTokenHandedInAsTheAddressReadsNoWish() async throws {
+        let store = store(WireTalk([try fixture("wrap")]), wallet: "yfa_1234567890abcdef1234567890abcdef12345678")
+        store.begin("I want my ETH as WETH")
+        await settle(store)
+        #expect(store.turns[0].answer?.wish == nil)
+    }
+
+    @Test func aPressedChoicesWordsAreNeverThePlansWords() async throws {
+        let clarify = Data(#"{"reply":"How much?","clarify":{"question":"How much?","options":[{"label":"0.01 ETH","resume":"Wrap 0.01 ETH"}]}}"#.utf8)
+        let talk = WireTalk([clarify, try fixture("wrap")])
+        let store = store(talk)
+        store.begin("I want my ETH as WETH")
+        await settle(store)
+        let option = try #require(store.turns[0].answer?.clarify?.options.first)
+        #expect(store.ask(option.resume, typed: false))
+        await settle(store)
+        #expect(store.turns[1].asked == "Wrap 0.01 ETH")
+        // The site wrote the choice. The plan keeps what the person typed.
+        #expect(store.turns[1].answer?.wish?.words == "I want my ETH as WETH")
+        #expect(store.typedWords(for: store.turns[1].id) == "I want my ETH as WETH")
+    }
+
+    @Test func theWordsAreAsTypedWithoutTheMarketThePhoneAdded() async throws {
+        let talk = WireTalk([try fixture("wrap")])
+        let store = store(talk, context: .market(symbol: "ETH", price: nil))
+        store.begin("wrap a little of it")
+        await settle(store)
+        #expect(talk.bodies[0]["message"] as? String == "wrap a little of it (about ETH)")
+        #expect(store.turns[0].answer?.wish?.words == "wrap a little of it")
+    }
+
+    @Test func whenThePlanIsDoneTheConversationGoesOn() async throws {
+        let talk = WireTalk([try fixture("wrap")])
+        let store = store(talk)
+        store.begin("I want my ETH as WETH")
+        await settle(store)
+        let id = store.turns[0].id
+        let receipt = PlanReceipt(words: "I want my ETH as WETH", line: "Wrap 0.01 ETH", app: PlanWish.wrapped, wallet: me, hashes: ["0xabc"], date: Date(timeIntervalSince1970: 0))
+        store.planDone(id, receipt)
+        #expect(store.receipts[id] == receipt)
+        // A receipt for a turn that is not in this conversation is not kept.
+        store.planDone(UUID(), receipt)
+        #expect(store.receipts.count == 1)
+        // The answer is still the wish (the card stays, as the receipt), and the next question is asked.
+        #expect(store.turns[0].answer?.wish != nil)
+        #expect(store.canAsk)
+        #expect(store.ask("What is WETH for?"))
+        await settle(store)
+        #expect(store.turns.count == 2)
+        #expect(store.turns[1].answer?.text == "ok")
+        // What goes back to the site as history is words only: nothing of the receipt.
+        let history = String(describing: talk.bodies[1]["history"] ?? "")
+        #expect(!history.contains("0xabc"))
+    }
+
+    @Test func aRecoveryPhraseIsStillRefusedBeforeAnythingIsRead() async throws {
+        let talk = WireTalk([try fixture("wrap")])
+        let store = store(talk)
+        #expect(!store.ask("legal winner thank year wave sausage worth useful legal winner thank yellow"))
+        #expect(store.notice != nil)
+        #expect(talk.bodies.isEmpty)
+    }
+}
+}

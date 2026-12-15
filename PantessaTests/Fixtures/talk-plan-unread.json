@@ -1,0 +1,34 @@
+{
+  "reply": "**Swap 25 USDC for ETH on Base.** Two steps: approve, then swap.",
+  "buildPath": "native-swap-uniswap",
+  "txChain": {
+    "summary": "Swap 25 USDC for ETH",
+    "steps": [
+      {
+        "label": "approve",
+        "title": "Approve USDC",
+        "tx": {
+          "to": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+          "data": "0x095ea7b30000000000000000000000002626664c2603336e57b271c5c0b26f421741e48100000000000000000000000000000000000000000000000000000000017d7840",
+          "value": "0",
+          "chainId": 8453
+        }
+      },
+      {
+        "label": "swap",
+        "title": "Swap USDC for ETH",
+        "tx": {
+          "to": "0x2626664c2603336e57b271c5c0b26f421741e481",
+          "data": "0xac9650d8",
+          "value": "0",
+          "chainId": 8453
+        }
+      }
+    ]
+  },
+  "guardrails": {
+    "ok": true,
+    "valueUsd": 25,
+    "checks": []
+  }
+}
