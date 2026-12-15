@@ -106,7 +106,26 @@ import Testing
         let unknown = PlanStep(id: 0, app: "nobody", title: "t", tx: lend.steps[1].tx, reading: lend.steps[1].reading)
         #expect(PlanFace.markedApp(unknown) == nil)
         let pieces = PlanMosaic.pieces(lend, phase: .working(step: 1, .sending))
-        #expect(pieces == [PlanMosaic.Piece(id: 0, app: nil, stone: .landed), PlanMosaic.Piece(id: 1, app: "morpho", stone: .inHand)])
+        #expect(pieces == [PlanMosaic.Piece(id: 0, app: nil, stone: .landed, caption: "Allow"),
+                           PlanMosaic.Piece(id: 1, app: "morpho", stone: .inHand, caption: "Lend")])
+    }
+
+    @Test func everyTileHasOneWordUnderIt() {
+        #expect(PlanFace.caption(.approve) == "Allow")
+        #expect(PlanFace.caption(.supply) == "Lend")
+        #expect(PlanFace.caption(.withdraw) == "Withdraw")
+        #expect(PlanFace.caption(.wrap) == "Wrap")
+        #expect(PlanFace.caption(.unwrap) == "Unwrap")
+        #expect(PlanMosaic.pieces(Self.wrap, phase: .ready).map(\.caption) == ["Wrap"])
+    }
+
+    @Test func aContractsNameStartsItsLineWithACapital() {
+        let real = PlanReading(kind: .wrap, leaves: nil, arrives: nil, contract: Self.weth,
+                               contractName: "the WETH contract on Base", checks: [])
+        #expect(PlanFace.contractLine(real) == "The WETH contract on Base 0x4200\u{2026}0006")
+        #expect(PlanFace.contractLine(Self.lend.steps[1].reading) == "Morpho on Base 0xbbbb\u{2026}ffcb")
+        let unnamed = PlanReading(kind: .wrap, leaves: nil, arrives: nil, contract: Self.weth, contractName: "", checks: [])
+        #expect(PlanFace.contractLine(unnamed) == "0x4200\u{2026}0006")
     }
 
     @Test func theMosaicIsSpokenStepByStep() {

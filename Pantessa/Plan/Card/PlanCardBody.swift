@@ -451,7 +451,7 @@ struct PlanChecks: View {
                                     .foregroundStyle(Palette.muted)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
-                            Text("\(step.reading.contractName) \(PlanFace.short(step.reading.contract))")
+                            Text(PlanFace.contractLine(step.reading))
                                 .font(.mono(.caption))
                                 .foregroundStyle(Palette.label)
                                 .fixedSize(horizontal: false, vertical: true)

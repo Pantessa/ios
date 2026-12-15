@@ -73,6 +73,18 @@ enum PlanFace {
         return step.app
     }
 
+    /// The one word under a step's tile: what the step does. A tile holds a colour or one
+    /// mark and never text, so the word stands under it.
+    static func caption(_ kind: PlanReading.Kind) -> String {
+        switch kind {
+        case .approve: return "Allow"
+        case .supply: return "Lend"
+        case .withdraw: return "Withdraw"
+        case .wrap: return "Wrap"
+        case .unwrap: return "Unwrap"
+        }
+    }
+
     // MARK: The checks
 
     static func checkCount(_ plan: Plan) -> Int { plan.steps.reduce(0) { $0 + $1.reading.checks.count } }
@@ -81,6 +93,14 @@ enum PlanFace {
     static func checksLine(_ plan: Plan) -> String {
         let count = checkCount(plan)
         return count == 1 ? "1 check passed on this iPhone" : "\(count) checks passed on this iPhone"
+    }
+
+    /// "The WETH contract on Base 0x4200…0006": the contract a step goes to, by the phone's
+    /// own name for it and its short address. The name starts a line here, so it starts
+    /// with a capital whatever the recipe wrote.
+    static func contractLine(_ reading: PlanReading) -> String {
+        let name = reading.contractName.trimmingCharacters(in: .whitespaces)
+        return (name.prefix(1).uppercased() + name.dropFirst() + " " + short(reading.contract)).trimmingCharacters(in: .whitespaces)
     }
 
     /// "0x8335…2913": the first six and the last four.

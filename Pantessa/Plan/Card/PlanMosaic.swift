@@ -19,6 +19,8 @@ struct PlanMosaic: View {
         /// An `AppCatalog` id when the tile carries that app's mark. Nil: a plain stone.
         let app: String?
         let stone: PlanFace.Stone
+        /// The one word under the tile: "Allow", "Lend".
+        var caption = ""
     }
 
     let pieces: [Piece]
@@ -35,7 +37,25 @@ struct PlanMosaic: View {
         // The brand's grid: the space between tiles is 14% of a side.
         HStack(spacing: side * TileGeometry.gap) {
             ForEach(pieces) { piece in
-                PlanTile(piece: piece, side: side, lift: reduceMotion ? 0 : Self.lift)
+                VStack(spacing: 6) {
+                    PlanTile(piece: piece, side: side, lift: reduceMotion ? 0 : Self.lift)
+                    if !piece.caption.isEmpty {
+                        // Under the tile, never on it. One line, as wide as its tile.
+                        Text(piece.caption)
+                            .font(.mono(.caption2))
+                            .textCase(.uppercase)
+                            .tracking(0.8)
+                            .foregroundStyle(Palette.label)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                            .frame(width: side + side * TileGeometry.gap - 2)
+                            .frame(width: side)
+                            // The tile cannot grow with the text, so its word stops growing
+                            // where it would no longer fit under it. VoiceOver reads the
+                            // step's whole title, and the open checks write it in full.
+                            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                    }
+                }
             }
         }
         // Room above for the stone in hand, so the row never changes height.
@@ -49,7 +69,7 @@ struct PlanMosaic: View {
     static func pieces(_ plan: Plan, phase: PlanPhase) -> [Piece] {
         let stones = PlanFace.stones(steps: plan.steps.count, phase: phase)
         return zip(plan.steps, stones).map { step, stone in
-            Piece(id: step.id, app: PlanFace.markedApp(step), stone: stone)
+            Piece(id: step.id, app: PlanFace.markedApp(step), stone: stone, caption: PlanFace.caption(step.reading.kind))
         }
     }
 }
