@@ -1,0 +1,190 @@
+import Foundation
+import Observation
+
+// Squad ios-plan, lane card. What a card holds: a wish, then a refusal or a plan with its
+// runner. The card makes its plan through `PlanMaker` and runs it through `PlanRunner`
+// (lane run); nothing in this folder builds, reads, confirms or sends a transaction.
+
+/// What the card needs from outside itself. The live ones are the squad's seats.
+struct PlanCardDoors: Sendable {
+    var make: @Sendable (PlanWish, String?) async -> Result<Plan, PlanRefusal>
+    var rate: @Sendable (PlanWish) async -> Double?
+
+    static let live = PlanCardDoors(
+        make: { wish, wallet in await PlanMaker.make(wish, wallet: wallet, chain: PlanChain.live) },
+        rate: { wish in await PlanRecipes.recipe(for: wish)?.rate(for: wish, chain: PlanChain.live) }
+    )
+}
+
+@MainActor @Observable
+final class PlanCardModel: Identifiable {
+    enum Stage {
+        /// The plan is being made. The person's words are already on screen.
+        case making
+        /// No plan: one sentence and one way on.
+        case refused(PlanRefusal)
+        /// Built and read back. The runner's `phase` is what the card draws.
+        case plan(PlanRunner)
+    }
+
+    let wish: PlanWish
+    private(set) var stage: Stage = .making
+    /// A fraction a year, when the recipe reads one from the chain. Nil: nothing is shown.
+    private(set) var rate: Double?
+    /// From the hold's last instant until the run has stopped. Set before any task runs,
+    /// so Close pressed in the same moment finds the sheet busy (as on the trade sheet).
+    private(set) var signing = false
+    /// A Debug demo made this card: a band says so and nothing is sent.
+    private(set) var isDemo = false
+
+    @ObservationIgnored private let doors: PlanCardDoors
+    @ObservationIgnored private var generation = 0
+    @ObservationIgnored private var hasMade = false
+    /// Debug demo only: plays the phases in place of the runner. Always nil in Release.
+    @ObservationIgnored private var script: (@MainActor (PlanRunner) async -> Void)?
+
+    /// How long a wallet that is still opening is waited for before the plan is made.
+    static let openingWait: Duration = .seconds(6)
+
+    init(wish: PlanWish, doors: PlanCardDoors = .live) {
+        self.wish = wish
+        self.doors = doors
+    }
+
+    // MARK: What the card reads
+
+    var runner: PlanRunner? {
+        if case .plan(let runner) = stage { return runner }
+        return nil
+    }
+
+    var plan: Plan? { runner?.plan }
+
+    var refusal: PlanRefusal? {
+        if case .refused(let refusal) = stage { return refusal }
+        return nil
+    }
+
+    var isMaking: Bool {
+        if case .making = stage { return true }
+        return false
+    }
+
+    /// The display line: the plan's own, and before there is a plan the phone's own
+    /// sentence for the wish. Never the person's words, never anybody else's.
+    var line: String {
+        plan?.line ?? PlanWords.sentence(wish.verb, app: wish.app, token: wish.token, amount: wish.amount)
+    }
+
+    /// A step is in flight: nothing closes the sheet.
+    var isBusy: Bool { signing || (runner.map { PlanFace.inFlight($0.phase) } ?? false) }
+
+    var receipt: PlanReceipt? {
+        if case .done(let receipt) = runner?.phase { return receipt }
+        return nil
+    }
+
+    // MARK: Making
+
+    /// Make the plan once, the first time the card is on screen.
+    func makeIfNeeded(wallet: AppWallet?) async {
+        guard !hasMade else { return }
+        await make(wallet: wallet)
+    }
+
+    /// Make the plan from the wish, for the wallet as it stands now.
+    func make(wallet: AppWallet?) async {
+        guard !isBusy else { return }
+        hasMade = true
+        generation += 1
+        let mine = generation
+        stage = .making
+        rate = nil
+
+        let standing = await settled(wallet)
+        guard mine == generation else { return }
+        if case .needsSecondStep = standing {
+            stage = .refused(PlanFace.secondStep)
+            return
+        }
+        let result = await doors.make(wish, wallet?.address)
+        guard mine == generation else { return }
+        switch result {
+        case .failure(let refusal):
+            stage = .refused(refusal)
+        case .success(let plan):
+            stage = .plan(PlanRunner(plan: plan, signer: wallet?.signer))
+            let rate = await doors.rate(wish)
+            guard mine == generation else { return }
+            self.rate = rate
+        }
+    }
+
+    /// Where the wallet stands once it has stopped opening (or the wait ran out).
+    private func settled(_ wallet: AppWallet?) async -> WalletStanding {
+        guard let wallet else { return .logInToSign }
+        let clock = ContinuousClock()
+        let deadline = clock.now.advanced(by: Self.openingWait)
+        while true {
+            let standing = WalletStanding.of(wallet.state, mfaEnrolled: wallet.mfaEnrolled)
+            guard standing == .opening, clock.now < deadline else { return standing }
+            guard (try? await Task.sleep(for: .milliseconds(200))) != nil else { return standing }
+        }
+    }
+
+    // MARK: Signing
+
+    /// The hold reached its end. True once: a second call while a run is on is refused.
+    func claim() -> Bool {
+        guard let runner, runner.phase == .ready, !signing else { return false }
+        signing = true
+        PlanShelf.keep(self)
+        return true
+    }
+
+    /// Run the plan: one confirmation, then every step. Call after `claim()`.
+    func run() async {
+        guard signing, let runner else { return }
+        if let script {
+            await script(runner)
+        } else {
+            await runner.sign()
+        }
+        signing = false
+        PlanShelf.let(go: self)
+    }
+
+    #if DEBUG
+    /// A Debug demo's card: a plan made by hand, in a phase, with a script in place of the
+    /// runner's own `sign()`. Nothing here can reach a wallet.
+    static func demo(wish: PlanWish, stage: Stage, rate: Double? = nil,
+                     script: (@MainActor (PlanRunner) async -> Void)? = nil,
+                     doors: PlanCardDoors) -> PlanCardModel {
+        let model = PlanCardModel(wish: wish, doors: doors)
+        model.stage = stage
+        model.rate = rate
+        model.script = script
+        model.isDemo = true
+        if case .making = stage {} else { model.hasMade = true }
+        return model
+    }
+    #endif
+}
+
+/// The cards with a run in flight, by wish. A card in a conversation can leave the screen
+/// (the conversation is closed and opened again) while its plan is still being sent: the
+/// card that comes back for the same wish is given the same run, never a fresh "Hold to
+/// sign" for a plan already on its way.
+@MainActor
+enum PlanShelf {
+    private static var inFlight: [PlanWish: PlanCardModel] = [:]
+
+    static func keep(_ model: PlanCardModel) { inFlight[model.wish] = model }
+
+    static func `let`(go model: PlanCardModel) {
+        if inFlight[model.wish] === model { inFlight[model.wish] = nil }
+    }
+
+    /// The run in flight for this wish, or a new card.
+    static func model(for wish: PlanWish) -> PlanCardModel { inFlight[wish] ?? PlanCardModel(wish: wish) }
+}
