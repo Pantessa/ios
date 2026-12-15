@@ -210,6 +210,10 @@ struct TalkHarness: View {
     @State private var wallet: AppWallet? = TalkDemo.harnessWallet
         ? AppWallet(isOn: { true }, makeBackend: { PreviewWalletBackend("ready") }) : nil
     @State private var walletUp = !TalkDemo.harnessWallet
+    /// The harness sits beside the app's root, not under it, so it has none of the root's
+    /// environment. The plan card's log-in door needs an account there: a sample one with
+    /// nothing saved, which talks to nothing.
+    @State private var account: Account? = TalkDemo.harnessWallet ? Account(demoHandle: "sample") : nil
 
     var body: some View {
         Group {
@@ -217,6 +221,7 @@ struct TalkHarness: View {
             if walletUp {
                 TalkScreen(question: question, apps: Self.apps, context: DebugLaunch.talkContext, onOpenChart: { probe.chart = $0 })
                     .environment(wallet)
+                    .environment(account)
             } else {
                 Palette.background.ignoresSafeArea()
             }
