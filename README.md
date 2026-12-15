@@ -148,12 +148,12 @@ xcodebuild -project Pantessa.xcodeproj -scheme Pantessa \
   -destination 'platform=iOS Simulator,name=iPhone 18 Pro' test
 ```
 
-That runs the unit tests (977 in 173 suites on 2026-12-08: decoding against saved real
+That runs the unit tests (1484 in 209 suites on 2026-12-15, 977 on 2026-12-08: decoding against saved real
 responses, number formatting, the market list, connecting (PKCE, pair codes, `pantessa://`
 links, sign out, 401), the wallet against a `MockSigner`, every check the trade and send
 guards make, the Ask reader, the one bar's rule, the apps' sentences, the chat client against
-fixtures, the ask link, the live price and Coinbase's decimals, the chart's maths) and the UI tests (182 in 22 classes on
-2026-12-08): the live-site tests, the account flow's doors and sign-out (`OneFlowUITests`),
+fixtures, the ask link, the live price and Coinbase's decimals, the chart's maths, and since 2026-12-15 the plans: the door, the recipes against recorded chain answers, the runner, the card, the reader, the wire, the moves and `PlanJourneyTests`, the whole path at once) and the UI tests (239 in 26 classes on
+2026-12-15, 6 of them skipped by design): the live-site tests, the account flow's doors and sign-out (`OneFlowUITests`),
 the trade and send demos, the Wallet tab, the menu (`ShellUITests`), the one bar
 (`OneBarUITests`), Ask, Apps, Talk, the chart, the Home Screen action and the Shortcuts app
 (`ReachUITests`), the paths that cross screens (`CrossScreenUITests`), and 4 connect flows
