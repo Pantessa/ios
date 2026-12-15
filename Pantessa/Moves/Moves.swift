@@ -229,6 +229,10 @@ enum Moves {
 }
 
 // MARK: - The sentence is the receipt
+//
+// The sentence a receipt's row leads with is the phone's own (`PlanReceipt.line`): what was
+// done, as the phone read it back from the plan it signed. The person's words stand under
+// it when they differ.
 
 /// One line of the wallet's activity: a finished plan, or a transfer the site listed.
 enum MovesActivityRow: Equatable, Identifiable, Sendable {
@@ -244,18 +248,24 @@ enum MovesActivityRow: Equatable, Identifiable, Sendable {
 }
 
 enum MovesActivity {
-    /// The activity list with the finished plans in it, newest first. A transaction that is
-    /// a step of a plan is shown ONCE, as the plan's sentence: the site's line for the same
-    /// hash is left out. Receipts are for this wallet only. The site's own order is kept.
+    /// The activity list with the finished plans in it, newest first. Receipts are for this
+    /// wallet only. The site's own order is kept.
+    ///
+    /// A transfer that is a step of a plan is shown ONCE, as the plan, only when the plan's
+    /// row says that very amount of that very token (`says`). Otherwise both rows stand:
+    /// the chain's own line is never hidden behind a row that does not say what moved
+    /// (security M3, 2026-12-15).
     static func rows(receipts: [PlanReceipt], activity: [WalletActivity], wallet: String?) -> [MovesActivityRow] {
         let mine = receipts
             .filter { receipt in wallet.map { receipt.wallet.lowercased() == $0.lowercased() } ?? false }
             .sorted { $0.date > $1.date }
         guard !mine.isEmpty else { return activity.map(MovesActivityRow.transfer) }
-        let planned = Set(mine.flatMap(\.hashes).map { $0.lowercased() })
+        var byHash: [String: PlanReceipt] = [:]
+        for receipt in mine { for hash in receipt.hashes { byHash[hash.lowercased()] = byHash[hash.lowercased()] ?? receipt } }
         var waiting = mine[...]
         var out: [MovesActivityRow] = []
-        for item in activity where !planned.contains(item.hash.lowercased()) {
+        for item in activity {
+            if let plan = byHash[item.hash.lowercased()], says(plan, item) { continue }
             // A transfer with no time keeps its place; plans go above the first older one.
             while let next = waiting.first, item.timestamp > 0, next.date.timeIntervalSince1970 >= TimeInterval(item.timestamp) {
                 out.append(.plan(next))
@@ -269,13 +279,40 @@ enum MovesActivity {
         return activity.contains(where: { $0.timestamp > 0 }) ? out + rest : rest + out
     }
 
-    /// The person's own sentence, as one plain line.
+    /// Does the plan's own line say this transfer: the same amount, of the same token,
+    /// side by side ("Lend 50 USDC on Morpho" says a transfer of 50 USDC)? Numbers are
+    /// compared as numbers, so "50.250000" is 50.25.
+    static func says(_ receipt: PlanReceipt, _ item: WalletActivity) -> Bool {
+        guard let asset = WalletSymbol.clean(item.asset)?.uppercased(),
+              let moved = number(item.amount.replacingOccurrences(of: ",", with: "")) else { return false }
+        let words = title(receipt).split(separator: " ").map(String.init)
+        for (index, word) in words.enumerated().dropLast() {
+            if let said = number(word), said == moved, words[index + 1].uppercased() == asset { return true }
+        }
+        return false
+    }
+
+    private static func number(_ text: String) -> Decimal? {
+        Moves.isAmount(text) ? Decimal(string: text, locale: Locale(identifier: "en_US_POSIX")) : nil
+    }
+
+    /// The row's title: the PHONE'S OWN sentence for what was done (`PlanReceipt.line`, made
+    /// from the plan that was signed). Never the typed words: nobody checked those against
+    /// the plan (security M3).
     static func title(_ receipt: PlanReceipt) -> String {
-        AppText.line(receipt.words, max: 120) ?? AppText.line(receipt.line, max: 120) ?? "A plan"
+        AppText.line(receipt.line, max: 120) ?? "A plan"
+    }
+
+    /// The person's own words, to stand small under the title, only when they say something
+    /// the title does not: differing in more than capitals and spaces. Nil otherwise.
+    static func words(_ receipt: PlanReceipt) -> String? {
+        guard let words = AppText.line(receipt.words, max: 120),
+              words.lowercased() != title(receipt).lowercased() else { return nil }
+        return words
     }
 
     /// "Base · Dec 15". The app's name leads ("Morpho · Base · Dec 15") only when the
-    /// sentence does not already say it.
+    /// title does not already say it.
     static func detail(_ receipt: PlanReceipt) -> String {
         var parts: [String] = []
         let name = PlanWords.appName(receipt.app)

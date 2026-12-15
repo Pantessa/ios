@@ -25,7 +25,7 @@ enum MovesDemo {
     static let time = 1_795_118_000
 
     static let receipts: @Sendable (String) -> [PlanReceipt] = { wallet in
-        [PlanReceipt(words: "Lend 50 USDC on Morpho", line: "Lend 50 USDC on Morpho", app: "morpho", wallet: wallet,
+        [PlanReceipt(words: "put 50 usdc to work on morpho", line: "Lend 50 USDC on Morpho", app: "morpho", wallet: wallet,
                      hashes: [hash], date: Date(timeIntervalSince1970: TimeInterval(time)))]
     }
 

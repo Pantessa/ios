@@ -91,13 +91,16 @@ final class MovesUITests: XCTestCase {
                        ["Supply 10 USDC", "Withdraw my USDC", "Best supply APYs"])
     }
 
-    /// The sentence is the receipt: a finished plan is one row in the activity, titled with
-    /// the words that started it. Its transaction is not listed a second time as a transfer.
+    /// The sentence is the receipt: a finished plan is one row in the activity. Its row says
+    /// the amount that moved, so the same transaction is not listed a second time as a transfer.
     func testAFinishedPlanIsItsSentenceInTheActivity() {
         app.launchForTest(wallet + demo + ["-walletPlace", "activity"])
         let plan = app.descendants(matching: .any)["wallet-activity-plan"]
         XCTAssertTrue(plan.waitForExistence(timeout: 15))
-        XCTAssertTrue(plan.label.hasPrefix("Lend 50 USDC on Morpho"))
+        // The title is the phone's own sentence for what was done; what the person typed
+        // stands under it, never in its place (security M3).
+        XCTAssertTrue(plan.label.hasPrefix("Lend 50 USDC on Morpho"), plan.label)
+        XCTAssertTrue(plan.label.contains("put 50 usdc to work on morpho"), plan.label)
         XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "wallet-activity-plan").count, 1)
         // The site's line for the same transaction ("Sent 50 USDC") is not there.
         XCTAssertFalse(app.staticTexts["Sent 50 USDC"].exists)
@@ -131,17 +134,18 @@ final class MovesUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Supply 10 USDC"].waitForExistence(timeout: 5))
     }
 
-    /// With no recipe's offer and no demo, every screen is as it was.
-    func testWithoutOffersNothingIsAdded() throws {
+    /// Without the demo the rows come from the recipes compiled into the app (lane lend:
+    /// Morpho lends USDC on Base): the sample wallet's 12.5 USDC gets its sentence, typed
+    /// and not run. ETH on Ethereum and the activity are as they were.
+    func testTheRecipesOfThisBuildMakeTheRowWithoutTheDemo() {
         app.launchForTest(wallet + ["-walletPlace", usdc])
-        XCTAssertTrue(app.buttons["holding-send"].waitForExistence(timeout: 15))
-        // Lanes guard and lend land real offers: once USDC has one, this wallet's 12.5 USDC
-        // gets its row and this check has nothing left to say.
-        try XCTSkipIf(app.buttons["holding-move"].exists, "a recipe now offers a move for USDC")
-        XCTAssertFalse(app.buttons["holding-move"].exists)
-        app.terminate()
-        app.launchForTest(wallet + ["-walletPlace", "activity"])
-        XCTAssertTrue(app.staticTexts["Received 12.5 USDC"].waitForExistence(timeout: 15))
-        XCTAssertFalse(app.descendants(matching: .any)["wallet-activity-plan"].exists)
+        let move = app.buttons["holding-move"]
+        XCTAssertTrue(move.waitForExistence(timeout: 15))
+        XCTAssertEqual(move.label, "Lend 12.5 USDC on Morpho")
+        move.tap()
+        let field = app.descendants(matching: .any)["ask.field"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertEqual(field.value as? String, "Lend 12.5 USDC on Morpho")
+        XCTAssertFalse(app.descendants(matching: .any)["plan.sheet"].waitForExistence(timeout: 2))
     }
 }

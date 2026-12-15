@@ -76,7 +76,8 @@ struct MoveSentence: View {
     }
 }
 
-/// A finished plan in the wallet's activity: the sentence is the receipt.
+/// A finished plan in the wallet's activity: the sentence is the receipt. The title is the
+/// phone's own sentence for what was done; the person's words stand under it when they differ.
 struct PlanReceiptRow: View {
     let receipt: PlanReceipt
 
@@ -107,6 +108,13 @@ struct PlanReceiptRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(MovesActivity.title(receipt)).font(.ui(.body)).foregroundStyle(Palette.text)
                     .lineLimit(2).multilineTextAlignment(.leading)
+                // What the person typed, when it is not the title word for word. Quiet,
+                // under the phone's own sentence, never in its place.
+                if let words = MovesActivity.words(receipt) {
+                    Text("\u{201C}\(words)\u{201D}").font(.ui(.footnote)).foregroundStyle(Palette.muted)
+                        .lineLimit(1).truncationMode(.tail)
+                        .accessibilityLabel("You asked: \(words)")
+                }
                 Text(MovesActivity.detail(receipt)).font(.mono(.caption)).foregroundStyle(Palette.muted)
             }
             Spacer(minLength: 8)

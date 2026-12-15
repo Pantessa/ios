@@ -15,9 +15,10 @@ final class MovesStore {
         if MovesDemo.on {
             return MovesStore(offers: MovesDemo.offers, positions: { _, _ in MovesDemo.positions }, receipts: MovesDemo.receipts)
         }
-        // A stand-in wallet, read or account has a made-up address: the chain is never read
-        // for it (the same three stand-ins `AppsDebug.made` keeps off the site).
-        if DebugLaunch.walletPreview != nil || DebugLaunch.walletBalances != nil || DebugLaunch.demoLinks {
+        // A stand-in wallet talks to nothing and has a made-up address, so nothing is asked
+        // for it. Unless the launch gave it a position (`-planPosition`, lane lend): then the
+        // recipe is asked, and it answers a stand-in itself, from no network.
+        if Features.walletStandIn != nil, UserDefaults.standard.string(forKey: "planPosition") == nil {
             return MovesStore(positions: { _, _ in [] })
         }
         #endif
@@ -126,10 +127,10 @@ enum MovesPositions {
         return out
     }
 
-    /// Is anything of `token` in `app`, in any of its markets?
+    /// Is anything of `token` in `app` to take back? The recipe's own answer for its own
+    /// pick of market (`market: nil`), in atoms. A recipe's other keys (shares, liquidity)
+    /// are not a position.
     static func has(_ facts: PlanFacts, app: String, token: String) -> Bool {
-        facts.positions.contains { key, atoms in
-            atoms > 0 && key.hasPrefix("\(app):") && key.hasSuffix(":\(token.uppercased())")
-        }
+        (facts.positions[PlanFacts.positionKey(app: app, market: nil, token: token)] ?? 0) > 0
     }
 }

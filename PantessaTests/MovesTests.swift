@@ -254,8 +254,9 @@ struct MovesTests {
 
     // MARK: The sentence is the receipt
 
-    private func receipt(_ words: String, hashes: [String], at: Int, app: String = "morpho", wallet: String = me) -> PlanReceipt {
-        PlanReceipt(words: words, line: "Lend 50 USDC on Morpho", app: app, wallet: wallet, hashes: hashes, date: Date(timeIntervalSince1970: TimeInterval(at)))
+    private func receipt(_ words: String, hashes: [String], at: Int, app: String = "morpho", wallet: String = me,
+                         line: String = "Lend 50 USDC on Morpho") -> PlanReceipt {
+        PlanReceipt(words: words, line: line, app: app, wallet: wallet, hashes: hashes, date: Date(timeIntervalSince1970: TimeInterval(at)))
     }
 
     private func transfer(_ hash: String, at: Int, asset: String = "USDC") -> WalletActivity {
@@ -270,8 +271,9 @@ struct MovesTests {
         #expect(rows.count == 3)
         #expect(rows[0] == .transfer(transfer(other, at: 3000)))
         guard case .plan(let shown) = rows[1] else { Issue.record("the plan is the second row"); return }
-        // The title is the person's own sentence.
-        #expect(MovesActivity.title(shown) == "lend 50 usdc on morpho please")
+        // The title is the phone's own sentence for what was done; the person's words stand under it.
+        #expect(MovesActivity.title(shown) == "Lend 50 USDC on Morpho")
+        #expect(MovesActivity.words(shown) == "lend 50 usdc on morpho please")
         #expect(rows[2] == .transfer(transfer(hashB, at: 1000)))
     }
 
@@ -283,6 +285,52 @@ struct MovesTests {
         #expect(rows.count == 2)
         guard case .plan = rows[0], case .transfer(let old) = rows[1] else { Issue.record("one plan, one transfer"); return }
         #expect(old.timestamp == 500)
+    }
+
+    // Security M3 (2026-12-15): the words on a receipt are whatever the person last typed.
+    // For a plan read out of the site's answer nobody checked them against the plan.
+
+    @Test func theTitleIsNeverTheTypedWords() {
+        // Typed "50", signed 5,000: the row leads with what was signed.
+        let slipped = receipt("lend 50 usdc on morpho", hashes: [hashA], at: 2000, line: "Lend 5000 USDC on Morpho")
+        #expect(MovesActivity.title(slipped) == "Lend 5000 USDC on Morpho")
+        #expect(MovesActivity.words(slipped) == "lend 50 usdc on morpho")
+        // A question that led to a plan is not the title either.
+        let asked = receipt("what can I do with my USDC?", hashes: [hashA], at: 2000, line: "Lend 100 USDC on Morpho")
+        #expect(MovesActivity.title(asked) == "Lend 100 USDC on Morpho")
+        #expect(MovesActivity.words(asked) == "what can I do with my USDC?")
+        // The phone's own sentence typed back (a move, a row) is said once.
+        #expect(MovesActivity.words(receipt("Lend 50 USDC on Morpho", hashes: [hashA], at: 1)) == nil)
+        #expect(MovesActivity.words(receipt("lend 50 usdc on morpho", hashes: [hashA], at: 1)) == nil)
+        #expect(MovesActivity.words(receipt("  ", hashes: [hashA], at: 1)) == nil)
+        // A receipt with no line of its own says only that it is a plan: never the words.
+        #expect(MovesActivity.title(receipt("lend 50 usdc", hashes: [hashA], at: 1, line: " ")) == "A plan")
+    }
+
+    @Test func theChainsOwnRowIsHiddenOnlyWhenThePlansRowSaysTheAmount() {
+        // The plan says 5,000 and the chain says 5,000 of the same token: one row.
+        let slipped = receipt("lend 50 usdc on morpho", hashes: [hashA], at: 2000, line: "Lend 5000 USDC on Morpho")
+        let moved = WalletActivity(hash: hashA, chain: "Base", direction: "out", asset: "USDC", amount: "5,000.000000", counterparty: "0x2fb9…e574", timestamp: 2000, explorerUrl: nil)
+        #expect(MovesActivity.says(slipped, moved))
+        #expect(MovesActivity.rows(receipts: [slipped], activity: [moved], wallet: me).count == 1)
+        // The plan's row does not say that amount, or that token: both rows stand.
+        let other = WalletActivity(hash: hashA, chain: "Base", direction: "out", asset: "USDC", amount: "50", counterparty: "0x2fb9…e574", timestamp: 2000, explorerUrl: nil)
+        #expect(!MovesActivity.says(slipped, other))
+        #expect(MovesActivity.rows(receipts: [slipped], activity: [other], wallet: me).count == 2)
+        let token = WalletActivity(hash: hashA, chain: "Base", direction: "in", asset: "WETH", amount: "5000", counterparty: "0x2fb9…e574", timestamp: 2000, explorerUrl: nil)
+        #expect(!MovesActivity.says(slipped, token))
+        // "All my" is not an amount: the chain's row says how much.
+        let all = receipt("x", hashes: [hashA], at: 2000, line: "Withdraw all your USDC from Morpho")
+        #expect(!MovesActivity.says(all, other))
+        #expect(MovesActivity.rows(receipts: [all], activity: [other], wallet: me).count == 2)
+        // A token whose name is not a ticker, an amount that is not a number: never hidden.
+        let odd = WalletActivity(hash: hashA, chain: "Base", direction: "out", asset: "claim at example.com", amount: "5000", counterparty: "", timestamp: 2000, explorerUrl: nil)
+        #expect(!MovesActivity.says(slipped, odd))
+        let nan = WalletActivity(hash: hashA, chain: "Base", direction: "out", asset: "USDC", amount: "lots", counterparty: "", timestamp: 2000, explorerUrl: nil)
+        #expect(!MovesActivity.says(slipped, nan))
+        // The typed words never hide anything: only the phone's line counts.
+        let typed = receipt("lend 50 usdc on morpho", hashes: [hashA], at: 2000, line: "Lend 5000 USDC on Morpho")
+        #expect(!MovesActivity.says(typed, other))
     }
 
     @Test func anotherWalletsReceiptsAreNeverShown() {
@@ -308,14 +356,13 @@ struct MovesTests {
     }
 
     @Test func theReceiptsWordsAreOnePlainLine() {
-        #expect(MovesActivity.title(receipt("Lend 50 USDC\non Morpho", hashes: [hashA], at: 1)) == "Lend 50 USDC on Morpho")
-        #expect(MovesActivity.title(receipt(String(repeating: "a", count: 400), hashes: [hashA], at: 1)).count == 120)
-        // With no words of its own, the plan's line.
-        #expect(MovesActivity.title(receipt("  ", hashes: [hashA], at: 1)) == "Lend 50 USDC on Morpho")
-        // The app's name is said once: by the sentence, or else by the line under it.
-        #expect(MovesActivity.detail(receipt("put 50 dollars to work", hashes: [hashA], at: 1_795_118_000)).hasPrefix("Morpho \u{00B7} Base \u{00B7} "))
-        #expect(MovesActivity.detail(receipt("lend 50 usdc on morpho", hashes: [hashA], at: 1_795_118_000)).hasPrefix("Base \u{00B7} "))
-        #expect(MovesActivity.detail(receipt("x", hashes: [hashA], at: 1_795_118_000, app: PlanWish.wrapped)).hasPrefix("Base \u{00B7} "))
+        #expect(MovesActivity.title(receipt("x", hashes: [hashA], at: 1, line: "Lend 50 USDC\non Morpho")) == "Lend 50 USDC on Morpho")
+        #expect(MovesActivity.words(receipt("put 50\nto work", hashes: [hashA], at: 1)) == "put 50 to work")
+        #expect(MovesActivity.words(receipt(String(repeating: "a", count: 400), hashes: [hashA], at: 1))?.count == 120)
+        // The app's name is said once: by the title, or else by the line under it.
+        #expect(MovesActivity.detail(receipt("x", hashes: [hashA], at: 1_795_118_000)).hasPrefix("Base \u{00B7} "))
+        #expect(MovesActivity.detail(receipt("x", hashes: [hashA], at: 1_795_118_000, line: "Lend 50 USDC")).hasPrefix("Morpho \u{00B7} Base \u{00B7} "))
+        #expect(MovesActivity.detail(receipt("x", hashes: [hashA], at: 1_795_118_000, app: PlanWish.wrapped, line: "Unwrap 0.05 WETH")).hasPrefix("Base \u{00B7} "))
     }
 
     // MARK: Positions, read through a recipe
@@ -327,7 +374,9 @@ struct MovesTests {
         func facts(for wish: PlanWish, wallet: String, chain: PlanChainReading) async throws -> PlanFacts {
             if fails { throw PlanRefusal.offline }
             var facts = PlanFacts()
-            facts.positions[PlanFacts.positionKey(app: wish.app, market: "0xmarket", token: wish.token)] = atoms
+            facts.positions[PlanFacts.positionKey(app: wish.app, market: nil, token: wish.token)] = atoms
+            // A recipe's own keys beside it (shares, what the market can pay) are not a position.
+            facts.positions[PlanFacts.positionKey(app: wish.app, market: "0xmarket", token: wish.token) + ":liquidity"] = 9_000_000
             return facts
         }
         func plan(for wish: PlanWish, wallet: String, facts: PlanFacts) throws -> Plan { throw PlanRefusal.notBuilt }
@@ -358,7 +407,8 @@ struct MovesTests {
         var facts = PlanFacts()
         facts.positions[PlanFacts.positionKey(app: "aave", market: nil, token: "USDC")] = 5
         facts.positions[PlanFacts.positionKey(app: "morpho", market: "m", token: "WETH")] = 5
-        facts.positions[PlanFacts.positionKey(app: "morpho", market: "m", token: "USDC")] = 0
+        facts.positions[PlanFacts.positionKey(app: "morpho", market: nil, token: "USDC")] = 0
+        facts.positions[PlanFacts.positionKey(app: "morpho", market: "m", token: "USDC") + ":liquidity"] = 5
         #expect(!MovesPositions.has(facts, app: "morpho", token: "USDC"))
         facts.positions[PlanFacts.positionKey(app: "morpho", market: nil, token: "USDC")] = 1
         #expect(MovesPositions.has(facts, app: "morpho", token: "usdc"))
@@ -431,7 +481,8 @@ struct MovesTests {
             == ["Lend 120 USDC on Morpho", "Withdraw all my USDC from Morpho"])
         #expect(Moves.forHolding(demo[1], offers: MovesDemo.offers).map(\.title) == ["Unwrap all my WETH"])
         let receipt = MovesDemo.receipts(me)[0]
-        #expect(receipt.words == "Lend 50 USDC on Morpho")
+        #expect(MovesActivity.title(receipt) == "Lend 50 USDC on Morpho")
+        #expect(MovesActivity.words(receipt) == "put 50 usdc to work on morpho")
         #expect(MovesActivity.link(receipt) != nil)
     }
     #endif
