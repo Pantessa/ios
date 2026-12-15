@@ -123,6 +123,8 @@ struct PlanReceiptRow: View {
                     .accessibilityHidden(true)
             }
         }
+        // Three lines need air between the hairlines; two sit in the row's own height.
+        .padding(.vertical, MovesActivity.words(receipt) == nil ? 0 : 8)
         .frame(minHeight: 56)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
