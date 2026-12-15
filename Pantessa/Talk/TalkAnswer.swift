@@ -1,12 +1,18 @@
 import Foundation
 
-// Squad ios-seamless, lane talk. What the phone keeps of one answer from `POST /api/chat`.
+// Squad ios-seamless, lane talk; squad ios-plan (2026-12-15), lane talk.
+// What the phone keeps of one answer from `POST /api/chat`.
 //
 // An answer is written by a model and may carry strangers' data. The phone keeps: the
 // words (cleaned and cut, shown as text), a question with choices, one market to chart,
-// the apps the site switched on, and the plain FACT that the answer came with something
-// only pantessa.com can finish. It does not keep the thing itself: a transaction, an
-// order, a vote or a payment plan in the JSON is never decoded, stored, shown or acted on.
+// the apps the site switched on, the plain FACT that the answer came with something to
+// finish, which of the phone's own apps it went through (`TalkPath`, the phone's own
+// table), and, when the phone's recipes can do it themselves, a WISH (`PlanWire`).
+//
+// It does not keep the thing itself. A transaction in the JSON is read once, strictly,
+// into a wish through a recipe, and thrown away: its bytes, its addresses and its labels
+// are never signed, stored or shown, and the phone builds its own transactions from the
+// wish. An order, a vote or a payment plan is never decoded at all.
 
 /// A choice under an answer. Pressing it sends `resume` as the person's next question, so
 /// the button shows `resume` too whenever it says more than the label (security M1).
@@ -30,12 +36,16 @@ struct TalkClarify: Equatable, Sendable {
 enum TalkSiteStep: String, Equatable, Sendable {
     case transaction, order, vote, plan, payment, card, wallet, signIn
 
-    var title: String {
+    /// The card's first line. `named` is the phone's own name for what the answer went
+    /// through ("Aave", or "This send"), from the phone's own table; never the site's text.
+    func title(_ named: TalkPath.Named? = nil) -> String {
         switch self {
-        case .transaction: return "A transaction is ready to sign"
-        case .order: return "An order is ready to sign"
-        case .vote: return "A vote is ready to sign"
-        case .plan: return "A plan is ready, one step at a time"
+        case .transaction, .order, .vote, .plan:
+            switch named {
+            case .app(let id): return "\(AppCatalog.app(id)?.name ?? "This") is finished on pantessa.com"
+            case .thing(let noun): return "This \(noun) is finished on pantessa.com"
+            case nil: return self == .vote ? "This vote is finished on pantessa.com" : "This is finished on pantessa.com"
+            }
         case .payment: return "This answer uses a paid service"
         case .card: return "This starts with a card payment"
         case .wallet: return "This needs a wallet"
@@ -46,12 +56,55 @@ enum TalkSiteStep: String, Equatable, Sendable {
     var detail: String {
         switch self {
         case .transaction, .order, .vote, .plan:
-            return "This iPhone does not sign it. pantessa.com opens with your words typed in, and you sign there in your own wallet."
+            return "pantessa.com opens with your words typed in. You sign there, in your own wallet."
         case .payment, .card:
             return "This iPhone does not pay for it. pantessa.com opens with your words typed in, and you decide there."
         case .wallet, .signIn:
             return "pantessa.com opens with your words typed in. You connect there, in your own wallet."
         }
+    }
+}
+
+/// Which app an answer went through, by the PHONE'S OWN table. The site names its builder
+/// in `buildPath`; the phone looks that value up here and keeps only its own id for the
+/// app. A value that is not in the table names nothing. (Parity: website
+/// `lib/build-path.ts VENUE_OF_BUILD_PATH`, read 2026-12-15.)
+enum TalkPath {
+    enum Named: Equatable, Hashable, Sendable {
+        /// An `AppCatalog` id.
+        case app(String)
+        /// No company's app: "send", "wrap", "unwrap".
+        case thing(String)
+    }
+
+    static let table: [String: Named] = [
+        "native-swap-uniswap": .app("uniswap"),
+        "native-swap-uniswap-v4": .app("uniswap"),
+        "native-swap-cow": .app("cow"),
+        "native-aave-supply": .app("aave"),
+        "native-aave-op": .app("aave"),
+        "native-morpho-lend": .app("morpho"),
+        "native-morpho-op": .app("morpho"),
+        "native-lido": .app("lido"),
+        "native-hl-exec": .app("hyperliquid"),
+        "native-hl-guardian": .app("hyperliquid"),
+        "native-hl-deposit": .app("hyperliquid"),
+        "native-cross-chain": .app("near"),
+        "native-bridge-robinhood": .app("robinhood"),
+        "native-nft-buy": .app("opensea"),
+        "native-nft-list": .app("opensea"),
+        "native-nft-transfer": .app("opensea"),
+        "native-transfer": .thing("send"),
+        "native-wrap": .thing("wrap"),
+        "native-unwrap": .thing("unwrap"),
+    ]
+
+    /// The phone's name for `buildPath`, or nil. Only an exact key of the table reads; an
+    /// app the catalog does not have reads as nil too.
+    static func named(_ raw: Any?) -> Named? {
+        guard let path = raw as? String, let named = table[path] else { return nil }
+        if case .app(let id) = named, AppCatalog.app(id) == nil { return nil }
+        return named
     }
 }
 
@@ -88,6 +141,11 @@ struct TalkAnswer: Equatable, Sendable {
     /// The directory slugs of the apps the site switched on for this ask.
     var added: [String] = []
     var site: TalkSiteStep?
+    /// What `site` went through, in the phone's own names. Nil: nothing is named.
+    var named: TalkPath.Named?
+    /// The phone's recipes can do this answer themselves: the wish they read out of it,
+    /// with the person's own typed words. The site's transaction is not kept.
+    var wish: PlanWish?
     var limit: TalkLimit?
     /// The site's own state for the next turn, kept as it came and echoed back.
     var workingContext: Data?
@@ -96,7 +154,11 @@ struct TalkAnswer: Equatable, Sendable {
     var appsRefused = false
 
     /// Read the route's JSON. Nil when it is not a JSON object at all.
-    static func read(_ data: Data) -> TalkAnswer? {
+    ///
+    /// - `wallet`: the address this turn sent as `walletAddress`, or nil when it sent none.
+    /// - `typed`: the last sentence the person typed in this conversation, or nil.
+    /// Without both there is never a wish (`PlanWire`).
+    static func read(_ data: Data, wallet: String? = nil, typed: String? = nil) -> TalkAnswer? {
         guard let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
         var answer = TalkAnswer()
 
@@ -113,6 +175,15 @@ struct TalkAnswer: Equatable, Sendable {
         answer.appsRefused = (object["notes"] as? [Any])?.contains { ($0 as? String)?.hasPrefix("Dropped off-directory servers") == true } ?? false
         answer.site = siteStep(object)
         answer.clarify = clarify(object["clarify"], site: &answer.site)
+        if let site = answer.site {
+            // A vote has one app on the phone, whatever built it.
+            answer.named = TalkPath.named(object["buildPath"]) ?? (site == .vote ? .app("snapshot") : nil)
+        }
+        // A transaction and nothing else, on a turn that was not refused: the one case the
+        // phone's recipes may read. Everything else stays a fact and a hand-off.
+        if answer.site == .transaction, answer.limit == nil, let typed {
+            answer.wish = PlanWire.wish(in: object, wallet: wallet, words: typed)
+        }
         answer.chart = chart(object["chart"])
         answer.added = added(object["addedMcps"])
         if let context = object["workingContext"] as? [String: Any],

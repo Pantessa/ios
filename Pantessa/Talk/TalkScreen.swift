@@ -8,8 +8,14 @@ import SwiftUI
 // THE RULES OF THIS SCREEN
 // - `question` is sent to the site's chat as soon as the screen shows. Present it only for
 //   words a person submitted, never for words that arrived from outside the app.
-// - Nothing here signs. An answer that came with something to sign shows one card that
-//   offers pantessa.com, under a tap. The thing to sign is never read (`TalkAnswer`).
+// - THE PHONE BUILDS WHAT IT SIGNS. An answer the phone's recipes can do themselves shows
+//   the plan card (`PlanCard`), made from a wish the phone read out of the answer
+//   (`PlanWire`) and carrying the person's own typed words. The card builds its own
+//   transactions and signs behind its own confirmation; this screen signs nothing, and
+//   the site's transaction is never signed, stored or shown.
+// - Everything else that came with something to finish shows one hand-off card: the
+//   app's mark, a line in the phone's own words, and pantessa.com under a tap, carrying
+//   only words the person typed. Never the site's summary or step titles.
 // - Nothing here opens by itself. A link in an answer is text. The chart opens under a
 //   tap; pantessa.com opens under a tap.
 // - A choice under an answer is sent to the chat as the next question. It is never handed
@@ -119,6 +125,7 @@ struct TalkScreen: View {
                                 latest: latest,
                                 choose: { option in if store.ask(option.resume, typed: false) { Haptics.tap() } },
                                 retry: { store.retry() },
+                                planDone: { receipt in store.planDone(turn.id, receipt) },
                                 openChart: openChart,
                                 // Only words the person typed go to the site's prompt.
                                 openSite: store.handOff(for: turn.id).map { words in { openURL(Site.ask(words)) } }
@@ -246,6 +253,7 @@ private struct TalkTurnView: View {
     let latest: Bool
     let choose: (TalkOption) -> Void
     let retry: () -> Void
+    let planDone: (PlanReceipt) -> Void
     let openChart: (String) -> Void
     /// Nil when there are no words of the person's own to hand on.
     let openSite: (() -> Void)?
@@ -257,7 +265,7 @@ private struct TalkTurnView: View {
             case .waiting:
                 TalkWaiting()
             case .answered(let answer):
-                TalkAnswerView(answer: answer, latest: latest, choose: choose, openChart: openChart, openSite: openSite)
+                TalkAnswerView(answer: answer, latest: latest, choose: choose, planDone: planDone, openChart: openChart, openSite: openSite)
                     .transition(.opacity)
             case .failed(let failure):
                 failed(failure)
@@ -357,40 +365,63 @@ private struct TalkAnswerView: View {
     let answer: TalkAnswer
     let latest: Bool
     let choose: (TalkOption) -> Void
+    let planDone: (PlanReceipt) -> Void
     let openChart: (String) -> Void
     let openSite: (() -> Void)?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            if !answer.text.isEmpty {
-                TalkProse(text: answer.text)
-                if answer.wasCut {
-                    Text("The answer was longer. It is cut here.")
-                        .font(.ui(.footnote))
-                        .foregroundStyle(Palette.muted)
-                        .accessibilityIdentifier("talk.cut")
-                }
-            } else if answer.isEmpty {
-                Text("Pantessa had no answer for that. Ask it another way.")
-                    .font(.ui(.body))
-                    .foregroundStyle(Palette.muted)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("talk.empty")
-            }
-            let added = TalkStore.addedApps(answer)
-            if !added.isEmpty { addedRow(added) }
-            if let symbol = answer.chart { chartRow(symbol) }
-            if let clarify = answer.clarify, latest { choices(clarify) }
-            if let limit = answer.limit {
-                card(title: limit.title, detail: limit.detail, identifier: "talk.limit")
-            } else if let site = answer.site {
-                card(title: site.title, detail: site.detail, identifier: "talk.site")
+            if let wish = answer.wish {
+                // The phone can do this itself. The site's words for the turn describe ITS
+                // transaction, with numbers the phone has not checked; the card says the
+                // same in the phone's own words, with numbers the phone read back. One of
+                // them goes, and it is the site's. The card stays when the plan is done:
+                // it is the receipt, and the conversation goes on under it.
+                PlanCard(wish: wish, onDone: planDone)
+                    .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier("talk.plan")
+            } else {
+                said
             }
         }
         .onAppear {
             guard latest else { return }
-            AccessibilityNotification.Announcement("Answer ready").post()
+            AccessibilityNotification.Announcement(answer.wish == nil ? "Answer ready" : "A plan is ready").post()
         }
+    }
+
+    /// The site's answer as words, and what came with it.
+    @ViewBuilder private var said: some View {
+        if !answer.text.isEmpty {
+            TalkProse(text: answer.text)
+            if answer.wasCut {
+                Text("The answer was longer. It is cut here.")
+                    .font(.ui(.footnote))
+                    .foregroundStyle(Palette.muted)
+                    .accessibilityIdentifier("talk.cut")
+            }
+        } else if answer.isEmpty {
+            Text("Pantessa had no answer for that. Ask it another way.")
+                .font(.ui(.body))
+                .foregroundStyle(Palette.muted)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("talk.empty")
+        }
+        let added = TalkStore.addedApps(answer)
+        if !added.isEmpty { addedRow(added) }
+        if let symbol = answer.chart { chartRow(symbol) }
+        if let clarify = answer.clarify, latest { choices(clarify) }
+        if let limit = answer.limit {
+            card(title: limit.title, detail: limit.detail, identifier: "talk.limit")
+        } else if let site = answer.site {
+            card(title: site.title(answer.named), detail: site.detail, identifier: "talk.site", app: handOffApp)
+        }
+    }
+
+    /// The app a hand-off went through, when the phone's own table names one.
+    private var handOffApp: WalletApp? {
+        guard case .app(let id) = answer.named else { return nil }
+        return AppCatalog.app(id)
     }
 
     private func addedRow(_ apps: [WalletApp]) -> some View {
@@ -461,18 +492,23 @@ private struct TalkAnswerView: View {
         }
     }
 
-    /// The one calm card: what the answer is ready to do, and where.
-    private func card(title: String, detail: String, identifier: String) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text(title)
-                    .font(.ui(.body, weight: .semibold))
-                    .foregroundStyle(Palette.text)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text(detail)
-                    .font(.ui(.subheadline))
-                    .foregroundStyle(Palette.muted)
-                    .fixedSize(horizontal: false, vertical: true)
+    /// The one calm card, the kit's own (one family with the plan card): the app's mark
+    /// when the phone can name the app, what happens next in the phone's own words, and
+    /// pantessa.com under a tap.
+    private func card(title: String, detail: String, identifier: String, app: WalletApp? = nil) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .top, spacing: 12) {
+                if let app { AppMark(app: app, size: 36) }
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(title)
+                        .font(.ui(.body, weight: .semibold))
+                        .foregroundStyle(Palette.text)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text(detail)
+                        .font(.ui(.subheadline))
+                        .foregroundStyle(Palette.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier(identifier)

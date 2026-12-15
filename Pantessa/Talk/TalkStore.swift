@@ -68,6 +68,8 @@ final class TalkStore {
     /// The apps that are on for this conversation: the ones it opened with, then any the
     /// site switched on along the way. Not saved: the person's own picks are theirs.
     private(set) var apps: [WalletApp]
+    /// The plans signed in this conversation, by the turn whose answer offered them.
+    private(set) var receipts: [TalkTurn.ID: PlanReceipt] = [:]
 
     @ObservationIgnored private let client: TalkClient
     @ObservationIgnored private var context: AskContext?
@@ -124,6 +126,21 @@ final class TalkStore {
         return turns[...at].last(where: \.typed)?.sent
     }
 
+    /// The words a plan read out of a turn's answer carries (`PlanWish.words`): the last
+    /// sentence the person TYPED, at or before that turn, exactly as they wrote it. A
+    /// choice's words were written by the site and are never used. Nil: nothing was typed.
+    func typedWords(for id: TalkTurn.ID) -> String? {
+        guard let at = turns.firstIndex(where: { $0.id == id }) else { return nil }
+        return turns[...at].last(where: \.typed)?.asked
+    }
+
+    /// A plan in the conversation was signed and landed. The card keeps the receipt; the
+    /// conversation only remembers that it happened, and goes on.
+    func planDone(_ id: TalkTurn.ID, _ receipt: PlanReceipt) {
+        guard turns.contains(where: { $0.id == id }) else { return }
+        receipts[id] = receipt
+    }
+
     /// Ask the last question again after a failure.
     func retry() {
         guard let last = turns.indices.last, case .failed = turns[last].state else { return }
@@ -170,11 +187,12 @@ final class TalkStore {
         guard let index = turns.indices.last else { return }
         let id = turns[index].id
         let ask = request(for: index)
+        let typed = typedWords(for: id)
         running?.cancel()
         running = Task { [client] in
             let state: TalkTurn.State
             do {
-                state = .answered(try await client.ask(ask))
+                state = .answered(try await client.ask(ask, typed: typed))
             } catch is CancellationError {
                 return
             } catch let failure as TalkFailure {
