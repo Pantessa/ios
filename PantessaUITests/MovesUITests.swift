@@ -148,4 +148,20 @@ final class MovesUITests: XCTestCase {
         XCTAssertEqual(field.value as? String, "Lend 12.5 USDC on Morpho")
         XCTAssertFalse(app.descendants(matching: .any)["plan.sheet"].waitForExistence(timeout: 2))
     }
+
+    /// The seam with lanes lend and guard: the real Morpho recipe says what a stand-in has
+    /// there (`-planPosition sample`, answered by the recipe and `PlanChain` from no
+    /// network), and the app's page offers to take it back.
+    func testTheRealRecipeTakesBackAStandInsPosition() {
+        app.launchForTest(wallet + ["-planPosition", "sample", "-walletPlace", "apps", "-appsOn", "uniswap,aave,morpho", "-appsOpen", "morpho"])
+        let moves = app.buttons.matching(identifier: "app-move")
+        XCTAssertTrue(moves.element(boundBy: 1).waitForExistence(timeout: 20))
+        XCTAssertEqual(moves.allElementsBoundByIndex.map(\.label),
+                       ["Lend 12.5 USDC on Morpho, In the app", "Withdraw all my USDC from Morpho, In the app"])
+        // Without a position there is nothing to take back.
+        app.terminate()
+        app.launchForTest(wallet + ["-walletPlace", "apps", "-appsOn", "uniswap,aave,morpho", "-appsOpen", "morpho"])
+        XCTAssertTrue(moves.firstMatch.waitForExistence(timeout: 20))
+        XCTAssertEqual(moves.allElementsBoundByIndex.map(\.label), ["Lend 12.5 USDC on Morpho, In the app"])
+    }
 }

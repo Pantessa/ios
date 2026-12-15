@@ -183,6 +183,19 @@ struct MovesTests {
         }
     }
 
+    @Test func thePhonesReaderReadsEveryRowBackAsTheSameWish() {
+        // The seam with lane say: a row is typed into the prompt, and Go must make of it
+        // exactly the wish the row was composed from. With the recipes of this build.
+        let holdings = [held("USDC", "120.537"), held("USDC", "12.59", usd: 12.59), held("WETH", "0.05123", usd: 85), held("WETH", "1.957", usd: 3300)]
+        let positions = [MovesPosition(app: "morpho", token: "USDC"), MovesPosition(app: "morpho", token: "WETH")]
+        let moves = holdings.flatMap { Moves.forHolding($0) } + Moves.forApp("morpho", holdings: holdings, positions: positions)
+        #expect(!moves.isEmpty)
+        for move in moves {
+            #expect(PlanReader.read(move.title) == move.wish, "\(move.title)")
+            #expect(PlanRecipes.recipe(for: move.wish) != nil, "\(move.title)")
+        }
+    }
+
     @Test func nothingReadsAsAdvice() {
         let moves = Moves.forApp("morpho", holdings: [held("USDC", "120.537")], positions: [MovesPosition(app: "morpho", token: "USDC")], offers: offers)
             + Moves.forHolding(held("WETH", "0.05", usd: 85), offers: offers)

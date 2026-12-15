@@ -275,7 +275,7 @@ struct WalletTabView: View {
                 if let ownAddress { ReceiveView(address: ownAddress) } else { receiveNeedsWallet }
             }
             .navigationDestination(isPresented: $showActivity) {
-                WalletActivityScreen(store: store, receipts: address.map(moves.receipts(for:)) ?? [], wallet: address)
+                WalletActivityScreen(store: store, wallet: address, readReceipts: { moves.receipts(for: $0) })
             }
             .navigationDestination(isPresented: $showApps) {
                 // Apps slice 2: Uniswap's page opens the same trade sheet the wallet's rows do,
@@ -867,10 +867,11 @@ private struct HoldingRowView: View {
 struct WalletActivityScreen: View {
     /// The tab's own store, so the list follows the newest read.
     let store: WalletStore
-    /// Squad ios-plan: this wallet's finished plans (`PlanLedger`). Each is a row whose
-    /// title is the sentence that started it.
-    var receipts: [PlanReceipt] = []
+    /// Squad ios-plan: this wallet's finished plans (`PlanLedger`), each a row. Read when
+    /// the list comes on screen and again whenever a plan finishes.
     var wallet: String?
+    var readReceipts: (String) -> [PlanReceipt] = { _ in [] }
+    @State private var receipts: [PlanReceipt] = []
 
     /// The site's list, with this iPhone's own sends it has not caught up with on top, and
     /// the finished plans in their place. A plan's transaction is listed once, as the plan.
@@ -912,6 +913,11 @@ struct WalletActivityScreen: View {
         .background(Palette.background)
         .navigationTitle("Activity")
         .navigationBarTitleDisplayMode(.inline)
+        .onAppear { receipts = wallet.map(readReceipts) ?? [] }
+        .onChange(of: wallet) { _, now in receipts = now.map(readReceipts) ?? [] }
+        .onReceive(NotificationCenter.default.publisher(for: PlanLedger.didChange).receive(on: RunLoop.main)) { _ in
+            receipts = wallet.map(readReceipts) ?? []
+        }
     }
 }
 
