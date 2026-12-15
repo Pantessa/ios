@@ -232,14 +232,12 @@ final class TalkUITests: XCTestCase {
         let held = app.staticTexts["talk.signing"]
         XCTAssertTrue(held.waitForExistence(timeout: 2))
         XCTAssertTrue(element(app, "talk.plan").exists)
+        keep("talk-plan-signing-dark.png")
         let done = element(app, "plan.done")
         XCTAssertTrue(done.waitForExistence(timeout: 30))
         // Landed: the line goes, the card stays as the receipt, and the conversation goes on.
         XCTAssertTrue(held.waitForNonExistence(timeout: 3))
-        // `TEST_RUNNER_TALK_SHOT_DIR=<folder> xcodebuild test …` keeps a picture of the receipt.
-        if let folder = ProcessInfo.processInfo.environment["TALK_SHOT_DIR"], !folder.isEmpty {
-            try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: folder).appendingPathComponent("talk-plan-receipt-dark.png"))
-        }
+        keep("talk-plan-receipt-dark.png")
         let field = element(app, "talk.field")
         field.tap()
         field.typeText("How do I take it back?")
@@ -247,6 +245,13 @@ final class TalkUITests: XCTestCase {
         XCTAssertTrue(element(app, "talk.answer").waitForExistence(timeout: 5))
         XCTAssertTrue(done.exists)
         XCTAssertEqual(probe(app, "talk-probe-opened"), "opened=nil")
+    }
+
+    /// `TEST_RUNNER_TALK_SHOT_DIR=<folder> xcodebuild test …` keeps a picture of the screen
+    /// in that folder. Without it, nothing is written.
+    private func keep(_ name: String) {
+        guard let folder = ProcessInfo.processInfo.environment["TALK_SHOT_DIR"], !folder.isEmpty else { return }
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: folder).appendingPathComponent(name))
     }
 
     func testWithNoWalletTheSameAnswerIsAHandOff() {
