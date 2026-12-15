@@ -10,7 +10,8 @@ import SwiftUI
 //   words a person submitted, never for words that arrived from outside the app.
 // - THE PHONE BUILDS WHAT IT SIGNS. An answer the phone's recipes can do themselves shows
 //   the plan card (`PlanCard`), made from a wish the phone read out of the answer
-//   (`PlanWire`) and carrying the person's own typed words. The card builds its own
+//   (`PlanWire`). Its words are the person's typed words only when the phone's own reader
+//   reads them as that same plan, and the phone's own sentence otherwise. The card builds its own
 //   transactions and signs behind its own confirmation; this screen signs nothing, and
 //   the site's transaction is never signed, stored or shown.
 // - Everything else that came with something to finish shows one hand-off card: the
