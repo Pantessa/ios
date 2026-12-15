@@ -89,7 +89,17 @@ final class AppRouter {
 
     /// A plan, as a sheet over whatever is on screen. The wish is the phone's own: made by
     /// its reader, by a row it composed, or read through a recipe. Never words from outside.
-    func openPlan(_ wish: PlanWish) { plan = PlanRequest(wish: wish) }
+    ///
+    /// Security L4 (squad ios-plan): while a send is in flight (`WalletTraffic.isBusy`: a
+    /// plan, a swap or a send that has not seen its outcome) a request is dropped. A new
+    /// request would close the running plan's sheet and open another over a run nobody
+    /// could then see.
+    func openPlan(_ wish: PlanWish) {
+        guard Self.planMayOpen(busy: WalletTraffic.isBusy) else { return }
+        plan = PlanRequest(wish: wish)
+    }
+
+    nonisolated static func planMayOpen(busy: Bool) -> Bool { !busy }
 
     /// The Wallet tab, at a place on it.
     func openWallet(_ place: WalletPlace? = nil) {
