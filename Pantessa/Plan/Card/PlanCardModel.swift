@@ -47,6 +47,7 @@ final class PlanCardModel: Identifiable {
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var hasMade = false
     /// Debug demo only: plays the phases in place of the runner. Always nil in Release.
+    /// (The Debug stand-in's own run, `PlanRunDemo`, is the runner's: it needs no script.)
     @ObservationIgnored private var script: (@MainActor (PlanRunner) async -> Void)?
 
     /// How long a wallet that is still opening is waited for before the plan is made.
@@ -86,7 +87,7 @@ final class PlanCardModel: Identifiable {
     private var doorLine: String?
 
     /// A step is in flight: nothing closes the sheet.
-    var isBusy: Bool { signing || (runner.map { PlanFace.inFlight($0.phase) } ?? false) }
+    var isBusy: Bool { signing || (runner.map { $0.isBusy || PlanFace.inFlight($0.phase) } ?? false) }
 
     var receipt: PlanReceipt? {
         if case .done(let receipt) = runner?.phase { return receipt }
@@ -107,7 +108,7 @@ final class PlanCardModel: Identifiable {
     /// Nothing this card does is sent: a Debug demo made it, or its runner is the Debug
     /// stand-in's script. The sheet wears the band; the card in a conversation says so in
     /// one small line. Always false in a Release build.
-    var sendsNothing: Bool { isDemo }
+    var sendsNothing: Bool { isDemo || (runner?.isDemo ?? false) }
 
     // MARK: Making
 
@@ -173,6 +174,9 @@ final class PlanCardModel: Identifiable {
     /// The hold reached its end. True once: a second call while a run is on is refused.
     func claim() -> Bool {
         guard let runner, runner.phase == .ready, !signing else { return false }
+        // The runner is claimed in the same instant (it counts itself into the wallet's
+        // traffic from here), unless a Debug demo's script stands in for it.
+        if script == nil, !runner.claim() { return false }
         signing = true
         PlanShelf.keep(self)
         return true
@@ -184,7 +188,7 @@ final class PlanCardModel: Identifiable {
         if let script {
             await script(runner)
         } else {
-            await runner.sign()
+            await runner.run()
         }
         signing = false
         // A card is drawing the outcome: nothing more to keep. No card is (the conversation

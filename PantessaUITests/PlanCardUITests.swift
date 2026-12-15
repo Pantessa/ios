@@ -274,6 +274,40 @@ final class PlanCardUITests: XCTestCase {
         XCTAssertTrue(app.buttons["plan.refused.close"].exists)
     }
 
+    /// The whole thing, real but for the wallet: the recipe's plan, the door, the runner's
+    /// stand-in run (`-planRun ok`, which sends nothing), one hold, both steps, the receipt.
+    func testARealLendRunsToDoneOnAStandInWithOneHold() {
+        app.launchForTest(["-walletPreview", "ready", "-planWish", "supply morpho USDC 50", "-planRun", "ok"])
+        let sign = el("plan.sign")
+        XCTAssertTrue(sign.waitForExistence(timeout: 30))
+        // A stand-in's run sends nothing, and the sheet says so.
+        XCTAssertTrue(el("plan.demoBand").exists)
+        // (The stand-in's run is about a second a step: it can be over before the press
+        // has been let go, so the line in between is asserted on the demo, not here.)
+        sign.press(forDuration: 1.3)
+        XCTAssertTrue(el("plan.done").waitForExistence(timeout: 40))
+        XCTAssertTrue(el("plan.hash.0").exists)
+        XCTAssertTrue(el("plan.hash.1").exists)
+        XCTAssertFalse(el("plan.hash.2").exists)
+        XCTAssertEqual(el("plan.line").label, "Lend 50 USDC on Morpho")
+        XCTAssertTrue((el("plan.mosaic").value as? String ?? "").hasSuffix(", done"))
+        XCTAssertTrue(app.buttons["plan.close"].isEnabled)
+    }
+
+    /// A step Base rejects: the runner's own two sentences, and the tile it stopped on.
+    func testARealRunThatIsRejectedShowsTheRunnersSentences() {
+        app.launchForTest(["-walletPreview", "ready", "-planWish", "wrap weth ETH 0.01", "-planRun", "revert"])
+        let sign = el("plan.sign")
+        XCTAssertTrue(sign.waitForExistence(timeout: 30))
+        sign.press(forDuration: 1.3)
+        XCTAssertTrue(el("plan.failed").waitForExistence(timeout: 40))
+        XCTAssertFalse(el("plan.failed").label.isEmpty)
+        XCTAssertFalse(el("plan.failed.money").label.isEmpty)
+        XCTAssertFalse(el("plan.done").exists)
+        XCTAssertFalse(el("plan.sign").exists)
+        XCTAssertTrue((el("plan.mosaic").value as? String ?? "").hasSuffix(", stopped"))
+    }
+
     // MARK: The bare card, as it sits in a conversation
 
     /// The card by itself runs in place, becomes the receipt, and tells its host once.

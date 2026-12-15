@@ -268,7 +268,7 @@ struct PlanCardBody: View {
             .frame(minHeight: HoldToSignNumbers.height)
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("plan.done")
-            hashes(receipt.hashes, plan: plan)
+            hashes(PlanFace.hashRows(receipt.hashes, plan: plan))
             if inSheet, let close {
                 Button(action: close) { Text("Close").frame(maxWidth: .infinity) }
                     .buttonStyle(CutButtonStyle(.secondary))
@@ -279,8 +279,8 @@ struct PlanCardBody: View {
     }
 
     /// One short hash per step that went through, each a way to Basescan.
-    private func hashes(_ hashes: [String], plan: Plan) -> some View {
-        ForEach(PlanFace.hashRows(hashes, plan: plan)) { row in
+    private func hashes(_ rows: [PlanFace.HashRow]) -> some View {
+        ForEach(rows) { row in
             Hairline()
             if let link = row.link {
                 Link(destination: link) { hashRow(row, linked: true) }
@@ -343,7 +343,8 @@ struct PlanCardBody: View {
                     .accessibilityIdentifier("plan.failed.money")
             }
             .padding(.vertical, 14)
-            hashes(failure.hashes, plan: plan)
+            let rows = PlanFace.hashRows(failure, stopped: model.runner?.stoppedHash, plan: plan)
+            hashes(rows)
             if failure.canRetry {
                 Button {
                     // The plan is made again from the wish, for the chain as it is now.
@@ -352,12 +353,12 @@ struct PlanCardBody: View {
                     Text("Try again").frame(maxWidth: .infinity)
                 }
                 .buttonStyle(CutButtonStyle(.primary))
-                .padding(.top, failure.hashes.isEmpty ? 0 : 14)
+                .padding(.top, rows.isEmpty ? 0 : 14)
                 .accessibilityIdentifier("plan.retry")
             } else if inSheet, let close {
                 Button(action: close) { Text("Close").frame(maxWidth: .infinity) }
                     .buttonStyle(CutButtonStyle(.secondary))
-                    .padding(.top, failure.hashes.isEmpty ? 0 : 14)
+                    .padding(.top, rows.isEmpty ? 0 : 14)
                     .accessibilityIdentifier("plan.failed.close")
             }
         }

@@ -170,6 +170,17 @@ enum PlanFace {
         }
     }
 
+    /// The rows under a failure: the steps that went through, then the transaction the run
+    /// stopped on when one was sent (rejected, or not seen to confirm), named for its step.
+    static func hashRows(_ failure: PlanFailure, stopped: String?, plan: Plan) -> [HashRow] {
+        var rows = hashRows(failure.hashes, plan: plan)
+        guard let stopped, !failure.hashes.contains(stopped) else { return rows }
+        let kind = plan.steps.indices.contains(failure.step) ? plan.steps[failure.step].reading.kind : nil
+        rows.append(HashRow(id: rows.count, word: kind.map(word) ?? "Step \(failure.step + 1)", short: short(stopped),
+                            hash: stopped, link: EvmRPC.basescan(tx: stopped)))
+        return rows
+    }
+
     /// "14:32": when it was done, on this phone's clock.
     static func time(_ date: Date, locale: Locale = .current, timeZone: TimeZone = .current) -> String {
         date.formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: locale, timeZone: timeZone))

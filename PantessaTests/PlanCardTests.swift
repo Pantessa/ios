@@ -192,6 +192,20 @@ import Testing
         #expect(rows[2].word == "Step 3")
     }
 
+    @Test func aFailureListsWhatWentThroughThenWhereItStopped() {
+        let failure = PlanFailure(step: 1, sentence: "s", money: "m", hashes: [Self.hashA])
+        let rows = PlanFace.hashRows(failure, stopped: Self.hashB, plan: Self.lend)
+        #expect(rows.map(\.word) == ["Approval", "Lend"])
+        #expect(rows.map(\.id) == [0, 1])
+        #expect(rows[1].link?.absoluteString == "https://basescan.org/tx/\(Self.hashB)")
+        // Nothing was sent on the step it stopped on: only what went through.
+        #expect(PlanFace.hashRows(failure, stopped: nil, plan: Self.lend).map(\.word) == ["Approval"])
+        // The same transaction is never listed twice.
+        #expect(PlanFace.hashRows(failure, stopped: Self.hashA, plan: Self.lend).count == 1)
+        let nothing = PlanFailure(step: 0, sentence: "s", money: "Nothing was sent.")
+        #expect(PlanFace.hashRows(nothing, stopped: nil, plan: Self.lend).isEmpty)
+    }
+
     @Test func everyKindHasAWord() {
         #expect(PlanFace.word(.approve) == "Approval")
         #expect(PlanFace.word(.supply) == "Lend")
@@ -430,6 +444,14 @@ import Testing
         #expect(model.rate == 0.0412)
         #expect(model.receipt == nil)
         #expect(!model.isBusy)
+    }
+
+    /// (A scripted card: the runner itself is never claimed here, so nothing of the app's
+    /// own traffic count or the door is touched by a test that only asks about the card.)
+    @MainActor @Test func theHoldsEndClaimsTheRunOnce() async {
+        let done = PlanPhase.done(Self.receipt(Self.wrap, hashes: [Self.hashA]))
+        let (model, _) = Self.scripted("claimed once", ending: done)
+        #expect(!model.isBusy)
         // The hold's end claims the run. A second hold in the same moment gets nothing.
         #expect(model.claim())
         #expect(model.isBusy)
@@ -437,9 +459,15 @@ import Testing
         #expect(!model.claim())
         // While a run is on, the plan is not made again under it.
         await model.make(wallet: nil)
-        #expect(model.plan == plan)
+        #expect(model.runner?.phase == .ready)
         #expect(model.signing)
-        PlanShelf.let(go: model)
+        model.appeared()
+        await model.run()
+        #expect(!model.signing)
+        #expect(!model.isBusy)
+        #expect(model.runner?.phase == done)
+        // A run that is over is not claimed again.
+        #expect(!model.claim())
     }
 
     @MainActor @Test func aPlanAtRestIsNotLeftStandingForAnotherWallet() async {
@@ -453,10 +481,6 @@ import Testing
         #expect(model.isStale(for: "0x1111111111111111111111111111111111111111"))
         // Logged out with the plan on screen: it is made again, and refused for want of a wallet.
         #expect(model.isStale(for: nil))
-        // A run that is on is never made again under itself.
-        #expect(model.claim())
-        #expect(!model.isStale(for: nil))
-        PlanShelf.let(go: model)
     }
 
     @MainActor @Test func aRefusalForNoWalletIsMadeAgainOnceThereIsOne() async {
@@ -559,10 +583,7 @@ import Testing
     }
 
     @MainActor @Test func aCardThatComesBackMidRunIsGivenTheSameRun() async {
-        let plan = Self.wrap
-        let wish = PlanWish(verb: .wrap, app: PlanWish.wrapped, token: "ETH", amount: .exact("0.02"), words: "wrap 0.02 eth, shelf test")
-        let model = PlanCardModel(wish: wish, doors: PlanCardDoors(make: { _, _ in .success(plan) }, rate: { _ in nil }))
-        await model.make(wallet: nil)
+        let (model, wish) = Self.scripted("shelf: mid run", ending: .done(Self.receipt(Self.wrap, hashes: [Self.hashA])))
         // At rest a new card for the same wish is a new card.
         #expect(PlanShelf.model(for: wish) !== model)
         #expect(model.claim())
