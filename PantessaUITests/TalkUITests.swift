@@ -217,6 +217,38 @@ final class TalkUITests: XCTestCase {
         XCTAssertFalse(app.buttons["talk.continue"].exists)
     }
 
+    /// A stand-in launch signs with parts that talk to nothing (`-planRun`): the real
+    /// runner and the real door, and nothing is sent.
+    func testAPlanSignedInTheConversationHoldsTheScreenThenStaysAsTheReceipt() {
+        let app = launch("put my idle dollars to work", fixture: "lend", withWallet + ["-planRun", "slow"])
+        let sign = element(app, "plan.sign")
+        XCTAssertTrue(sign.waitForExistence(timeout: 20))
+        // Loose words are not the plan's words: the card's line is the phone's own sentence.
+        XCTAssertEqual(element(app, "plan.line").label, "Lend 120 USDC on Morpho")
+        sign.press(forDuration: 1.3)
+        XCTAssertTrue(element(app, "plan.status").waitForExistence(timeout: 3))
+        // Security L9: Close while the plan is signing closes nothing, and one line says why.
+        app.buttons["talk.close"].tap()
+        let held = app.staticTexts["talk.signing"]
+        XCTAssertTrue(held.waitForExistence(timeout: 2))
+        XCTAssertTrue(element(app, "talk.plan").exists)
+        let done = element(app, "plan.done")
+        XCTAssertTrue(done.waitForExistence(timeout: 30))
+        // Landed: the line goes, the card stays as the receipt, and the conversation goes on.
+        XCTAssertTrue(held.waitForNonExistence(timeout: 3))
+        // `TEST_RUNNER_TALK_SHOT_DIR=<folder> xcodebuild test …` keeps a picture of the receipt.
+        if let folder = ProcessInfo.processInfo.environment["TALK_SHOT_DIR"], !folder.isEmpty {
+            try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: folder).appendingPathComponent("talk-plan-receipt-dark.png"))
+        }
+        let field = element(app, "talk.field")
+        field.tap()
+        field.typeText("How do I take it back?")
+        app.buttons["talk.send"].tap()
+        XCTAssertTrue(element(app, "talk.answer").waitForExistence(timeout: 5))
+        XCTAssertTrue(done.exists)
+        XCTAssertEqual(probe(app, "talk-probe-opened"), "opened=nil")
+    }
+
     func testWithNoWalletTheSameAnswerIsAHandOff() {
         // No address left with the turn, so nothing is read into a wish.
         let app = launch("I want my ETH as WETH", fixture: "wrap")
