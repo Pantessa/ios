@@ -255,7 +255,8 @@ enum AskReader {
         guard swaps(spend), receive.map(swaps) ?? true else { return .handOff }
         let receive = receive ?? other(spend)
         guard receive != spend else { return .problem(AskCommand.pickTwo) }
-        // ETH for WETH is a wrap, which the app does not do: the site reads it.
+        // ETH for WETH is a wrap, not a swap. Said as a swap it is still the site's to read;
+        // said as "wrap" or "unwrap" it is a wish (`PlanReader`, squad ios-plan).
         guard PinnedBase.swappable(spend, receive) else { return .handOff }
         if PinnedBase.dollarTokens.contains(spend) {
             // Dollars of a dollar token are that token, and the app's swap takes them to the cent.

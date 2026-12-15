@@ -39,7 +39,10 @@ enum PlanReader {
         guard !said.isEmpty, said.count <= AskReader.maxLength else { return nil }
         // Plain ASCII only. A look-alike letter is not the letter ("K" the kelvin sign
         // folds to "k"), and the words go on the card and the receipt as they are.
-        guard said.unicodeScalars.allSatisfy({ (32...126).contains($0.value) }) else { return nil }
+        // (An arrow is the one thing kept: "wrap 0.01 ETH \u{2192} WETH", read as "to".)
+        guard said.unicodeScalars.allSatisfy({ (32...126).contains($0.value) || $0 == "\u{2192}" }) else { return nil }
+        // A question mark asks; it does not tell. Pantessa's chat answers a question.
+        guard !said.contains("?") else { return nil }
         guard AskSecret.sentence(for: said) == nil else { return nil }
 
         var rest = AskReader.tokens(said).map(\.lower)[...]

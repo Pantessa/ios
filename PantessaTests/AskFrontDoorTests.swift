@@ -215,8 +215,14 @@ private func chart(_ symbol: String) -> AskCommand { .go(.chart(symbol)) }
     @Test func fromAHoldingTheyAreAboutThatHolding() {
         let eth = AskExamples.list(for: .holding(symbol: "ETH", chainId: 8453), markets: markets)
         #expect(eth == AskExamples.List(title: "Your ETH", sentences: ["Sell $5 of ETH", "Send 0.001 ETH to ", "Chart ETH"]))
-        let usdc = AskExamples.list(for: .holding(symbol: "USDC", chainId: 8453), markets: markets)
+        // Re-pinned by squad ios-plan, lane say: the list now depends on what the phone's
+        // recipes offer. With none it is what it was; with one that lends USDC it gains
+        // that one sentence (see `PlanSayOfferedTests`).
+        let usdc = AskExamples.list(for: .holding(symbol: "USDC", chainId: 8453), markets: markets, offers: [])
         #expect(usdc == AskExamples.List(title: "Your USDC", sentences: ["Buy $5 of ETH", "Send 5 USDC to "]))
+        let lending = AskExamples.list(for: .holding(symbol: "USDC", chainId: 8453), markets: markets,
+                                       offers: [PlanOffer(verb: .supply, app: "morpho", tokens: ["USDC"])])
+        #expect(lending == AskExamples.List(title: "Your USDC", sentences: ["Buy $5 of ETH", "Send 5 USDC to ", "Lend 5 USDC on Morpho"]))
         // The same tokens on another chain are not the app's to move: the chain is named,
         // so the sentence is handed off instead of being run on Base.
         let far = AskExamples.list(for: .holding(symbol: "USDC", chainId: 42161), markets: markets)
