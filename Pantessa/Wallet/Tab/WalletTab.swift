@@ -361,13 +361,9 @@ struct WalletTabView: View {
             if let place = router.wallet { go(place) }
         }
         .onChange(of: store.updated) { arrive() }
-        // Squad ios-plan: what the wallet can take back from an app is read when the wallet
-        // is (a public read of Base, through the recipe), so it is as fresh as the balances.
-        // Nothing is read while no recipe can take anything back.
-        .task(id: store.updated) {
-            guard store.updated != nil, let address else { return }
-            await moves.load(address, fresh: true)
-        }
+        // Squad ios-plan: this tab does NOT read what the wallet has in apps. Nothing on it
+        // or on a holding's page needs that, and the read shows the wallet's address to both
+        // Base nodes (security N10). The Apps screens read it when a person opens them.
         // The wallet no longer has the holding on screen (all of it was sent): back to the list.
         .onChange(of: store.main + store.small) { _, rows in
             if let open = holding, store.view != nil, !rows.contains(where: { $0.id == open.id }) { holding = nil }

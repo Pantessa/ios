@@ -70,7 +70,10 @@ struct AppsScreen: View {
         .background(Palette.background)
         .navigationTitle("Apps")
         .navigationBarTitleDisplayMode(.inline)
-        .refreshable { await store.load(address, fresh: true) }
+        .refreshable {
+            await store.load(address, fresh: true)
+            await MovesStore.shared.load(address, fresh: true)
+        }
         // Again when the list of apps changes (the picker here, or the prompt's).
         .task(id: Reading(address: address, on: store.on.map(\.id))) {
             await store.load(address)
@@ -273,7 +276,10 @@ struct AppPage: View {
             ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1).accessibilityHidden(true) }
         }
         // The page reads for itself: the list's own read stops when this page covers it.
-        .refreshable { await store.load(address, fresh: true) }
+        .refreshable {
+            await store.load(address, fresh: true)
+            await MovesStore.shared.load(address, fresh: true)
+        }
         .task(id: address) {
             await store.load(address)
             await MovesStore.shared.load(address)

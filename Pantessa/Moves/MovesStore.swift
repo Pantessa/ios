@@ -56,7 +56,9 @@ final class MovesStore {
     }
 
     /// Reads what the wallet has in the apps a recipe can take back from. With no such
-    /// recipe nothing is read at all.
+    /// recipe nothing is read at all. Called by the Apps screens only, when a person opens
+    /// or pulls them: each read shows the wallet's address to the Base nodes (security N10),
+    /// so it is not made from the Wallet tab at rest.
     func load(_ address: String, fresh: Bool = false) async {
         if wallet?.lowercased() != address.lowercased() {
             // Another wallet: never one wallet's position under another's address.
