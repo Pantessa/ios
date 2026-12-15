@@ -246,7 +246,7 @@ struct MorphoRecipe: PlanRecipe {
         else { throw Self.readBack }
 
         var steps: [PlanStep] = []
-        let amount = Self.show(moved, market)
+        let amount = MorphoPins.human(moved, decimals: market.decimals)
         if let approval {
             guard let read = PlanApprove.read(approval), read.token == market.loanToken, read.spender == MorphoPins.singleton,
                   read.atoms == moved, let approvalReading = self.reading(of: approval, wallet: wallet), approvalReading.kind == .approve
@@ -428,15 +428,16 @@ struct MorphoRecipe: PlanRecipe {
         return value
     }
 
-    /// Atoms for a person: at most six places, rounded down; every place when six would
-    /// read as nothing.
+    /// What a wallet HAS, for a refusal's sentence: at most six places, rounded down (every
+    /// place when six would read as nothing). Never used for what moves.
     private static func show(_ atoms: Decimal, _ market: MorphoMarket) -> String {
         let short = MorphoPins.human(atoms, decimals: market.decimals, places: 6)
         return short == "0" ? MorphoPins.human(atoms, decimals: market.decimals) : short
     }
 
+    /// What moves, with every place: the card never says less than what leaves.
     private static func money(_ atoms: Decimal, _ market: MorphoMarket, place: String?) -> PlanMoney {
-        PlanMoney(symbol: market.token, human: show(atoms, market), atoms: PlanABI.digits(atoms) ?? "0", place: place)
+        PlanMoney(symbol: market.token, human: MorphoPins.human(atoms, decimals: market.decimals), atoms: PlanABI.digits(atoms) ?? "0", place: place)
     }
 
     private static func noPosition(_ token: String) -> PlanRefusal {

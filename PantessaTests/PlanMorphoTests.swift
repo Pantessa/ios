@@ -787,6 +787,65 @@ struct PlanMorphoTests {
         #expect(await PlanMaker.make(lend("50", "DAI"), wallet: wallet, chain: chain) == .failure(.noRecipe))
     }
 
+    /// What lane guard's door asks of a plan (requests.md, 19:24), checked here on the
+    /// recipe's own plans so the two cannot drift apart unseen.
+    @Test func everyPlanIsWrittenTheWayTheDoorReadsIt() throws {
+        let rich = facts(balance: 120_000_000, supplied: 50_250_000, shares: dec(Recorded.usdcShares))
+        let richWeth = facts(MorphoPins.weth, balance: dec("2000000000000000000"), supplied: dec("1500000000000000000"), shares: dec("1423000000000000000000000"), liquidity: dec("416305673211473902581"))
+        let wishes: [(PlanWish, PlanFacts)] = [
+            (lend("50"), rich),
+            (PlanWords.wish(.supply, app: "morpho", token: "USDC", amount: .all), rich),
+            (takeBack("20"), rich),
+            (PlanWords.wish(.withdraw, app: "morpho", token: "USDC", amount: .all), rich),
+            (lend("0.123456789012345678", "WETH"), richWeth),
+            (PlanWords.wish(.withdraw, app: "morpho", token: "WETH", amount: .all), richWeth),
+        ]
+        for (wish, facts) in wishes {
+            let plan = try recipe.plan(for: wish, wallet: wallet, facts: facts)
+            #expect((1...2).contains(plan.steps.count))
+            #expect(StrictASCII.address(plan.wallet) == plan.wallet)
+            #expect(!plan.line.isEmpty)
+            let last = try #require(plan.steps.last)
+            #expect(last.reading.kind == (wish.verb == .supply ? .supply : .withdraw))
+            let moved = try #require(last.reading.leaves)
+            for (index, step) in plan.steps.enumerated() {
+                #expect(step.id == index)
+                #expect(step.tx.to == StrictASCII.address(step.tx.to), "lowercase")
+                #expect(step.tx.data == step.tx.data?.lowercased())
+                #expect(step.tx.value == "0", "no ETH, written as 0 and never left out")
+                #expect(step.tx.chainId == WalletChain.base)
+                #expect(step.reading.contract == step.tx.to)
+                #expect(PlanRecipes.reading(of: step.tx, wallet: wallet) == step.reading)
+                if step.reading.kind == .approve {
+                    #expect(index == 0 && plan.steps.count == 2)
+                    let approval = try #require(PlanApprove.read(step.tx))
+                    #expect(approval.spender == last.tx.to)
+                    #expect(PlanABI.digits(approval.atoms) == moved.atoms)
+                } else {
+                    #expect(index == plan.steps.count - 1)
+                }
+            }
+            // When the last step carries an amount, the plan's own money is that amount,
+            // every place of it. A withdraw of everything carries shares: its step says
+            // "all your", and the plan carries what the chain said they are worth.
+            if moved.atoms.isEmpty {
+                #expect(wish.verb == .withdraw && wish.amount == .all)
+                #expect(moved.human == "all your")
+                #expect(PlanWords.sentence(wish.verb, app: wish.app, token: moved.symbol, amount: .exact(moved.human)) == "Withdraw all your \(wish.token) from Morpho")
+            } else {
+                #expect(plan.leaves == last.reading.leaves)
+                #expect(plan.arrives == last.reading.arrives)
+                // The sentence Face ID says, made the door's way, is the plan's own line.
+                #expect(PlanWords.sentence(wish.verb, app: wish.app, token: moved.symbol, amount: .exact(moved.human)) == plan.line)
+            }
+        }
+        // Every place of what leaves: never less on the card than in the bytes.
+        let small = try recipe.plan(for: lend("0.123456789012345678", "WETH"), wallet: wallet, facts: richWeth)
+        #expect(small.line == "Lend 0.123456789012345678 WETH on Morpho")
+        #expect(small.leaves == PlanMoney(symbol: "WETH", human: "0.123456789012345678", atoms: "123456789012345678"))
+        #expect(small.steps.map(\.title) == ["Let Morpho take 0.123456789012345678 WETH", "Lend 0.123456789012345678 WETH"])
+    }
+
     // MARK: Rate
 
     @Test func theRateIsReadFromTheChain() async throws {
