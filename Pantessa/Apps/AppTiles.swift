@@ -118,7 +118,7 @@ enum AppAskRule {
         // Decided by what the prompt would do with it, then by what it looks like.
         switch AskReader.read(text) {
         case .send, .empty, .problem(AskCommand.needsRecipient): return nil
-        case .trade, .go, .handOff, .problem: break
+        case .trade, .go, .handOff, .problem, .wish: break
         }
         // Fullwidth and other look-alike letters fold to their plain forms before the look.
         let folded = text.precomposedStringWithCompatibilityMapping
