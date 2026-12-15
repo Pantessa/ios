@@ -79,6 +79,7 @@ struct MoveSentence: View {
 /// A finished plan in the wallet's activity: the sentence is the receipt. The title is the
 /// phone's own sentence for what was done; the person's words stand under it when they differ.
 struct PlanReceiptRow: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     let receipt: PlanReceipt
 
     var body: some View {
@@ -106,8 +107,10 @@ struct PlanReceiptRow: View {
             .frame(width: 24)
             .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
+                // The phone's sentence is never cut short: at the largest text it takes the
+                // lines it needs, as the sentences on an app's page do.
                 Text(MovesActivity.title(receipt)).font(.ui(.body)).foregroundStyle(Palette.text)
-                    .lineLimit(2).multilineTextAlignment(.leading)
+                    .lineLimit(typeSize.isAccessibilitySize ? 4 : 2).multilineTextAlignment(.leading)
                 // What the person typed, when it is not the title word for word. Quiet,
                 // under the phone's own sentence, never in its place.
                 if let words = MovesActivity.words(receipt) {
