@@ -173,7 +173,20 @@ enum AppStarters {
     /// The most sentences a prompt shows for one app.
     static let limit = 4
 
-    static func asks(for app: WalletApp) -> [AppAsk] { table[app.id] ?? [] }
+    /// Squad ios-plan: when the phone can sign something through this app itself, that
+    /// sentence leads, composed from what the wallet holds ("Lend 120 USDC on Morpho"), and
+    /// the starter it replaces is left out (`Moves.others`). An app with no recipe, a wallet
+    /// with nothing to move and a caller off the main thread get the starters as written.
+    static func asks(for app: WalletApp) -> [AppAsk] {
+        let starters = table[app.id] ?? []
+        guard Thread.isMainThread else { return starters }
+        let moves = MainActor.assumeIsolated { MovesStore.shared.moves(leading: app.id) }
+        guard !moves.isEmpty else { return starters }
+        return moves.map { AppAsk(label: $0.title, prompt: $0.title) } + Moves.others(starters, beside: moves)
+    }
+
+    /// The starters alone, as written and ruled.
+    static func starters(for app: WalletApp) -> [AppAsk] { table[app.id] ?? [] }
 
     /// What the prompt shows for an app: the sentences the site wrote for THIS wallet
     /// (`AppSection.asks`, from `AppsStore`) when there are any, then the starters, without
@@ -181,7 +194,7 @@ enum AppStarters {
     static func asks(for app: WalletApp, live: [AppAsk], limit: Int = AppStarters.limit) -> [AppAsk] {
         var seen = Set<String>()
         var labels = Set<String>()
-        return (live + asks(for: app))
+        return (live + starters(for: app))
             .filter { seen.insert($0.prompt.lowercased()).inserted && labels.insert($0.label.lowercased()).inserted }
             .prefix(limit)
             .map { $0 }
