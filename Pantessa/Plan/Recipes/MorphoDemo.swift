@@ -26,6 +26,12 @@ enum MorphoDemo {
         "WETH": ["3924071952986812548762", "3723780003494726678398912161", "3507766279775338646181", "3305673067933169035639520049", "1797361738", "0"],
     ]
 
+    /// What each market earned a year when the pins were read, for the stand-in's card:
+    /// 5.2% for USDC, 1.84% for WETH. A sample, as the stand-in's balances are.
+    static func rate(_ market: MorphoMarket) -> Double? {
+        ["USDC": 0.052, "WETH": 0.0184][market.token]
+    }
+
     /// The stand-in's position in a market: the sample in the USDC market when asked for,
     /// nothing otherwise.
     static func state(_ market: MorphoMarket, argument: String?) -> MorphoState {
