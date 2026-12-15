@@ -106,6 +106,31 @@ final class MovesUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Sent 0.001 ETH"].exists)
     }
 
+    /// The prompt's strip: an app the phone can sign through leads with its own sentence,
+    /// composed from what the wallet holds. The starter with a made-up amount is gone.
+    func testThePromptsStripLeadsWithTheInAppSentence() {
+        app.launchForTest(wallet + demo + ["-appsOn", "uniswap,morpho", "-askRoute", ""])
+        let field = app.descendants(matching: .any)["ask.field"]
+        XCTAssertTrue(field.waitForExistence(timeout: 15))
+        let morpho = app.buttons["app-strip-morpho"]
+        XCTAssertTrue(morpho.waitForExistence(timeout: 5))
+        morpho.tap()
+        let lend = app.buttons["Lend 120 USDC on Morpho"]
+        XCTAssertTrue(lend.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Lend 100 USDC"].exists)
+        XCTAssertTrue(app.buttons["Best lending rates"].exists)
+        lend.tap()
+        XCTAssertEqual(field.value as? String, "Lend 120 USDC on Morpho")
+        XCTAssertTrue(app.buttons["ask.go"].isEnabled, "the sentence was typed, not run")
+        XCTAssertFalse(app.descendants(matching: .any)["plan.sheet"].waitForExistence(timeout: 2))
+        // An app with no recipe keeps the starters as written.
+        app.terminate()
+        app.launchForTest(wallet + demo + ["-appsOn", "uniswap,aave", "-askRoute", ""])
+        XCTAssertTrue(app.buttons["app-strip-aave"].waitForExistence(timeout: 15))
+        app.buttons["app-strip-aave"].tap()
+        XCTAssertTrue(app.buttons["Supply 10 USDC"].waitForExistence(timeout: 5))
+    }
+
     /// With no recipe's offer and no demo, every screen is as it was.
     func testWithoutOffersNothingIsAdded() throws {
         app.launchForTest(wallet + ["-walletPlace", usdc])

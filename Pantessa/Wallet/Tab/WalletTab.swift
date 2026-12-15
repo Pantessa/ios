@@ -349,9 +349,6 @@ struct WalletTabView: View {
         .task(id: LoadKey(address: address, active: scenePhase == .active)) {
             guard scenePhase == .active, let address else { return }
             await store.load(address)
-            // What the wallet can take back from an app (a public read of Base, through
-            // the recipe). Nothing is read while no recipe can take anything back.
-            await moves.load(address)
             #if DEBUG
             if DebugLaunch.walletSent { WalletDebug.noteSampleSend(store, from: address) }
             #endif
@@ -364,6 +361,13 @@ struct WalletTabView: View {
             if let place = router.wallet { go(place) }
         }
         .onChange(of: store.updated) { arrive() }
+        // Squad ios-plan: what the wallet can take back from an app is read when the wallet
+        // is (a public read of Base, through the recipe), so it is as fresh as the balances.
+        // Nothing is read while no recipe can take anything back.
+        .task(id: store.updated) {
+            guard store.updated != nil, let address else { return }
+            await moves.load(address, fresh: true)
+        }
         // The wallet no longer has the holding on screen (all of it was sent): back to the list.
         .onChange(of: store.main + store.small) { _, rows in
             if let open = holding, store.view != nil, !rows.contains(where: { $0.id == open.id }) { holding = nil }

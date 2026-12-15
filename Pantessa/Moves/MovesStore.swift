@@ -15,8 +15,9 @@ final class MovesStore {
         if MovesDemo.on {
             return MovesStore(offers: MovesDemo.offers, positions: { _, _ in MovesDemo.positions }, receipts: MovesDemo.receipts)
         }
-        // A stand-in wallet has a made-up address: the chain is never read for it.
-        if UserDefaults.standard.string(forKey: "walletPreview") != nil {
+        // A stand-in wallet, read or account has a made-up address: the chain is never read
+        // for it (the same three stand-ins `AppsDebug.made` keeps off the site).
+        if DebugLaunch.walletPreview != nil || DebugLaunch.walletBalances != nil || DebugLaunch.demoLinks {
             return MovesStore(positions: { _, _ in [] })
         }
         #endif
