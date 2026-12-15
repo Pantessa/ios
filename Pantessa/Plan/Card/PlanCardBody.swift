@@ -86,8 +86,6 @@ struct PlanCardBody: View {
             .font(.display(28))
             .foregroundStyle(model.plan == nil ? Palette.muted : Palette.text)
             .fixedSize(horizontal: false, vertical: true)
-            // A display line at the very largest sizes would fill the card by itself.
-            .dynamicTypeSize(...DynamicTypeSize.accessibility2)
             .accessibilityAddTraits(.isHeader)
             .accessibilityIdentifier("plan.line")
     }

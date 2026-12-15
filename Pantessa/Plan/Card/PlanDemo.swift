@@ -14,6 +14,7 @@ import SwiftUI
 //              | refusedOffline | refusedClose | done1   (the other ways on, and one step done)
 //   -planDemoInline YES   the bare card on a plain screen, as it sits in the conversation
 //   -planPlainSign YES    the ordinary "Sign" button VoiceOver gets, without VoiceOver
+//   -planHoldAt 0.5       the button's fill part of the way, as it is mid-hold
 //
 // "ready" is one step ("Wrap 0.01 ETH"); "ready2" is two ("Lend 50 USDC on Morpho" with
 // its approval). Holding the button in either plays the whole run to "Done".
