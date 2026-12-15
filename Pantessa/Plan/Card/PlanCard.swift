@@ -82,7 +82,7 @@ struct PlanSheet: View {
             SheetHead(title: "Plan", closeId: "plan.close", close: close)
                 // A step in flight is never left behind a closed sheet.
                 .disabled(model.isBusy)
-            if model.isDemo { PlanDemoBand() }
+            if model.sendsNothing { PlanDemoBand() }
             ScrollView {
                 PlanCardBody(model: model, inSheet: true, onDone: nil, close: close)
                     .padding(.horizontal, 20)
@@ -95,7 +95,7 @@ struct PlanSheet: View {
         .background(Palette.background.ignoresSafeArea())
         .tint(Palette.violet)
         // The sheet is as tall as the card, so the plan sits in the thumb's reach.
-        .presentationDetents(PlanSheet.detents(card: height, demoBand: model.isDemo))
+        .presentationDetents(PlanSheet.detents(card: height, demoBand: model.sendsNothing))
         .presentationDragIndicator(.hidden)
         .interactiveDismissDisabled(model.isBusy)
         .accessibilityElement(children: .contain)
@@ -117,10 +117,12 @@ struct PlanSheet: View {
 }
 
 /// "Demo, nothing is sent": the same band the trade sheet's demo wears. Only a Debug
-/// demo sets `isDemo`, so a Release build never draws it.
+/// demo or a Debug stand-in's run is one, so a Release build never draws it.
 struct PlanDemoBand: View {
+    static let words = "Demo, nothing is sent"
+
     var body: some View {
-        Text("Demo, nothing is sent")
+        Text(Self.words)
             .font(.ui(.subheadline, weight: .semibold))
             .foregroundStyle(Palette.onFill)
             .frame(maxWidth: .infinity)

@@ -20,6 +20,7 @@ struct PlanCardBody: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
+            if model.sendsNothing, !inSheet { demoNote }
             if let refusal = model.refusal {
                 words
                 refused(refusal)
@@ -82,6 +83,18 @@ struct PlanCardBody: View {
     private var status: String? {
         guard let plan = model.plan, let phase else { return nil }
         return PlanFace.status(phase, plan: plan)
+    }
+
+    /// In a conversation there is no band: one small line at the top of the card says it.
+    private var demoNote: some View {
+        Text(PlanDemoBand.words)
+            .font(.mono(.caption))
+            .textCase(.uppercase)
+            .tracking(1.3)
+            .foregroundStyle(Palette.magenta)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.bottom, 10)
+            .accessibilityIdentifier("plan.demoBand")
     }
 
     // MARK: The words and the line

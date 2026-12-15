@@ -95,6 +95,11 @@ final class PlanCardModel: Identifiable {
         return runner.plan.wallet.lowercased() != address?.lowercased()
     }
 
+    /// Nothing this card does is sent: a Debug demo made it, or its runner is the Debug
+    /// stand-in's script. The sheet wears the band; the card in a conversation says so in
+    /// one small line. Always false in a Release build.
+    var sendsNothing: Bool { isDemo }
+
     // MARK: Making
 
     /// Make the plan once, the first time the card is on screen.

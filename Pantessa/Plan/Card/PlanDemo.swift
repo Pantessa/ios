@@ -197,7 +197,6 @@ private struct PlanDemoPage: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if model != nil { PlanDemoBand() }
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     Group {
