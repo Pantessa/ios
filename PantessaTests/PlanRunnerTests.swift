@@ -729,10 +729,14 @@ private let approvalAllows = "It lets Morpho take 50 USDC and no more."
         refused.door.box.refuseStep = [1: SendGuard.planChanged]
         await refused.runner.sign()
         #expect(refused.door.box.ended == 1)
-        // The app left the screen between steps.
+        // No number for step two.
+        let offline = Rig()
+        offline.nonces.box.failAt = [1]
+        await offline.runner.sign()
+        #expect(offline.door.box.ended == 1)
+        // The app left the screen before step one.
         let away = Rig()
-        away.receipts.box.slow = [:]
-        away.nonces.box.failAt = [1]
+        away.presence.away = true
         await away.runner.sign()
         #expect(away.door.box.ended == 1)
         // An outcome nobody saw.
@@ -1082,9 +1086,52 @@ private enum Real {
         return try MorphoRecipe().plan(for: PlanWords.wish(.supply, app: MorphoPins.app, token: "USDC", amount: .exact("50")),
                                        wallet: Hand.wallet, facts: facts)
     }
+
+    static func wrap() throws -> Plan {
+        var facts = PlanFacts()
+        facts.eth = 40_000_000_000_000_000
+        facts.balances["WETH"] = 0
+        return try WrapRecipe().plan(for: PlanWords.wish(.wrap, app: PlanWish.wrapped, token: "ETH", amount: .exact("0.01")),
+                                     wallet: Hand.wallet, facts: facts)
+    }
 }
 
 extension PlanRunnerTests {
+    @Test func aRealWrapIsOneSend() async throws {
+        let rig = RealRig(try Real.wrap())
+        #expect(rig.plan.steps.map(\.reading.kind) == [.wrap])
+        await rig.runner.sign()
+        #expect(rig.signer.sent == rig.plan.steps.map(\.tx))
+        #expect(rig.signer.sentNonces == [7])
+        #expect(rig.receipt?.hashes.count == 1)
+        #expect(rig.receipt?.words == "Wrap 0.01 ETH")
+        #expect(rig.auth.box.reasons == ["Wrap 0.01 ETH"])
+        #expect(rig.hold.marker == nil)
+    }
+
+    @Test func aRealWrapRejectedByTheNetworkSaysTheEthIsStillThere() async throws {
+        let rig = RealRig(try Real.wrap())
+        rig.receipts.box.answers = [.rejected]
+        await rig.runner.sign()
+        #expect(rig.failure == PlanFailure(step: 0, sentence: "The network rejected the wrap.",
+                                           money: "Your 0.01 ETH is still in your wallet; only the network fee was spent."))
+    }
+
+    @Test func theRealDoorIsNotAskedForStepTwoOnceTheAppHasLeftTheScreen() async throws {
+        let rig = RealRig(try Real.lend())
+        let gate = RunGate()
+        rig.receipts.box.gate = gate
+        let run = Task { await rig.runner.sign() }
+        for _ in 0..<4_000 where rig.receipts.box.asked.isEmpty { try? await Task.sleep(for: .milliseconds(1)) }
+        rig.presence.away = true
+        await gate.release()
+        await run.value
+        #expect(rig.signer.sent == [rig.plan.steps[0].tx])
+        #expect(rig.failure?.sentence == "The app left the screen before the deposit could be sent, so it stopped.")
+        #expect(rig.failure?.money == "The approval went through and nothing else was sent. It lets Morpho on Base take 50 USDC and no more.")
+        #expect(rig.failure?.canRetry == true)
+    }
+
     @Test func aRealLendIsOneFaceIDAndTwoSendsBehindTheRealDoor() async throws {
         let rig = RealRig(try Real.lend())
         #expect(rig.plan.steps.map(\.reading.kind) == [.approve, .supply])
