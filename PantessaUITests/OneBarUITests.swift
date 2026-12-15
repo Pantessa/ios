@@ -147,4 +147,25 @@ final class OneBarUITests: XCTestCase {
         XCTAssertTrue(app.textFields["ask.field"].waitForExistence(timeout: 15) || app.textViews["ask.field"].waitForExistence(timeout: 2))
         XCTAssertFalse(app.navigationBars["BTC"].exists, "typed, not run")
     }
+
+    // MARK: Squad ios-plan (2026-12-15), lane say
+
+    /// A wish typed in the bar is a sentence, not a ticker: the Ask row leads, typing alone
+    /// asks nothing, and Return runs it through the prompt straight into its plan.
+    /// `-planSayOffers demo`: the reader reads the sentence whatever recipes have landed.
+    func testAWishInTheBarOpensItsPlanOnReturn() {
+        let sentence = "wrap 0.01 eth"
+        app.launchForTest(base + ["-planSayOffers", "demo"])
+        focus()
+        bar.typeText(sentence)
+        XCTAssertTrue(askRow.waitForExistence(timeout: 10))
+        XCTAssertEqual(askRow.value as? String, "Return asks")
+        XCTAssertEqual(askRow.label, "Ask Pantessa: \(sentence)")
+        sleep(2)
+        XCTAssertEqual(probe.label, "ask=nil", "typing alone asks nothing")
+        bar.typeText("\n")
+        let plan = app.descendants(matching: .any).matching(identifier: "ask.plan").firstMatch
+        XCTAssertTrue(plan.waitForExistence(timeout: 15), "Return runs the wish into its plan")
+        XCTAssertFalse(app.textFields["ask.field"].exists, "no prompt to press Go on again")
+    }
 }

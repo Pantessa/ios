@@ -19,6 +19,13 @@ import UIKit
 // phone does not run itself is answered in the app (`TalkScreen`) instead of being handed
 // to the browser; and a request the person submitted in the app's own bar is run at once
 // (`AskRequest.submit`). Words from outside the app are still typed and never run.
+//
+// Squad ios-plan (2026-12-15): a sixth thing out, a PLAN. A sentence one of the phone's
+// recipes takes whole (`PlanReader`: lend on Morpho, take it back, wrap, unwrap) is read
+// back above the field like a swap, and on Go the prompt gives way to the plan ON THE SAME
+// SHEET, the way it gives way to an answer: one motion, nothing closing and opening again,
+// the screen underneath never showing. Ask still signs nothing: the plan's own card holds
+// the hold-to-sign and Face ID.
 
 // MARK: - From a sentence to a sheet
 
@@ -28,6 +35,9 @@ enum AskResult {
     /// A screen of the app. Nothing is filled in and nothing can be signed there
     /// without the same taps as arriving by hand.
     case go(AskPlace)
+    /// Squad ios-plan: a wish one of the phone's recipes takes, and a wallet ready to sign
+    /// it. The prompt becomes the plan's card. Nothing is built here.
+    case plan(PlanWish)
     case problem(String)
     case handOff
     /// The wallet on this iPhone is not ready to sign.
@@ -40,6 +50,9 @@ struct AskRunner {
     static let noPrice = "The app has no ETH price right now. Try again in a moment."
     static let tooSmall = "That is too small an amount of ETH to send."
     static let stillOpening = "Your wallet is still opening. Try again in a moment."
+    /// A plan is not opened while a send, a swap or another plan has not seen its outcome
+    /// (the router's own rule, `AppRouter.planMayOpen`, security L4 of squad ios-plan).
+    static let busy = "Something you sent is still going through. Try again when it has landed."
     /// How long a sentence waits for a wallet that is still opening (a cold launch).
     static let openingWait: Duration = .seconds(6)
 
@@ -56,16 +69,33 @@ struct AskRunner {
     var makeSend: @MainActor (AppWallet) async -> SendModel = { wallet in
         SendModel(signer: { wallet.signer })
     }
+    /// What the phone's recipes can do themselves: a sentence one of them takes is a wish.
+    var offers: [PlanOffer] = PlanSay.offers
+
+    /// What the reader makes of these words, with this runner's offers.
+    func read(_ text: String) -> AskCommand { AskReader.read(text, offers: offers) }
+
+    /// Where the wallet stands this instant. Nil with no wallet on this iPhone.
+    var standing: WalletStanding? { wallet.map { WalletStanding.of($0.state, mfaEnrolled: $0.mfaEnrolled) } }
 
     func run(_ text: String) async -> AskResult {
-        switch AskReader.read(text) {
+        switch read(text) {
         case .empty: return .nothing
         case .handOff: return .handOff
         case .problem(let sentence): return .problem(sentence)
         case .trade(let trade): return await open(trade)
         case .send(let send): return await open(send)
         case .go(let place): return .go(place)
+        case .wish(let wish): return await open(wish)
         }
+    }
+
+    /// A wish opens as a plan for a wallet that can sign it. Anyone else meets the same
+    /// door a send does: log in first. Nothing is built or read from the chain here; the
+    /// plan's own card does that.
+    private func open(_ wish: PlanWish) async -> AskResult {
+        guard wallet != nil else { return .logIn }
+        return AskPlan.door(wish, standing: await settled(), busy: WalletTraffic.isBusy)
     }
 
     /// Fills the trade sheet and, when the wallet is ready, asks for the price so the
@@ -131,7 +161,7 @@ struct AskRunner {
     }
 
     /// Where the wallet stands once it has stopped opening (or the wait ran out).
-    private func settled() async -> WalletStanding {
+    func settled() async -> WalletStanding {
         guard let wallet else { return .logInToSign }
         let clock = ContinuousClock()
         let deadline = clock.now.advanced(by: Self.openingWait)
@@ -228,6 +258,12 @@ struct AskButton: View {
     @State private var probe = AskProbe()
     /// Counts the times this icon came on screen, so a waiting request is looked at again.
     @State private var arrivals = 0
+    /// Squad ios-plan: the prompt now on screen became a plan, so the wallet is read again
+    /// when it closes.
+    @State private var planned = false
+    /// A wish that met the log-in door. It opens as a plan once the log-in has closed on a
+    /// wallet that can sign, and is forgotten otherwise.
+    @State private var waitingWish: PlanWish?
 
     /// One opening of the prompt: the words typed in and where it was opened from.
     struct Prompt: Identifiable {
@@ -248,13 +284,15 @@ struct AskButton: View {
         case send(SendModel)
         case place(AskPlace)
         case logIn
+        /// Log in, then this plan (squad ios-plan).
+        case logInFor(PlanWish)
 
         var id: String {
             switch self {
             case .trade: return "trade"
             case .send: return "send"
             case .place: return "place"
-            case .logIn: return "logIn"
+            case .logIn, .logInFor: return "logIn"
             }
         }
     }
@@ -275,9 +313,10 @@ struct AskButton: View {
         .accessibilityHint("Type what you want to do")
         .accessibilityIdentifier("ask-button")
         // The prompt closes first; what it led to opens once it is gone.
-        .sheet(item: $prompt, onDismiss: present) { prompt in
+        .sheet(item: $prompt, onDismiss: promptClosed) { prompt in
             AskSheet(runner: runner, text: prompt.text, context: prompt.context, runAtOnce: prompt.runAtOnce,
-                     fromOutside: prompt.fromOutside, address: wallet?.address ?? account.address) { destination in
+                     fromOutside: prompt.fromOutside, address: wallet?.address ?? account.address,
+                     planOpened: { planned = true }) { destination in
                 next = destination
                 self.prompt = nil
             }
@@ -289,11 +328,13 @@ struct AskButton: View {
                 TradeSheet(model: model).task { await model.keepPriceFresh() }.tint(Palette.violet)
             case .send(let model):
                 SendSheet(model: model).tint(Palette.violet)
-            case .place, .logIn:
+            case .place, .logIn, .logInFor:
                 EmptyView()
             }
         }
         .accountFlow(isPresented: $showLogIn, reason: .manual)
+        .onChange(of: showLogIn) { _, up in if !up { afterLogIn() } }
+        .onChange(of: showWalletLogIn) { _, up in if !up { afterLogIn() } }
         .sheet(isPresented: $showWalletLogIn) {
             NavigationStack {
                 AccountFlow(reason: .wallet)
@@ -348,7 +389,7 @@ struct AskButton: View {
             if probe.isFront, prompt == nil, open == nil, next == nil, !showLogIn, !showWalletLogIn {
                 router.ask = nil
                 let asked = Prompt(answering: request, on: context)
-                if asked.runAtOnce, case .go(let place) = AskReader.read(asked.text) {
+                if asked.runAtOnce, case .go(let place) = runner.read(asked.text) {
                     AskRecentsStore.shared.remember(asked.text)
                     next = .place(place)
                     present()
@@ -374,10 +415,39 @@ struct AskButton: View {
         return runner
     }
 
+    /// The prompt has closed. What it led to opens now; and if it had become a plan, what
+    /// the wallet holds may have changed, so the shared read is made again. It only reads.
+    private func promptClosed() {
+        present()
+        guard planned else { return }
+        planned = false
+        guard let store, let address = wallet?.address ?? account.address else { return }
+        Task { await store.load(address, fresh: true) }
+    }
+
+    /// The log-in a wish was waiting on has closed. With a wallet that can now sign, the
+    /// plan opens (`AppRouter.openPlan`, the app's one plan sheet): the person asked for it
+    /// and pressed Go before logging in. Cancelled, or still not ready: the wish is forgotten.
+    private func afterLogIn() {
+        guard let wish = waitingWish, !showLogIn, !showWalletLogIn else { return }
+        waitingWish = nil
+        let runner = runner, router = router
+        Task { @MainActor in
+            guard let wish = AskPlan.afterLogIn(wish, standing: await runner.settled()) else { return }
+            // The log-in is still on its way down: wait for it, then for nothing to be up.
+            try? await Task.sleep(for: .milliseconds(450))
+            guard !Presented.anything else { return }
+            router?.openPlan(wish)
+        }
+    }
+
     private func present() {
         guard let destination = next else { return }
         next = nil
         switch destination {
+        case .logInFor(let wish):
+            waitingWish = wish
+            if account.isConnected { showWalletLogIn = true } else { showLogIn = true }
         case .logIn:
             if account.isConnected { showWalletLogIn = true } else { showLogIn = true }
         case .place(let place):
@@ -448,6 +518,39 @@ extension View {
 enum AskSubmit {
     static func runs(_ request: AskRequest) -> Bool {
         request.submit && !request.fromOutside && !AskSeed.clean(request.text).isEmpty
+    }
+}
+
+// MARK: - A wish on its way to a plan
+
+/// The decisions between a wish and its plan, pure so they can be pinned (squad ios-plan).
+enum AskPlan {
+    /// What Go does with a wish, by where the wallet stands: the plan for a wallet that
+    /// can sign, and the door a send meets for anyone else.
+    static func door(_ wish: PlanWish, standing: WalletStanding, busy: Bool = false) -> AskResult {
+        switch standing {
+        case .readyToSign: return AppRouter.planMayOpen(busy: busy) ? .plan(wish) : .problem(AskRunner.busy)
+        case .needsSecondStep: return .problem(WalletStanding.secondStepSentence)
+        case .opening: return .problem(AskRunner.stillOpening)
+        case .logInToSign: return .logIn
+        }
+    }
+
+    /// The wish a prompt opens straight on, with no prompt flashing by: only words that
+    /// run at once (Return in the app's own bar; never words from outside the app, see
+    /// `AskSubmit.runs`), that a recipe takes whole, for a wallet that can sign this
+    /// instant. Anything else opens the prompt, and Go decides.
+    static func atOnce(_ text: String, runs: Bool, standing: WalletStanding?, busy: Bool = false, offers: [PlanOffer]) -> PlanWish? {
+        guard runs, AppRouter.planMayOpen(busy: busy), case .readyToSign? = standing,
+              case .wish(let wish) = AskReader.read(text, offers: offers) else { return nil }
+        return wish
+    }
+
+    /// The wish to open once a log-in it waited on has closed: only for a wallet that can
+    /// now sign.
+    static func afterLogIn(_ wish: PlanWish, standing: WalletStanding) -> PlanWish? {
+        if case .readyToSign = standing { return wish }
+        return nil
     }
 }
 
@@ -535,6 +638,9 @@ struct AskSheet: View {
     let runAtOnce: Bool
     /// The connected wallet, if any: the sentences its apps offer are read for it.
     let address: String?
+    /// Called when the prompt becomes a plan, so whoever presents it can read the wallet
+    /// again once it closes.
+    let planOpened: () -> Void
     /// Called when a sentence leads somewhere else: the prompt then closes.
     let leave: (AskButton.Destination) -> Void
     /// The words the prompt opened with when they came from outside the app (a link, the
@@ -558,12 +664,17 @@ struct AskSheet: View {
     @State private var picking = false
     /// The question being answered in the app, if one is: `TalkScreen` has the sheet.
     @State private var answering: AskQuestion?
+    /// Squad ios-plan: the wish now open as a plan, if one is: its card has the sheet.
+    @State private var planning: PlanWish?
+    /// The wish that met the log-in door, kept so the log-in can lead on to its plan.
+    @State private var wanted: PlanWish?
     @FocusState private var focused: Bool
 
     /// `text` is typed into the field. It is never run from here unless `runAtOnce` says
     /// so, and `runAtOnce` is refused for words from outside the app whoever passed it.
     init(runner: AskRunner, text: String = "", context: AskContext? = nil, runAtOnce: Bool = false,
-         fromOutside: Bool = false, address: String? = nil, leave: @escaping (AskButton.Destination) -> Void) {
+         fromOutside: Bool = false, address: String? = nil, planOpened: @escaping () -> Void = {},
+         leave: @escaping (AskButton.Destination) -> Void) {
         let cleaned = AskSeed.clean(text)
         let runs = runAtOnce && !fromOutside && !cleaned.isEmpty
         self.outsideWords = fromOutside && !cleaned.isEmpty ? cleaned : nil
@@ -571,10 +682,14 @@ struct AskSheet: View {
         self.context = context
         self.runAtOnce = runs
         self.address = address
+        self.planOpened = planOpened
         self.leave = leave
         _text = State(initialValue: cleaned)
         // A submitted question opens on its answer, with no prompt flashing by first.
-        _answering = State(initialValue: runs && AskReader.read(cleaned) == .handOff ? AskQuestion(text: cleaned) : nil)
+        _answering = State(initialValue: runs && runner.read(cleaned) == .handOff ? AskQuestion(text: cleaned) : nil)
+        // And a submitted wish on its plan, for a wallet that can sign this instant.
+        _planning = State(initialValue: AskPlan.atOnce(cleaned, runs: runs, standing: runner.standing,
+                                                       busy: WalletTraffic.isBusy, offers: runner.offers))
         #if DEBUG
         // `-askApp uniswap`: that app picked when the prompt opens.
         _picked = State(initialValue: AskDebug.pickedApp)
@@ -589,16 +704,27 @@ struct AskSheet: View {
 
     static let placeholder = "Ask anything"
     static let logInSentence = "Log in to your wallet to send from this iPhone."
+    /// The same door, for a wish: the plan opens once the wallet is logged in.
+    static let logInForPlanSentence = "Log in to your wallet to do this from this iPhone."
 
     /// What Go would do with the words in the field right now. The reader is pure and
     /// instant, so this is read on every keystroke.
-    private var reading: AskReading? { AskReading.of(text) }
+    private var reading: AskReading? { AskReading.of(runner.read(text)) }
 
     private var trimmed: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
         ZStack {
-            if let answering {
+            if let planning {
+                // The plan: the one card every plan wears (lane card), with its own head
+                // and way out. It builds the plan, reads it back and holds the signature;
+                // the prompt has done its part. The wish is the reader's own, made from
+                // words this person typed and ran.
+                PlanSheet(wish: planning)
+                    .transition(.opacity)
+                    .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier("ask.plan")
+            } else if let answering {
                 // The answer: the site's chat, in the app. It closes the sheet itself, and
                 // offers pantessa.com itself where an answer needs a signature. Its words
                 // were submitted by the person (Go, or Return in the app's own bar).
@@ -614,12 +740,13 @@ struct AskSheet: View {
         }
         .background(Palette.background.ignoresSafeArea())
         .animation(Motion.reduce ? nil : .easeOut(duration: 0.18), value: answering)
+        .animation(Motion.reduce ? nil : .easeOut(duration: 0.18), value: planning)
         .sheet(isPresented: $picking) {
             AppPicker(store: apps).tint(Palette.violet)
         }
         // Words that are about to run (Return in the bar) do not call the keyboard up only
         // for Go to send it away again: the field takes the focus when there is typing to do.
-        .onAppear { if answering == nil, !runAtOnce { focused = true } }
+        .onAppear { if answering == nil, planning == nil, !runAtOnce { focused = true } }
         // Return on the keyboard, at the end of the words, runs the sentence (a tall field
         // would add a line instead). A line break from a paste never runs anything.
         .onChange(of: text) { old, new in
@@ -630,7 +757,10 @@ struct AskSheet: View {
             case .flattened(let words):
                 text = words
             case .typed:
-                if outcome != .none, !working { outcome = .none }
+                if outcome != .none, !working {
+                    outcome = .none
+                    wanted = nil
+                }
                 // The words changed: the app's sentences have done their work.
                 if picked != nil { picked = nil }
             }
@@ -645,8 +775,15 @@ struct AskSheet: View {
         }
         .task {
             if runAtOnce {
-                // Already on its answer (see `init`): only the keeping is left to do.
-                if answering == nil { go() } else { recents.remember(text, handedOff: true) }
+                // Already on its plan or its answer (see `init`): only the keeping is left to do.
+                if planning != nil {
+                    recents.remember(text)
+                    planOpened()
+                } else if answering == nil {
+                    go()
+                } else {
+                    recents.remember(text, handedOff: true)
+                }
             }
             #if DEBUG
             // `-askPaste "<text>"`: one second in, the field gets that text in ONE change,
@@ -757,7 +894,7 @@ struct AskSheet: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("ask.problem")
         case .logIn:
-            Text(Self.logInSentence)
+            Text(wanted == nil ? Self.logInSentence : Self.logInForPlanSentence)
                 .font(.ui(.subheadline, weight: .medium)).foregroundStyle(Palette.text)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("ask.login.sentence")
@@ -790,7 +927,7 @@ struct AskSheet: View {
     /// The one filled button, beside the field: Go, or Log in when that is what is left to do.
     @ViewBuilder private var action: some View {
         if outcome == .logIn {
-            Button { leave(.logIn) } label: { Text("Log in") }
+            Button { leave(wanted.map { .logInFor($0) } ?? .logIn) } label: { Text("Log in") }
                 .buttonStyle(CutButtonStyle(.primary))
                 .accessibilityIdentifier("ask.login")
         } else {
@@ -884,7 +1021,7 @@ struct AskSheet: View {
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("ask.recents")
         } else {
-            let list = AskExamples.list(for: context)
+            let list = AskExamples.list(for: context, offers: runner.offers)
             VStack(alignment: .leading, spacing: 0) {
                 Text(list.title).kitLabel().padding(.bottom, 4)
                 ForEach(list.sentences, id: \.self) { sentence in
@@ -923,6 +1060,12 @@ struct AskSheet: View {
             case .go(let place):
                 recents.remember(asked)
                 leave(.place(place))
+            // A wish a recipe takes, and a wallet that can sign: the prompt gives way to
+            // the plan on this same sheet. One motion; nothing closes and opens again.
+            case .plan(let wish):
+                recents.remember(asked)
+                planOpened()
+                planning = wish
             case .problem(let sentence):
                 outcome = .problem(sentence)
                 focused = true
@@ -932,7 +1075,10 @@ struct AskSheet: View {
             case .handOff:
                 recents.remember(asked, handedOff: true)
                 answering = AskQuestion(text: asked)
-            case .logIn: outcome = .logIn
+            case .logIn:
+                // A wish that met the door is kept, so the log-in leads on to its plan.
+                if case .wish(let wish) = runner.read(asked) { wanted = wish } else { wanted = nil }
+                outcome = .logIn
             case .nothing: outcome = .none
             }
         }

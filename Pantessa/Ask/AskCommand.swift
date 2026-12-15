@@ -16,6 +16,12 @@ import Foundation
 // a market's chart ("chart BTC", "ETH", "price of SOL", "show me AAPL"), Receive, the
 // wallet, its activity. Same strictness: every word understood, and a market the app's
 // own list does not have is handed off. Going somewhere trades nothing and signs nothing.
+//
+// Squad ios-plan (2026-12-15): a third thing the reader claims, a WISH: whatever the
+// phone's recipes can do themselves (lend on Morpho and take it back, wrap and unwrap ETH).
+// `PlanReader` reads it, as strictly as the rest, and Go opens it as a plan. The order:
+// a place to go is read first ("deposit" alone is still Receive), then a wish, then a
+// swap, a buy or a send. Their verbs are different words, so no sentence is two things.
 
 /// How much, as typed. The digits are kept as text: nothing is rounded here.
 enum AskAmount: Equatable, Sendable {
@@ -115,6 +121,9 @@ enum AskCommand: Equatable, Sendable {
     case send(AskSend)
     /// Only goes somewhere in the app: a chart, Receive, the wallet, its activity.
     case go(AskPlace)
+    /// Squad ios-plan: something a recipe on the phone does itself (lend, withdraw, wrap,
+    /// unwrap). Go opens it as a plan: built, read back and signed on the phone.
+    case wish(PlanWish)
     /// Understood, but something in it has to change. One plain sentence.
     case problem(String)
     /// Not the phone's to run: Pantessa's chat answers it, in the app (`TalkScreen`).
@@ -135,8 +144,8 @@ enum AskReader {
 
     private static let swapVerbs: Set<String> = ["swap", "sell", "convert", "trade", "exchange"]
     private static let sendVerbs: Set<String> = ["send", "transfer", "pay"]
-    private static let opening: Set<String> = ["please", "pls", "can", "could", "you", "i", "i'd", "id", "would", "like", "want", "wanna", "to", "let's", "lets", "hey", "pantessa"]
-    private static let closing: Set<String> = ["please", "pls", "thanks", "now"]
+    static let opening: Set<String> = ["please", "pls", "can", "could", "you", "i", "i'd", "id", "would", "like", "want", "wanna", "to", "let's", "lets", "hey", "pantessa"]
+    static let closing: Set<String> = ["please", "pls", "thanks", "now"]
     private static let hedges: Set<String> = ["about", "around", "roughly", "approximately", "approx", "approx."]
     private static let dollarWords: Set<String> = ["dollar", "dollars", "usd", "bucks", "buck"]
     /// What may follow the sentence without changing it: where the app trades anyway.
@@ -145,7 +154,9 @@ enum AskReader {
         ["on", "uniswap"], ["via", "uniswap"], ["using", "uniswap"], ["through", "uniswap"], ["with", "uniswap"],
     ]
 
-    static func read(_ text: String, markets: AskMarkets = .bundled) -> AskCommand {
+    /// `offers` is what the phone's recipes can do themselves: a sentence one of them takes
+    /// whole is a wish. With no offers nothing is.
+    static func read(_ text: String, markets: AskMarkets = .bundled, offers: [PlanOffer] = PlanSay.offers) -> AskCommand {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return .empty }
         // Squad ios-seamless: what the phone does not run is now SENT to Pantessa's chat on
@@ -162,6 +173,9 @@ enum AskReader {
         // After the polite words are dropped a market must be asked for ("show me",
         // "chart", "price"): "I like AAPL" is not a request for its chart.
         if words.count < typed, let place = place(words.map(\.lower), markets, bareMarket: false) { return .go(place) }
+        // A wish: a place was looked for first, so "deposit" alone is still Receive. It
+        // reads the sentence whole and by itself, every word or nothing.
+        if let wish = PlanReader.read(trimmed, offers: offers) { return .wish(wish) }
         guard let verb = words.first?.lower else { return .handOff }
         words.removeFirst()
         if swapVerbs.contains(verb) { return swap(dropTails(words)) }
@@ -241,7 +255,8 @@ enum AskReader {
         guard swaps(spend), receive.map(swaps) ?? true else { return .handOff }
         let receive = receive ?? other(spend)
         guard receive != spend else { return .problem(AskCommand.pickTwo) }
-        // ETH for WETH is a wrap, which the app does not do: the site reads it.
+        // ETH for WETH is a wrap, not a swap. Said as a swap it is still the site's to read;
+        // said as "wrap" or "unwrap" it is a wish (`PlanReader`, squad ios-plan).
         guard PinnedBase.swappable(spend, receive) else { return .handOff }
         if PinnedBase.dollarTokens.contains(spend) {
             // Dollars of a dollar token are that token, and the app's swap takes them to the cent.
