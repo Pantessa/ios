@@ -198,7 +198,8 @@ struct TalkClient: Sendable {
     /// with it, and with the wallet address THIS request carried, an answer the phone's
     /// recipes can do themselves is read into a wish (`PlanWire`). A turn that carried no
     /// address (no wallet, or a stand-in wallet on the live site) never yields one.
-    func ask(_ ask: TalkAsk, typed: String? = nil) async throws -> TalkAnswer {
+    /// `pressed`: this turn was a choice the person pressed; its sentence (the site's).
+    func ask(_ ask: TalkAsk, typed: String? = nil, pressed: String? = nil) async throws -> TalkAnswer {
         let data: Data
         let response: HTTPURLResponse
         do {
@@ -222,7 +223,7 @@ struct TalkClient: Sendable {
         default: throw TalkFailure.refused(response.statusCode)
         }
         let wallet = TalkBody.address(leaving(ask).walletAddress)
-        guard data.count <= Self.answerMax, let answer = TalkAnswer.read(data, wallet: wallet, typed: typed) else { throw TalkFailure.unreadable }
+        guard data.count <= Self.answerMax, let answer = TalkAnswer.read(data, wallet: wallet, typed: typed, pressed: pressed) else { throw TalkFailure.unreadable }
         return answer
     }
 }

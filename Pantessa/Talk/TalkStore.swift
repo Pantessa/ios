@@ -85,6 +85,8 @@ final class TalkStore {
     }
 
     var isWaiting: Bool { turns.last?.state == .waiting }
+    /// Some answer in this conversation became a plan card.
+    var hasPlan: Bool { turns.contains { $0.answer?.wish != nil } }
     var canAsk: Bool { !isWaiting }
 
     /// The first question, once.
@@ -126,8 +128,9 @@ final class TalkStore {
         return turns[...at].last(where: \.typed)?.sent
     }
 
-    /// The words a plan read out of a turn's answer carries (`PlanWish.words`): the last
-    /// sentence the person TYPED, at or before that turn, exactly as they wrote it. A
+    /// The last sentence the person TYPED, at or before that turn, exactly as they wrote
+    /// it. A plan read out of the turn's answer may carry these words, and only when the
+    /// phone's own reader reads them as that same plan (`PlanWire`, security M3). A
     /// choice's words were written by the site and are never used. Nil: nothing was typed.
     func typedWords(for id: TalkTurn.ID) -> String? {
         guard let at = turns.firstIndex(where: { $0.id == id }) else { return nil }
@@ -188,11 +191,14 @@ final class TalkStore {
         let id = turns[index].id
         let ask = request(for: index)
         let typed = typedWords(for: id)
+        // A pressed choice's sentence is the site's: it is checked against what the answer
+        // would do, and never becomes a plan's words.
+        let pressed = turns[index].typed ? nil : turns[index].asked
         running?.cancel()
         running = Task { [client] in
             let state: TalkTurn.State
             do {
-                state = .answered(try await client.ask(ask, typed: typed))
+                state = .answered(try await client.ask(ask, typed: typed, pressed: pressed))
             } catch is CancellationError {
                 return
             } catch let failure as TalkFailure {

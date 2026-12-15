@@ -16,6 +16,8 @@ import SwiftUI
 // - Everything else that came with something to finish shows one hand-off card: the
 //   app's mark, a line in the phone's own words, and pantessa.com under a tap, carrying
 //   only words the person typed. Never the site's summary or step titles.
+// - While a plan card in the conversation is signing, the sheet this screen sits in does
+//   not close: not by a swipe, not by Close, not for a chart (security L9).
 // - Nothing here opens by itself. A link in an answer is text. The chart opens under a
 //   tap; pantessa.com opens under a tap.
 // - A choice under an answer is sent to the chat as the next question. It is never handed
@@ -43,6 +45,11 @@ struct TalkScreen: View {
     @State private var store: TalkStore
     @State private var draft = ""
     @FocusState private var typing: Bool
+    /// A plan card in this conversation is signing (security L9, squad ios-plan): the sheet
+    /// this screen sits in does not close under it, by a swipe or by Close.
+    @State private var signing = false
+    /// Close was pressed while a plan was signing: one line says why nothing closed.
+    @State private var closeHeld = false
 
     init(question: String, apps: [WalletApp], context: AskContext? = nil, onOpenChart: ((String) -> Void)? = nil) {
         self.question = question
@@ -87,6 +94,31 @@ struct TalkScreen: View {
         }
         .onAppear { store.resume() }
         .onDisappear { store.stop() }
+        // The modifier reaches the sheet this screen sits in (the prompt's).
+        .interactiveDismissDisabled(signing)
+        // The app's one count of sends in flight (`WalletTraffic`; the plan's runner counts
+        // itself in) is a plain value, so it is read on a short beat, and only while this
+        // conversation has a plan card in it. Close reads it again at the press.
+        .task(id: store.hasPlan) {
+            guard store.hasPlan else { return }
+            while !Task.isCancelled {
+                let busy = WalletTraffic.isBusy
+                if busy != signing { signing = busy }
+                if !busy, closeHeld { closeHeld = false }
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+        }
+    }
+
+    /// The way out. Not while a plan in this conversation is being signed: the steps would
+    /// go on with nothing on screen (security L9).
+    private func close() {
+        guard !WalletTraffic.isBusy else {
+            signing = true
+            closeHeld = true
+            return
+        }
+        dismiss()
     }
 
     // MARK: The head: the prompt's own, with the apps behind the answer beside its name
@@ -94,7 +126,7 @@ struct TalkScreen: View {
     /// The same head the prompt wears (`SheetHead`): "Ask" and the way out stay where they
     /// were when the answer takes the sheet over. The apps that are on sit beside the name.
     private var header: some View {
-        SheetHead(title: "Ask", closeId: "talk.close") { dismiss() } beside: {
+        SheetHead(title: "Ask", closeId: "talk.close") { close() } beside: {
             if !store.apps.isEmpty {
                 HStack(spacing: 6) {
                     ForEach(store.apps.prefix(6)) { app in AppMark(app: app, size: 24) }
@@ -154,6 +186,12 @@ struct TalkScreen: View {
     }
 
     private func openChart(_ symbol: String) {
+        // A chart closes this screen: not under a plan that is signing.
+        guard !WalletTraffic.isBusy else {
+            signing = true
+            closeHeld = true
+            return
+        }
         if let onOpenChart {
             onOpenChart(symbol)
             return
@@ -174,6 +212,13 @@ struct TalkScreen: View {
 
     private var composer: some View {
         VStack(alignment: .leading, spacing: 6) {
+            if closeHeld, signing {
+                Text("A plan is being signed. This stays open until it has finished.")
+                    .font(.ui(.footnote))
+                    .foregroundStyle(Palette.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("talk.signing")
+            }
             if let notice = store.notice {
                 Text(notice)
                     .font(.ui(.footnote))

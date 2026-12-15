@@ -20,7 +20,19 @@ import Foundation
 //   standing order, a card, a question with choices, a gate), a blocked answer, or the
 //   site's own checks not passing: no wish.
 // - the wallet is the address this turn sent. No wallet, no wish.
-// - the wish's words are the last sentence the person TYPED. The site's words are not read.
+// - the person typed something in this conversation. Nothing typed, no wish.
+//
+// THE WORDS (squad ios-plan security M3 and L6). What a wish DOES (its verb, app, token and
+// amount) comes from the site's transaction; the words on the card and the receipt must
+// never say something else. So the phone's own reader (`PlanReader`) reads the sentence
+// the person asked this turn with:
+// - it reads as this same wish: the person's typed words are kept, as they wrote them;
+// - it reads as a DIFFERENT wish (50 typed and 5,000 built, "withdraw" typed and a lend
+//   built): the answer is wrong and the phone knows it. No wish;
+// - it does not read at all (loose words: "put my idle dollars to work"): the words are
+//   the phone's own sentence for what the wish does (`PlanWords.sentence`).
+// When the turn was a choice the person pressed, its sentence was written by the site: it
+// is checked the same way and is never the words. The site's words are never the words.
 //
 // No wish is never an error: the answer falls back to the honest hand-off card.
 
@@ -28,15 +40,18 @@ enum PlanWire {
     /// The most steps a chain may have and still be read.
     static let stepsMax = 4
 
-    /// How a transaction is read as a wish, and whether the phone can then build it.
-    /// `phone` is the app's own registry; a test passes its own.
+    /// How a transaction is read as a wish, whether the phone can then build it, and how
+    /// the phone reads a typed sentence. `phone` is the app's own; a test passes its own.
     struct Recipes: Sendable {
         var wish: @Sendable (EvmTx, String) -> PlanWish?
         var takes: @Sendable (PlanWish) -> Bool
+        /// The phone's own reader of a sentence (lane say's `PlanReader`): every word or nil.
+        var says: @Sendable (String) -> PlanWish?
 
         static let phone = Recipes(
             wish: { PlanRecipes.wish(in: $0, wallet: $1) },
-            takes: { PlanRecipes.recipe(for: $0) != nil }
+            takes: { PlanRecipes.recipe(for: $0) != nil },
+            says: { PlanReader.read($0) }
         )
     }
 
@@ -44,7 +59,9 @@ enum PlanWire {
     ///
     /// - `wallet`: the address this turn sent as `walletAddress`.
     /// - `words`: the last sentence the person typed in this conversation.
-    static func wish(in object: [String: Any], wallet: String?, words: String, recipes: Recipes = .phone) -> PlanWish? {
+    /// - `pressed`: when this turn was a choice the person pressed and not typed words,
+    ///   the sentence of that choice (the site's). Nil for a typed turn.
+    static func wish(in object: [String: Any], wallet: String?, words: String, pressed: String? = nil, recipes: Recipes = .phone) -> PlanWish? {
         guard let wallet = StrictASCII.address(wallet) else { return nil }
         let typed = words.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !typed.isEmpty else { return nil }
@@ -62,8 +79,47 @@ enum PlanWire {
             }
         }
         guard var wish, wish.chainId == WalletChain.base, recipes.takes(wish) else { return nil }
-        wish.words = typed
+
+        // The words are the phone's own sentence for what the wish does, whatever the
+        // recipe wrote, unless the person's own typed sentence says exactly this.
+        wish.words = PlanWords.sentence(wish.verb, app: wish.app, token: wish.token, amount: wish.amount)
+        if let pressed {
+            // The person pressed a choice. Its sentence is the site's: checked, never kept.
+            if let said = recipes.says(pressed), !agree(said: said, built: wish) { return nil }
+        } else if let said = recipes.says(typed) {
+            guard agree(said: said, built: wish) else { return nil }
+            // "all my USDC", typed: the phone does what was typed, and its recipe reads
+            // how much that is from the chain itself, not from the site's number.
+            if said.amount == .all { wish.amount = .all }
+            wish.words = typed
+        }
         return wish
+    }
+
+    /// Does the wish the phone read in a sentence agree with the wish built from the
+    /// site's transaction? The same verb, app and token; the same amount, or "all" said
+    /// where an exact amount was built (the site wrote the balance out). An exact amount
+    /// said where "all" was built does not agree.
+    static func agree(said: PlanWish, built: PlanWish) -> Bool {
+        guard said.verb == built.verb, said.app == built.app,
+              said.token.uppercased() == built.token.uppercased(), said.chainId == built.chainId
+        else { return false }
+        if let asked = said.market, let got = built.market, asked != got { return false }
+        switch (said.amount, built.amount) {
+        case (.all, _): return true
+        case (.exact, .all): return false
+        case (.exact(let asked), .exact(let got)):
+            guard let asked = number(asked), let got = number(got) else { return false }
+            return asked == got
+        }
+    }
+
+    /// "50", "50.0", "0.004": plain ASCII digits with at most one point, as a number.
+    private static func number(_ text: String) -> Decimal? {
+        guard !text.isEmpty, text.unicodeScalars.allSatisfy({ StrictASCII.isDigit($0) || $0 == "." }),
+              text.filter({ $0 == "." }).count <= 1, text != "."
+        else { return nil }
+        return Decimal(string: text, locale: Locale(identifier: "en_US_POSIX"))
     }
 
     // MARK: Nothing else beside it

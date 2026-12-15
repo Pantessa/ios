@@ -143,8 +143,10 @@ struct TalkAnswer: Equatable, Sendable {
     var site: TalkSiteStep?
     /// What `site` went through, in the phone's own names. Nil: nothing is named.
     var named: TalkPath.Named?
-    /// The phone's recipes can do this answer themselves: the wish they read out of it,
-    /// with the person's own typed words. The site's transaction is not kept.
+    /// The phone's recipes can do this answer themselves: the wish they read out of it.
+    /// Its words are the person's typed sentence when the phone's own reader reads that
+    /// sentence as this same wish, and the phone's own sentence otherwise (security M3).
+    /// The site's transaction is not kept.
     var wish: PlanWish?
     var limit: TalkLimit?
     /// The site's own state for the next turn, kept as it came and echoed back.
@@ -157,8 +159,9 @@ struct TalkAnswer: Equatable, Sendable {
     ///
     /// - `wallet`: the address this turn sent as `walletAddress`, or nil when it sent none.
     /// - `typed`: the last sentence the person typed in this conversation, or nil.
-    /// Without both there is never a wish (`PlanWire`).
-    static func read(_ data: Data, wallet: String? = nil, typed: String? = nil) -> TalkAnswer? {
+    /// - `pressed`: when this turn was a choice the person pressed, that choice's sentence.
+    /// Without a wallet and typed words there is never a wish (`PlanWire`).
+    static func read(_ data: Data, wallet: String? = nil, typed: String? = nil, pressed: String? = nil) -> TalkAnswer? {
         guard let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
         var answer = TalkAnswer()
 
@@ -182,7 +185,7 @@ struct TalkAnswer: Equatable, Sendable {
         // A transaction and nothing else, on a turn that was not refused: the one case the
         // phone's recipes may read. Everything else stays a fact and a hand-off.
         if answer.site == .transaction, answer.limit == nil, let typed {
-            answer.wish = PlanWire.wish(in: object, wallet: wallet, words: typed)
+            answer.wish = PlanWire.wish(in: object, wallet: wallet, words: typed, pressed: pressed)
         }
         answer.chart = chart(object["chart"])
         answer.added = added(object["addedMcps"])
