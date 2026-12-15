@@ -15,6 +15,10 @@ import SwiftUI
 //   -planDemoInline YES   the bare card on a plain screen, as it sits in the conversation
 //   -planPlainSign YES    the ordinary "Sign" button VoiceOver gets, without VoiceOver
 //   -planHoldAt 0.5       the button's fill part of the way, as it is mid-hold
+//   -planWish "supply morpho USDC 50"   NOT a demo: the real card for a wish the phone
+//              composes (`PlanWords.wish`), through the real maker and the real runner, on
+//              whatever wallet the launch has (a stand-in: `-walletPreview ready`). Verb,
+//              app, token, amount (or "all"). With `-planDemoInline YES`, the bare card.
 //
 // "ready" is one step ("Wrap 0.01 ETH"); "ready2" is two ("Lend 50 USDC on Morpho" with
 // its approval). Holding the button in either plays the whole run to "Done".
@@ -22,6 +26,14 @@ import SwiftUI
 enum PlanDemo {
     static var state: String? { UserDefaults.standard.string(forKey: "planDemo") }
     static var inline: Bool { UserDefaults.standard.bool(forKey: "planDemoInline") }
+
+    /// `-planWish "<verb> <app> <token> <amount|all>"`: a wish in the phone's own words.
+    static var wish: PlanWish? {
+        guard let parts = UserDefaults.standard.string(forKey: "planWish")?.split(separator: " "), parts.count == 4,
+              let verb = PlanWish.Verb(rawValue: parts[0].lowercased()) else { return nil }
+        let amount: PlanWish.Amount = parts[3].lowercased() == "all" ? .all : .exact(String(parts[3]))
+        return PlanWords.wish(verb, app: parts[1].lowercased(), token: String(parts[2]), amount: amount)
+    }
 
     static let wallet = "0x7eca937acc3e65a7f12bf50dba2015e551ab261c"
     /// Demo data only. The recipe's own pin is lane lend's (`Plan/Recipes`).
@@ -150,33 +162,51 @@ enum PlanDemo {
 struct PlanDemoPresenter: ViewModifier {
     @State private var sheet: PlanCardModel?
     @State private var page: PlanCardModel?
+    @State private var realSheet: PlanRequest?
+    @State private var realPage: PlanRequest?
     @State private var opened = false
 
     func body(content: Content) -> some View {
         content
             .sheet(item: $sheet) { PlanSheet(model: $0) }
             .fullScreenCover(item: $page) { PlanDemoPage(model: $0) }
+            .sheet(item: $realSheet) { PlanSheet(wish: $0.wish) }
+            .fullScreenCover(item: $realPage) { PlanDemoPage(wish: $0.wish) }
             .task {
-                guard !opened, let state = PlanDemo.state else { return }
+                guard !opened else { return }
                 opened = true
-                let model = PlanDemo.model(state)
-                if PlanDemo.inline { page = model } else { sheet = model }
+                if let state = PlanDemo.state {
+                    let model = PlanDemo.model(state)
+                    if PlanDemo.inline { page = model } else { sheet = model }
+                } else if let wish = PlanDemo.wish {
+                    if PlanDemo.inline { realPage = PlanRequest(wish: wish) } else { realSheet = PlanRequest(wish: wish) }
+                }
             }
     }
 }
 
 /// A plain screen with the card in a column as wide as the conversation's.
 private struct PlanDemoPage: View {
-    let model: PlanCardModel
+    var model: PlanCardModel?
+    var wish: PlanWish?
     @State private var done: PlanReceipt?
+
+    init(model: PlanCardModel) { self.model = model }
+    init(wish: PlanWish) { self.wish = wish }
 
     var body: some View {
         VStack(spacing: 0) {
-            PlanDemoBand()
+            if model != nil { PlanDemoBand() }
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    PlanCard(model: model) { done = $0 }
-                        .frame(maxWidth: 340)
+                    Group {
+                        if let model {
+                            PlanCard(model: model) { done = $0 }
+                        } else if let wish {
+                            PlanCard(wish: wish) { done = $0 }
+                        }
+                    }
+                    .frame(maxWidth: 340)
                     if let done {
                         // What the place that holds the card was told.
                         Text("onDone: \(done.hashes.count)")

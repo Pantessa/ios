@@ -155,6 +155,32 @@ enum PlanFace {
         date.formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: locale, timeZone: timeZone))
     }
 
+    // MARK: The three large lines (security L1)
+
+    /// The card's display line: the sentence the door itself vouches for, written from the
+    /// last step's own reading (what the bytes say), in the phone's own words. The same
+    /// sentence Face ID is given. Never `plan.line` when there is a reading to write it
+    /// from: a line is a recipe's promise, a reading is what the door checked.
+    /// (`SendGuard.sentence(for:)` is this sentence; see `PlanCardModel.line`.)
+    static func line(_ plan: Plan) -> String {
+        guard let last = plan.steps.last, last.reading.kind != .approve, let leaves = last.reading.leaves else { return plan.line }
+        return PlanWords.sentence(plan.wish.verb, app: plan.wish.app, token: leaves.symbol, amount: .exact(leaves.human))
+    }
+
+    /// What leaves: the last step's own reading when it carries an amount. A step that
+    /// moves "all" (a withdraw of everything carries shares, and its atoms are empty)
+    /// has its amount on the plan, read from the chain.
+    static func leaves(_ plan: Plan) -> PlanMoney {
+        if let money = plan.steps.last?.reading.leaves, plan.steps.last?.reading.kind != .approve, !money.atoms.isEmpty { return money }
+        return plan.leaves
+    }
+
+    static func arrives(_ plan: Plan) -> PlanMoney {
+        if let last = plan.steps.last?.reading, last.kind != .approve, let money = last.arrives,
+           let leaves = last.leaves, !leaves.atoms.isEmpty, !money.atoms.isEmpty { return money }
+        return plan.arrives
+    }
+
     // MARK: The words at the top
 
     /// The person's words stand above the plan's line, unless they ARE the line (a row the

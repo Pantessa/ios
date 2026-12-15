@@ -187,6 +187,57 @@ import Testing
         #expect(PlanFace.time(date, locale: Locale(identifier: "en_GB"), timeZone: utc) == "20:32")
     }
 
+    // MARK: The three large lines come from what the door checked (security L1)
+
+    @Test func theDisplayLineIsWrittenFromTheLastStepsReading() {
+        // The recipes' own plans read the same either way.
+        #expect(PlanFace.line(Self.lend) == "Lend 50 USDC on Morpho")
+        #expect(PlanFace.line(Self.wrap) == "Wrap 0.01 ETH")
+        #expect(PlanFace.leaves(Self.lend).line == "50 USDC")
+        #expect(PlanFace.arrives(Self.lend).line == "50 USDC in Morpho")
+        // A plan put together wrongly: its headline says 5, its bytes read 5,000. The card
+        // shows what the bytes read, in all three lines.
+        let honest = Self.lend
+        let big = PlanMoney(symbol: "USDC", human: "5000", atoms: "5000000000")
+        let bigIn = PlanMoney(symbol: "USDC", human: "5000", atoms: "5000000000", place: "in Morpho")
+        let supply = PlanStep(id: 1, app: "morpho", title: "Lend 5 USDC", tx: honest.steps[1].tx,
+                              reading: PlanReading(kind: .supply, leaves: big, arrives: bigIn, contract: Self.market,
+                                                   contractName: "Morpho on Base", checks: ["Lends exactly 5000 USDC"]))
+        let lying = Plan(wish: Self.lendWish, wallet: Self.wallet, steps: [honest.steps[0], supply], line: "Lend 5 USDC on Morpho",
+                         leaves: PlanMoney(symbol: "USDC", human: "5", atoms: "5000000"),
+                         arrives: PlanMoney(symbol: "USDC", human: "5", atoms: "5000000", place: "in Morpho"))
+        #expect(PlanFace.line(lying) == "Lend 5000 USDC on Morpho")
+        #expect(PlanFace.leaves(lying).line == "5000 USDC")
+        #expect(PlanFace.arrives(lying).line == "5000 USDC in Morpho")
+    }
+
+    @Test func aWithdrawOfEverythingSaysAllAndShowsTheAmountFromTheChain() {
+        // Lane lend: the step carries shares, so its reading says "all your" with no atoms;
+        // the amount is on the plan.
+        let wish = PlanWish(verb: .withdraw, app: "morpho", token: "USDC", amount: .all, words: "Withdraw all my USDC from Morpho")
+        let step = PlanStep(id: 0, app: "morpho", title: "Withdraw all your USDC", tx: EvmTx(to: Self.market, data: "0x5c2bea49", value: "0", chainId: 8453),
+                            reading: PlanReading(kind: .withdraw,
+                                                 leaves: PlanMoney(symbol: "USDC", human: "all your", atoms: "", place: "in Morpho"),
+                                                 arrives: PlanMoney(symbol: "USDC", human: "all your", atoms: ""),
+                                                 contract: Self.market, contractName: "Morpho on Base", checks: ["Comes back to your wallet"]))
+        let plan = Plan(wish: wish, wallet: Self.wallet, steps: [step], line: "Withdraw 50.25 USDC from Morpho",
+                        leaves: PlanMoney(symbol: "USDC", human: "50.25", atoms: "50250000", place: "in Morpho"),
+                        arrives: PlanMoney(symbol: "USDC", human: "50.25", atoms: "50250000"))
+        #expect(PlanFace.line(plan) == "Withdraw all your USDC from Morpho")
+        #expect(PlanFace.leaves(plan).line == "50.25 USDC in Morpho")
+        #expect(PlanFace.arrives(plan).line == "50.25 USDC")
+    }
+
+    @Test func aPlanWithNothingToReadKeepsItsOwnLine() {
+        // Only an approval (the door refuses such a plan): there is no reading to write from.
+        let approval = Self.lend.steps[0]
+        let plan = Plan(wish: Self.lendWish, wallet: Self.wallet, steps: [approval], line: "Lend 50 USDC on Morpho",
+                        leaves: Self.lend.leaves, arrives: Self.lend.arrives)
+        #expect(PlanFace.line(plan) == "Lend 50 USDC on Morpho")
+        #expect(PlanFace.leaves(plan) == plan.leaves)
+        #expect(PlanFace.arrives(plan) == plan.arrives)
+    }
+
     // MARK: The words at the top
 
     @Test func thePersonsWordsStandUnlessTheyAreTheLine() {
@@ -397,6 +448,57 @@ import Testing
         await model.make(wallet: nil)
         #expect(await calls.wallets.count == 2)
         #expect(model.rate == nil)
+    }
+
+    // MARK: A run that ends with no card on screen (security L8)
+
+    @MainActor private static func scripted(_ words: String, ending phase: PlanPhase) -> (PlanCardModel, PlanWish) {
+        let plan = Self.wrap
+        let wish = PlanWish(verb: .wrap, app: PlanWish.wrapped, token: "ETH", amount: .exact("0.03"), words: words)
+        let runner = PlanRunner(plan: plan, signer: nil)
+        let model = PlanCardModel.demo(wish: wish, stage: .plan(runner), script: { $0.phase = phase },
+                                       doors: PlanCardDoors(make: { _, _ in .success(plan) }, rate: { _ in nil }))
+        return (model, wish)
+    }
+
+    @MainActor @Test func anOutcomeNobodySawIsKeptUntilACardDrawsIt() async {
+        let failure = PlanFailure(step: 0, sentence: "The app could not see whether it went through.", money: "Check Basescan before doing it again.")
+        let (model, wish) = Self.scripted("shelf: ended unseen", ending: .failed(failure))
+        #expect(model.claim())
+        // The conversation was closed: no card is on screen when the run ends.
+        await model.run()
+        #expect(!model.isBusy)
+        #expect(PlanShelf.model(for: wish) === model)
+        #expect(PlanShelf.model(for: wish).runner?.phase == .failed(failure))
+        // The card that comes back for the same wish draws that outcome, and it is let go.
+        model.appeared()
+        #expect(PlanShelf.model(for: wish) !== model)
+    }
+
+    @MainActor @Test func anOutcomeDrawnOnScreenIsNotKept() async {
+        let (model, wish) = Self.scripted("shelf: ended on screen", ending: .done(Self.receipt(Self.wrap, hashes: [Self.hashA])))
+        model.appeared()
+        #expect(model.claim())
+        #expect(PlanShelf.model(for: wish) === model)
+        await model.run()
+        #expect(PlanShelf.model(for: wish) !== model)
+        // The card's host is told once, however many times the card asks.
+        #expect(model.receiptToTell()?.hashes == [Self.hashA])
+        #expect(model.receiptToTell() == nil)
+    }
+
+    @MainActor @Test func aCardLeavingTheScreenMidRunKeepsItsRunAndItsReceipt() async {
+        let (model, wish) = Self.scripted("shelf: left mid run", ending: .done(Self.receipt(Self.wrap, hashes: [Self.hashA])))
+        model.appeared()
+        #expect(model.claim())
+        model.disappeared()
+        await model.run()
+        // Nobody was told: the receipt waits for the card that comes back.
+        let back = PlanShelf.model(for: wish)
+        #expect(back === model)
+        back.appeared()
+        #expect(back.receiptToTell()?.hashes == [Self.hashA])
+        #expect(PlanShelf.model(for: wish) !== model)
     }
 
     @MainActor @Test func aCardThatComesBackMidRunIsGivenTheSameRun() async {

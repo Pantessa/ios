@@ -33,10 +33,16 @@ struct PlanCardBody: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .task { await model.makeIfNeeded(wallet: wallet) }
+        .onAppear {
+            model.appeared()
+            // A run that ended while no card was on screen: its host is told now.
+            if let receipt = model.receiptToTell() { onDone?(receipt) }
+        }
+        .onDisappear { model.disappeared() }
         .onChange(of: model.receipt) { _, receipt in
-            guard let receipt else { return }
+            guard receipt != nil else { return }
             Haptics.success()
-            onDone?(receipt)
+            if let receipt = model.receiptToTell() { onDone?(receipt) }
         }
         .onChange(of: status) { _, status in
             if let status { AccessibilityNotification.Announcement(status).post() }
@@ -95,8 +101,8 @@ struct PlanCardBody: View {
     private var money: some View {
         let stacked = typeSize.isAccessibilitySize
         return VStack(alignment: .leading, spacing: stacked ? 10 : 6) {
-            moneyRow("Leaves", model.plan?.leaves.line, id: "plan.leaves", stacked: stacked)
-            moneyRow("Arrives", model.plan?.arrives.line, id: "plan.arrives", stacked: stacked)
+            moneyRow("Leaves", model.plan.map { PlanFace.leaves($0).line }, id: "plan.leaves", stacked: stacked)
+            moneyRow("Arrives", model.plan.map { PlanFace.arrives($0).line }, id: "plan.arrives", stacked: stacked)
             if model.plan != nil, let rate = PlanFace.rate(model.rate) {
                 row("Rate", stacked: stacked) {
                     (Text(rate).font(.mono(.subheadline)) + Text(" " + PlanFace.rateWords).font(.ui(.subheadline)))

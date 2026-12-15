@@ -73,7 +73,7 @@ final class PlanCardModel: Identifiable {
     /// The display line: the plan's own, and before there is a plan the phone's own
     /// sentence for the wish. Never the person's words, never anybody else's.
     var line: String {
-        plan?.line ?? PlanWords.sentence(wish.verb, app: wish.app, token: wish.token, amount: wish.amount)
+        plan.map(PlanFace.line) ?? PlanWords.sentence(wish.verb, app: wish.app, token: wish.token, amount: wish.amount)
     }
 
     /// A step is in flight: nothing closes the sheet.
@@ -162,7 +162,31 @@ final class PlanCardModel: Identifiable {
             await runner.sign()
         }
         signing = false
-        PlanShelf.let(go: self)
+        // A card is drawing the outcome: nothing more to keep. No card is (the conversation
+        // it stood in was closed): the outcome stays on the shelf until one draws it, so
+        // "the approval went through and nothing else was sent" is never said to nobody.
+        if onScreen > 0 { PlanShelf.let(go: self) }
+    }
+
+    // MARK: On screen (security L8)
+
+    /// How many cards are drawing this model now.
+    @ObservationIgnored private(set) var onScreen = 0
+    @ObservationIgnored private var told = false
+
+    /// A card is drawing this model. An outcome kept for want of a card has now been seen.
+    func appeared() {
+        onScreen += 1
+        if !isBusy { PlanShelf.let(go: self) }
+    }
+
+    func disappeared() { onScreen = max(0, onScreen - 1) }
+
+    /// The receipt to hand to the card's host, once and only once.
+    func receiptToTell() -> PlanReceipt? {
+        guard !told, let receipt else { return nil }
+        told = true
+        return receipt
     }
 
     #if DEBUG
@@ -182,20 +206,22 @@ final class PlanCardModel: Identifiable {
     #endif
 }
 
-/// The cards with a run in flight, by wish. A card in a conversation can leave the screen
-/// (the conversation is closed and opened again) while its plan is still being sent: the
-/// card that comes back for the same wish is given the same run, never a fresh "Hold to
-/// sign" for a plan already on its way.
+/// The cards with a run in flight, or with an outcome nobody has seen yet, by wish. A card
+/// in a conversation can leave the screen (the conversation is closed and opened again)
+/// while its plan is still being sent: the card that comes back for the same wish is given
+/// the same run and its outcome, never a fresh "Hold to sign" for a plan already on its
+/// way. Once a card has drawn the outcome it is let go, and the next card is a new one.
+/// In memory only: it lasts as long as the app is running.
 @MainActor
 enum PlanShelf {
-    private static var inFlight: [PlanWish: PlanCardModel] = [:]
+    private static var kept: [PlanWish: PlanCardModel] = [:]
 
-    static func keep(_ model: PlanCardModel) { inFlight[model.wish] = model }
+    static func keep(_ model: PlanCardModel) { kept[model.wish] = model }
 
     static func `let`(go model: PlanCardModel) {
-        if inFlight[model.wish] === model { inFlight[model.wish] = nil }
+        if kept[model.wish] === model { kept[model.wish] = nil }
     }
 
-    /// The run in flight for this wish, or a new card.
-    static func model(for wish: PlanWish) -> PlanCardModel { inFlight[wish] ?? PlanCardModel(wish: wish) }
+    /// The run kept for this wish, or a new card.
+    static func model(for wish: PlanWish) -> PlanCardModel { kept[wish] ?? PlanCardModel(wish: wish) }
 }

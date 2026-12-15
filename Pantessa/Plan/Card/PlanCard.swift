@@ -67,7 +67,9 @@ struct PlanSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     init(wish: PlanWish) {
-        _model = State(initialValue: PlanCardModel(wish: wish))
+        // The same shelf as the card: a sheet opened again for a wish whose run is still on
+        // (or ended unseen) shows that run, never a second "Hold to sign" beside it.
+        _model = State(initialValue: PlanShelf.model(for: wish))
     }
 
     /// A sheet for a model that already exists (the Debug demo).
