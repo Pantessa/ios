@@ -151,11 +151,14 @@ private func receipt(_ n: Int, wallet: String = alice, words: String = "lend 50 
 
     @Test func addingSaysSo() async {
         let store = LedgerStore()
+        // A wallet no other test adds for: the notification is one centre for the whole
+        // app, and the tests of this suite run side by side.
+        let mine = "0x" + String(repeating: "5a", count: 20)
         await confirmation { told in
             let token = NotificationCenter.default.addObserver(forName: PlanLedger.didChange, object: nil, queue: nil) { note in
-                if note.object as? String == bob { told() }
+                if note.object as? String == mine { told() }
             }
-            PlanLedger.add(receipt(1, wallet: bob), store: store.defaults)
+            PlanLedger.add(receipt(1, wallet: mine), store: store.defaults)
             NotificationCenter.default.removeObserver(token)
         }
     }
