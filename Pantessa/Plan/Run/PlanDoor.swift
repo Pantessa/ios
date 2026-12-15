@@ -48,10 +48,9 @@ struct SendGuardDoor: PlanDoor {
         return PlanStepPermit(tx: permit.tx, permit: permit)
     }
 
-    /// security.md M1, fix 2. `SendGuard` has no way to end a confirmation early yet (lane
-    /// guard's to add: `SendGuard.end(_:)`, asked for in requests.md at 19:33). Until it
-    /// has, a confirmation ends by itself: when its last step is issued, when the door
-    /// finds it run out, or 180 seconds after Face ID on a clock that counts sleep. When
-    /// `SendGuard.end` exists, this is the one line that calls it.
-    func end(_ pass: PlanPass) {}
+    /// security.md M1, fix 2: the confirmation opens nothing more, whatever is left of its
+    /// three minutes. Ending one twice, or one that already ran out, does nothing.
+    func end(_ pass: PlanPass) {
+        if let confirmation = pass.confirmation { SendGuard.end(confirmation) }
+    }
 }

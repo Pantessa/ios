@@ -1050,6 +1050,7 @@ private final class RealRig {
     let receipts = RunReceipts()
     let hold = MemorySendHoldStore()
     let presence = RunPresence()
+    let door = WatchedDoor()
     var kept: [PlanReceipt] = []
     private(set) var runner: PlanRunner!
 
@@ -1061,7 +1062,7 @@ private final class RealRig {
         let clock = clock
         runner = PlanRunner(plan: plan, signer: signer, authenticator: auth, nonces: nonces, receipts: receipts,
                             hold: hold, presence: presence, record: { [weak self] in self?.kept.append($0) },
-                            uptime: { ProcessInfo.processInfo.systemUptime + clock.uptime }, now: { clock.date })
+                            door: door, uptime: { ProcessInfo.processInfo.systemUptime + clock.uptime }, now: { clock.date })
     }
 
     var failure: PlanFailure? {
@@ -1073,6 +1074,25 @@ private final class RealRig {
         if case .done(let receipt) = runner.phase { return receipt }
         return nil
     }
+}
+
+/// The real door, with the pass it handed back kept so a test can ask the door about it.
+private struct WatchedDoor: PlanDoor {
+    final class Box: @unchecked Sendable { var pass: PlanPass? }
+    let box = Box()
+    private let real = SendGuardDoor()
+
+    func confirm(_ plan: Plan, authenticator: DeviceAuthenticator) async throws -> PlanPass {
+        let pass = try await real.confirm(plan, authenticator: authenticator)
+        box.pass = pass
+        return pass
+    }
+
+    func permit(forStep index: Int, of plan: Plan, pass: PlanPass, uptime: TimeInterval) throws -> PlanStepPermit {
+        try real.permit(forStep: index, of: plan, pass: pass, uptime: uptime)
+    }
+
+    func end(_ pass: PlanPass) { real.end(pass) }
 }
 
 private enum Real {
@@ -1131,6 +1151,41 @@ extension PlanRunnerTests {
         #expect(rig.failure?.money == "The approval went through and nothing else was sent. It lets Morpho on Base take 50 USDC and no more.")
         #expect(rig.failure?.canRetry == true)
     }
+
+    #if DEBUG
+    @Test func aStoppedRunEndsItsConfirmationAtTheRealDoor() async throws {
+        let rig = RealRig(try Real.lend())
+        let gate = RunGate()
+        rig.receipts.box.gate = gate
+        let run = Task { await rig.runner.sign() }
+        for _ in 0..<4_000 where rig.receipts.box.asked.isEmpty { try? await Task.sleep(for: .milliseconds(1)) }
+        // Step one is with Base: the confirmation is live, with step two still to come.
+        let pass = try #require(rig.door.box.pass)
+        let confirmation = try #require(pass.confirmation)
+        #expect(SendGuard.isOpen(confirmation))
+        rig.presence.away = true
+        await gate.release()
+        await run.value
+
+        // The run stopped before step two. The confirmation is closed: nothing can ask the
+        // door for that step now, with all of its three minutes left.
+        #expect(rig.failure?.step == 1)
+        #expect(!SendGuard.isOpen(confirmation))
+        #expect(throws: PlanGuardError.refused(SendGuard.planOrder)) {
+            try SendGuardDoor().permit(forStep: 1, of: rig.plan, pass: pass, uptime: ProcessInfo.processInfo.systemUptime)
+        }
+        #expect(rig.signer.sent.count == 1)
+    }
+
+    @Test func anUnseenOutcomeEndsTheConfirmationToo() async throws {
+        let rig = RealRig(try Real.lend())
+        rig.receipts.box.answers = [.unconfirmed]
+        await rig.runner.sign()
+        let confirmation = try #require(rig.door.box.pass?.confirmation)
+        #expect(rig.runner.outcomeUnknown)
+        #expect(!SendGuard.isOpen(confirmation))
+    }
+    #endif
 
     @Test func aRealLendIsOneFaceIDAndTwoSendsBehindTheRealDoor() async throws {
         let rig = RealRig(try Real.lend())
