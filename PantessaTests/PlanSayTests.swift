@@ -458,7 +458,7 @@ private func unwrap(_ digits: String) -> Want { Want(.unwrap, PlanWish.wrapped, 
         // A near-miss says what will happen to it instead: Pantessa answers.
         #expect(reading("wrap 0.01 eth on arbitrum") == AskReading(kind: .talk, line: AskReading.talkLine, detail: AskReading.talkDetail))
         #expect(AskReading.of("wrap 0.01 eth", markets: markets, offers: [])?.kind == .talk)
-        for line in ["Lend 50 USDC on Morpho on Base.", AskSheet.logInForPlanSentence] {
+        for line in ["Lend 50 USDC on Morpho on Base.", AskSheet.logInForPlanSentence, AskRunner.busy] {
             #expect(!line.contains("\u{2014}"))
             #expect(!line.lowercased().contains("yeetful"))
         }
@@ -524,6 +524,11 @@ private func unwrap(_ digits: String) -> Want { Want(.unwrap, PlanWish.wrapped, 
         if case .problem(let sentence) = AskPlan.door(wish, standing: .needsSecondStep(address: "0x1")) {
             #expect(sentence == WalletStanding.secondStepSentence)
         } else { Issue.record("not a problem") }
+        // While something sent has not seen its outcome no plan opens (the router's own rule).
+        if case .problem(let sentence) = AskPlan.door(wish, standing: .readyToSign(address: "0x1"), busy: true) {
+            #expect(sentence == AskRunner.busy)
+        } else { Issue.record("a plan opened over a send in flight") }
+        if case .logIn = AskPlan.door(wish, standing: .logInToSign, busy: true) {} else { Issue.record("not logIn") }
         // After the log-in: the plan only for a wallet that can now sign.
         #expect(AskPlan.afterLogIn(wish, standing: .readyToSign(address: "0x1")) == wish)
         #expect(AskPlan.afterLogIn(wish, standing: .logInToSign) == nil)
@@ -541,6 +546,7 @@ private func unwrap(_ digits: String) -> Want { Want(.unwrap, PlanWish.wrapped, 
         #expect(AskPlan.atOnce("lend 50 usdc on morpho", runs: true, standing: .opening, offers: four) == nil)
         #expect(AskPlan.atOnce("lend 50 usdc on morpho", runs: true, standing: .needsSecondStep(address: "0x1"), offers: four) == nil)
         #expect(AskPlan.atOnce("lend 50 usdc on morpho", runs: true, standing: ready, offers: []) == nil)
+        #expect(AskPlan.atOnce("lend 50 usdc on morpho", runs: true, standing: ready, busy: true, offers: four) == nil)
         #expect(AskPlan.atOnce("swap $5 of ETH to USDC", runs: true, standing: ready, offers: four) == nil)
         #expect(AskPlan.atOnce("what is morpho", runs: true, standing: ready, offers: four) == nil)
     }

@@ -50,6 +50,9 @@ struct AskRunner {
     static let noPrice = "The app has no ETH price right now. Try again in a moment."
     static let tooSmall = "That is too small an amount of ETH to send."
     static let stillOpening = "Your wallet is still opening. Try again in a moment."
+    /// A plan is not opened while a send, a swap or another plan has not seen its outcome
+    /// (the router's own rule, `AppRouter.planMayOpen`, security L4 of squad ios-plan).
+    static let busy = "Something you sent is still going through. Try again when it has landed."
     /// How long a sentence waits for a wallet that is still opening (a cold launch).
     static let openingWait: Duration = .seconds(6)
 
@@ -92,7 +95,7 @@ struct AskRunner {
     /// plan's own card does that.
     private func open(_ wish: PlanWish) async -> AskResult {
         guard wallet != nil else { return .logIn }
-        return AskPlan.door(wish, standing: await settled())
+        return AskPlan.door(wish, standing: await settled(), busy: WalletTraffic.isBusy)
     }
 
     /// Fills the trade sheet and, when the wallet is ready, asks for the price so the
@@ -524,9 +527,9 @@ enum AskSubmit {
 enum AskPlan {
     /// What Go does with a wish, by where the wallet stands: the plan for a wallet that
     /// can sign, and the door a send meets for anyone else.
-    static func door(_ wish: PlanWish, standing: WalletStanding) -> AskResult {
+    static func door(_ wish: PlanWish, standing: WalletStanding, busy: Bool = false) -> AskResult {
         switch standing {
-        case .readyToSign: return .plan(wish)
+        case .readyToSign: return AppRouter.planMayOpen(busy: busy) ? .plan(wish) : .problem(AskRunner.busy)
         case .needsSecondStep: return .problem(WalletStanding.secondStepSentence)
         case .opening: return .problem(AskRunner.stillOpening)
         case .logInToSign: return .logIn
@@ -537,8 +540,9 @@ enum AskPlan {
     /// run at once (Return in the app's own bar; never words from outside the app, see
     /// `AskSubmit.runs`), that a recipe takes whole, for a wallet that can sign this
     /// instant. Anything else opens the prompt, and Go decides.
-    static func atOnce(_ text: String, runs: Bool, standing: WalletStanding?, offers: [PlanOffer]) -> PlanWish? {
-        guard runs, case .readyToSign? = standing, case .wish(let wish) = AskReader.read(text, offers: offers) else { return nil }
+    static func atOnce(_ text: String, runs: Bool, standing: WalletStanding?, busy: Bool = false, offers: [PlanOffer]) -> PlanWish? {
+        guard runs, AppRouter.planMayOpen(busy: busy), case .readyToSign? = standing,
+              case .wish(let wish) = AskReader.read(text, offers: offers) else { return nil }
         return wish
     }
 
@@ -684,7 +688,8 @@ struct AskSheet: View {
         // A submitted question opens on its answer, with no prompt flashing by first.
         _answering = State(initialValue: runs && runner.read(cleaned) == .handOff ? AskQuestion(text: cleaned) : nil)
         // And a submitted wish on its plan, for a wallet that can sign this instant.
-        _planning = State(initialValue: AskPlan.atOnce(cleaned, runs: runs, standing: runner.standing, offers: runner.offers))
+        _planning = State(initialValue: AskPlan.atOnce(cleaned, runs: runs, standing: runner.standing,
+                                                       busy: WalletTraffic.isBusy, offers: runner.offers))
         #if DEBUG
         // `-askApp uniswap`: that app picked when the prompt opens.
         _picked = State(initialValue: AskDebug.pickedApp)
