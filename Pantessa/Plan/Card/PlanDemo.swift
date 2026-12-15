@@ -15,6 +15,7 @@ import SwiftUI
 //   -planDemoInline YES   the bare card on a plain screen, as it sits in the conversation
 //   -planPlainSign YES    the ordinary "Sign" button VoiceOver gets, without VoiceOver
 //   -planHoldAt 0.5       the button's fill part of the way, as it is mid-hold
+//   -planChecksOpen YES   the checks open at launch (closed by default, always)
 //   -planWish "supply morpho USDC 50"   NOT a demo: the real card for a wish the phone
 //              composes (`PlanWords.wish`), through the real maker and the real runner, on
 //              whatever wallet the launch has (a stand-in: `-walletPreview ready`). Verb,

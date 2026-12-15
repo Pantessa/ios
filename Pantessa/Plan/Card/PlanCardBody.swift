@@ -14,7 +14,7 @@ struct PlanCardBody: View {
     @Environment(AppWallet.self) private var wallet: AppWallet?
     @Environment(Account.self) private var account: Account?
     @Environment(\.dynamicTypeSize) private var typeSize
-    @State private var checksOpen = false
+    @State private var checksOpen = PlanCardBody.checksSeed
     @State private var showLogIn = false
     @State private var showWalletLogIn = false
 
@@ -66,6 +66,16 @@ struct PlanCardBody: View {
             // that is no longer the one logged in: it is made again for the wallet as it is.
             if model.isStale(for: address) { Task { await model.make(wallet: wallet) } }
         }
+    }
+
+    /// Debug only, `-planChecksOpen YES`: the checks open at launch, for a screenshot.
+    /// Closed by default everywhere else.
+    private static var checksSeed: Bool {
+        #if DEBUG
+        UserDefaults.standard.bool(forKey: "planChecksOpen")
+        #else
+        false
+        #endif
     }
 
     private var phase: PlanPhase? { model.runner?.phase }
@@ -273,18 +283,29 @@ struct PlanCardBody: View {
     }
 
     private func hashRow(_ row: PlanFace.HashRow, linked: Bool) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(row.word)
-                .font(.ui(.subheadline))
-                .foregroundStyle(Palette.muted)
-            Spacer(minLength: 8)
+        let word = Text(row.word)
+            .font(.ui(.subheadline))
+            .foregroundStyle(Palette.muted)
+        let hash = HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(row.short)
                 .font(.mono(.subheadline))
                 .foregroundStyle(Palette.text)
+                .lineLimit(1)
             if linked {
                 Image(systemName: "arrow.up.right")
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(Palette.violet)
+            }
+        }
+        // At the largest sizes the word and the hash do not fit on one line: the hash goes
+        // under its word, whole, and is never broken in two.
+        return Group {
+            if typeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 2) { word; hash }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.vertical, 8)
+            } else {
+                HStack(alignment: .firstTextBaseline, spacing: 8) { word; Spacer(minLength: 8); hash }
             }
         }
         .frame(minHeight: 44)
