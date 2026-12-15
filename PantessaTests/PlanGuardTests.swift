@@ -58,6 +58,25 @@ private func wrapPlan(_ amount: String = "0.01", wallet: String = me) throws -> 
     try WrapRecipe().plan(for: PlanWords.wish(.wrap, app: PlanWish.wrapped, token: "ETH", amount: .exact(amount)), wallet: wallet, facts: facts)
 }
 
+private func morphoFacts(balance: Decimal = 120_000_000, allowance: Decimal = 0, token: String = "USDC") -> PlanFacts {
+    let market = MorphoPins.market(token: token)!
+    var facts = PlanFacts()
+    facts.eth = 2_000_000_000_000_000
+    facts.balances[market.token] = token == "USDC" ? balance : 2_000_000_000_000_000_000
+    facts.allowances[PlanFacts.allowanceKey(token: market.token, spender: MorphoPins.singleton)] = allowance
+    facts.positions[PlanFacts.positionKey(app: "morpho", market: nil, token: market.token)] = 50_250_000
+    facts.positions[PlanFacts.positionKey(app: "morpho", market: market.id, token: market.token)] = 50_250_000
+    facts.positions[MorphoRecipe.sharesKey(market)] = Atoms.parse("48000000000000")!
+    facts.positions[MorphoRecipe.liquidityKey(market)] = 100_000_000_000
+    return facts
+}
+
+/// A real Morpho lend: an approval and the lend, unless the chain already allows it.
+private func lendPlan(_ amount: String = "50", token: String = "USDC", wallet: String = me, allowance: Decimal = 0) throws -> Plan {
+    try MorphoRecipe().plan(for: PlanWords.wish(.supply, app: "morpho", token: token, amount: .exact(amount)), wallet: wallet,
+                            facts: morphoFacts(allowance: allowance, token: token))
+}
+
 private func unwrapPlan(_ amount: PlanWish.Amount = .exact("0.01")) throws -> Plan {
     try WrapRecipe().plan(for: PlanWords.wish(.unwrap, app: PlanWish.wrapped, token: "WETH", amount: amount), wallet: me, facts: facts)
 }
@@ -172,14 +191,30 @@ private func issueRefusal(_ step: Int, _ plan: Plan, _ confirmation: PlanConfirm
         }
     }
 
-    @Test func faceIDSaysTheDoorsOwnSentenceNotThePlansLine() async throws {
-        // The steps unwrap everything; the line on the plan says something smaller and kinder.
+    @Test func aPlanWhoseOwnLinesAreNotWhatItsStepsDoIsRefused() async throws {
+        // The steps unwrap everything; the lines on the plan say something smaller and kinder.
         let honest = try unwrapPlan(.all)
-        let lying = honest.with(line: "Wrap 0.0001 ETH")
+        let little = PlanMoney(symbol: "WETH", human: "0.0001", atoms: "100000000000000")
+        let lies: [Plan] = [
+            honest.with(line: "Wrap 0.0001 ETH"),
+            honest.with(line: "Unwrap 0.0001 WETH"),
+            honest.with(line: ""),
+            honest.with(line: honest.line + " "),
+            honest.with(leaves: little),
+            honest.with(line: "Unwrap 0.0001 WETH", leaves: little),     // a line that agrees with a false row
+            honest.with(leaves: PlanMoney(symbol: "WETH", human: "0.02", atoms: "20000000000000000", place: "in Morpho")),
+            honest.with(arrives: PlanMoney(symbol: "ETH", human: "2", atoms: "2000000000000000000")),
+            honest.with(arrives: PlanMoney(symbol: "USDC", human: "0.02", atoms: "20000000000000000")),
+        ]
+        for lie in lies {
+            let auth = Asked()
+            #expect(await confirmRefusal(lie, auth: auth) == "plan-unread", "\(lie.line)")
+            #expect(auth.reasons.isEmpty)
+            #expect(SendGuard.sentence(for: lie) == nil)
+        }
         let auth = Asked()
-        _ = try await SendGuard.confirm(lying, authenticator: auth)
+        _ = try await SendGuard.confirm(honest, authenticator: auth)
         #expect(auth.reasons == ["Unwrap 0.02 WETH"])
-        #expect(SendGuard.sentence(for: lying) == "Unwrap 0.02 WETH")
     }
 
     @Test func forAnHonestPlanTheDoorsSentenceIsThePlansLine() throws {
@@ -288,6 +323,21 @@ private func issueRefusal(_ step: Int, _ plan: Plan, _ confirmation: PlanConfirm
         let early = try await SendGuard.confirm(plan, authenticator: Asked())
         #expect(issueRefusal(0, plan, early, uptime: early.issuedUptime - 1) == "plan-expired")
         #expect(issueRefusal(0, plan, early) != nil)
+    }
+
+    @Test func aRunThatIsOverEndsItsConfirmation() async throws {
+        let plan = try wrapPlan()
+        let confirmation = try await SendGuard.confirm(plan, authenticator: Asked())
+        #expect(SendGuard.isOpen(confirmation))
+        SendGuard.end(confirmation)
+        #expect(!SendGuard.isOpen(confirmation))
+        #expect(issueRefusal(0, plan, confirmation) == "plan-order")
+        // Ending twice, or after the last step, is nothing.
+        SendGuard.end(confirmation)
+        let second = try await SendGuard.confirm(plan, authenticator: Asked())
+        #expect(issueRefusal(0, plan, second) == nil)
+        SendGuard.end(second)
+        #expect(issueRefusal(0, plan, second) == "plan-order")
     }
 
     @Test func theLifetimeIsThreeMinutes() {
@@ -476,6 +526,140 @@ private func issueRefusal(_ step: Int, _ plan: Plan, _ confirmation: PlanConfirm
             #expect(auth.reasons == [plan.line])
             #expect(try SendGuard.issue(forStep: 0, of: plan, confirmation: confirmation).tx == plan.steps[0].tx)
         }
+    }
+
+    // MARK: Two steps: an approval and the step it is for (real Morpho plans)
+
+    @Test func anApprovalAndItsLendGoThroughOnOneFaceIDInOrder() async throws {
+        let plan = try lendPlan()
+        #expect(plan.steps.map(\.reading.kind) == [.approve, .supply])
+        let auth = Asked()
+        let confirmation = try await SendGuard.confirm(plan, authenticator: auth)
+        #expect(auth.reasons == ["Lend 50 USDC on Morpho"])
+        #expect(auth.reasons == [plan.line])
+
+        // The lend before its approval: refused, and nothing is burned.
+        #expect(issueRefusal(1, plan, confirmation) == "plan-order")
+        let approve = try SendGuard.issue(forStep: 0, of: plan, confirmation: confirmation)
+        #expect(approve.tx == plan.steps[0].tx)
+        #expect(SendGuard.isOpen(confirmation))
+        #expect(issueRefusal(0, plan, confirmation) == "plan-order")
+        let lend = try SendGuard.issue(forStep: 1, of: plan, confirmation: confirmation)
+        #expect(lend.tx == plan.steps[1].tx)
+        #expect(auth.reasons.count == 1)
+        // Both given: the confirmation has left the book.
+        #expect(!SendGuard.isOpen(confirmation))
+        #expect(issueRefusal(1, plan, confirmation) == "plan-order")
+        #expect(issueRefusal(0, plan, confirmation) == "plan-order")
+
+        // Each permit is for its own transaction and no other.
+        let signer = MockSigner(address: me)
+        await #expect(throws: SendRefusal.noPermit) { try await signer.send(plan.steps[1].tx, permit: approve, nonce: 1) }
+        _ = try await signer.send(approve.tx, permit: approve, nonce: 1)
+        _ = try await signer.send(lend.tx, permit: lend, nonce: 2)
+        #expect(signer.sent == plan.steps.map(\.tx))
+    }
+
+    @Test func aRunThatStopsAfterTheApprovalCannotSendTheLendLater() async throws {
+        let plan = try lendPlan()
+        let stopped = try await SendGuard.confirm(plan, authenticator: Asked())
+        _ = try SendGuard.issue(forStep: 0, of: plan, confirmation: stopped)
+        SendGuard.end(stopped)
+        #expect(issueRefusal(1, plan, stopped) == "plan-order")
+
+        let late = try await SendGuard.confirm(plan, authenticator: Asked())
+        _ = try SendGuard.issue(forStep: 0, of: plan, confirmation: late)
+        #expect(issueRefusal(1, plan, late, uptime: late.issuedUptime + PlanConfirmation.lifetime + 0.5) == "plan-expired")
+        #expect(issueRefusal(1, plan, late) != nil)
+    }
+
+    @Test func theOtherMorphoPlansGoThroughToo() async throws {
+        let allowed = try lendPlan(allowance: 50_000_000)       // the chain already allows it: one step
+        #expect(allowed.steps.count == 1)
+        #expect(await confirmRefusal(allowed) == nil)
+        #expect(await confirmRefusal(try lendPlan("0.5", token: "WETH")) == nil)
+        let back = try MorphoRecipe().plan(for: PlanWords.wish(.withdraw, app: "morpho", token: "USDC", amount: .exact("20")), wallet: me, facts: morphoFacts())
+        let auth = Asked()
+        _ = try await SendGuard.confirm(back, authenticator: auth)
+        #expect(auth.reasons == ["Withdraw 20 USDC from Morpho"])
+    }
+
+    @Test func forAWithdrawOfEverythingFaceIDSaysWhatTheBytesSay() async throws {
+        // The bytes carry shares, not an amount. The plan's line has the chain's number;
+        // the door vouches only for "all your".
+        let plan = try MorphoRecipe().plan(for: PlanWords.wish(.withdraw, app: "morpho", token: "USDC", amount: .all), wallet: me, facts: morphoFacts())
+        #expect(plan.steps.last?.reading.leaves?.atoms == "")
+        #expect(plan.line == "Withdraw 50.25 USDC from Morpho")
+        let auth = Asked()
+        let confirmation = try await SendGuard.confirm(plan, authenticator: auth)
+        #expect(auth.reasons == ["Withdraw all your USDC from Morpho"])
+        #expect(issueRefusal(0, plan, confirmation) == nil)
+        // The token, the place and the phone's own sentence are still held to.
+        let usdc = plan.leaves
+        let bad: [Plan] = [
+            plan.with(line: "Withdraw 50.25 USDC"),
+            plan.with(line: "Lend 50.25 USDC on Morpho"),
+            plan.with(leaves: PlanMoney(symbol: "WETH", human: usdc.human, atoms: usdc.atoms, place: usdc.place)),
+            plan.with(leaves: PlanMoney(symbol: "USDC", human: usdc.human, atoms: usdc.atoms)),
+            plan.with(arrives: PlanMoney(symbol: "USDC", human: usdc.human, atoms: usdc.atoms, place: "in Morpho")),
+            plan.with(arrives: PlanMoney(symbol: "ETH", human: usdc.human, atoms: usdc.atoms)),
+        ]
+        for lie in bad { #expect(await confirmRefusal(lie) == "plan-unread", "\(lie.line)") }
+    }
+
+    @Test func anApprovalThatIsNotExactlyForTheNextStepIsRefused() async throws {
+        let plan = try lendPlan()
+        let approve = plan.steps[0], lend = plan.steps[1]
+        let recipe = MorphoRecipe()
+        func step(_ id: Int, _ tx: EvmTx, like: PlanStep) throws -> PlanStep {
+            // Each swapped-in step carries the recipe's own TRUE reading of it, so only the
+            // door's rules about how steps fit together are left to refuse it.
+            PlanStep(id: id, app: like.app, title: like.title, tx: tx, reading: try #require(recipe.reading(of: tx, wallet: me)))
+        }
+        let fifty: Decimal = 50_000_000
+        let more = try #require(PlanApprove.build(token: PinnedBase.usdc, spender: MorphoPins.singleton, atoms: 5_000_000_000))
+        let less = try #require(PlanApprove.build(token: PinnedBase.usdc, spender: MorphoPins.singleton, atoms: 49_999_999))
+        // 50,000,000 atoms of WETH is dust, but it is not the token the lend takes.
+        let otherToken = try #require(PlanApprove.build(token: PinnedBase.weth, spender: MorphoPins.singleton, atoms: fifty))
+        let bad: [Plan] = [
+            plan.with(steps: [try step(0, more, like: approve), lend]),                 // a hundred times what is lent
+            plan.with(steps: [try step(0, less, like: approve), lend]),
+            plan.with(steps: [try step(0, otherToken, like: approve), lend]),
+            plan.with(steps: [approve]),                                               // an approval alone
+            plan.with(steps: [try step(0, lend.tx, like: lend), try step(1, approve.tx, like: approve)]), // backwards
+            plan.with(steps: [approve, try step(1, approve.tx, like: approve)]),
+            plan.with(steps: [try step(0, lend.tx, like: lend), try step(1, lend.tx, like: lend)]),       // the lend twice
+            plan.with(steps: [approve, lend, try step(2, lend.tx, like: lend)]),
+        ]
+        for lie in bad {
+            let auth = Asked()
+            #expect(await confirmRefusal(lie, auth: auth) == "plan-unread", "\(lie.steps.map(\.title))")
+            #expect(auth.reasons.isEmpty)
+        }
+        // An approval to anyone but Morpho, or an unlimited one, no recipe reads at all.
+        let stranger = try #require(PlanApprove.build(token: PinnedBase.usdc, spender: other, atoms: fifty))
+        #expect(PlanRecipes.reading(of: stranger, wallet: me) == nil)
+        let unlimited = EvmTx(to: PinnedBase.usdc, data: "0x095ea7b3" + String(repeating: "0", count: 24) + String(MorphoPins.singleton.dropFirst(2)) + String(repeating: "f", count: 64), value: "0", chainId: 8453)
+        #expect(PlanRecipes.reading(of: unlimited, wallet: me) == nil)
+        let dressed = PlanStep(id: 0, app: approve.app, title: approve.title, tx: stranger, reading: approve.reading)
+        #expect(await confirmRefusal(plan.with(steps: [dressed, lend])) == "plan-unread")
+    }
+
+    @Test func aLendMadeForAnotherWalletIsNotConfirmedForThisOne() async throws {
+        // `onBehalf` is in the calldata: signed by another wallet, the money would be the plan's wallet's.
+        let plan = try lendPlan(wallet: other)
+        #expect(await confirmRefusal(plan, holder: .real(me)) == "plan-wallet")
+        #expect(await confirmRefusal(plan, holder: .real(other)) == nil)
+        // And a step read for one wallet is not the other's step.
+        let mine = try lendPlan()
+        #expect(await confirmRefusal(mine.with(wallet: other)) == "plan-unread")
+    }
+
+    @Test func ethNeverRidesOnAMorphoStep() async throws {
+        let plan = try lendPlan(allowance: 50_000_000)
+        #expect(await confirmRefusal(plan.withTx(value: "1")) == "plan-unread")
+        #expect(await confirmRefusal(plan.withTx(value: .some(nil))) == "plan-unread")
+        #expect(await confirmRefusal(plan.withTx(to: "0xBBBBBbbBBb9cC5e90e3b3Af64bdAF62C37EEFFCb")) == "plan-unread")
     }
 
     // MARK: The book
