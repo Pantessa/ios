@@ -1050,12 +1050,13 @@ private final class RealRig {
     let receipts = RunReceipts()
     let hold = MemorySendHoldStore()
     let presence = RunPresence()
-    let door = WatchedDoor()
+    let door: WatchedDoor
     var kept: [PlanReceipt] = []
     private(set) var runner: PlanRunner!
 
-    init(_ plan: Plan) {
+    init(_ plan: Plan, holder: PlanHolder = .real(Hand.wallet)) {
         self.plan = plan
+        door = WatchedDoor(holder: holder)
         clock.uptime = 0
         receipts.box.hold = hold
         receipts.box.clock = clock
@@ -1076,14 +1077,18 @@ private final class RealRig {
     }
 }
 
-/// The real door, with the pass it handed back kept so a test can ask the door about it.
+/// The real door, with the pass it handed back kept so a test can ask the door about it,
+/// and told whose wallet the phone holds (`SendGuard.confirm(_:authenticator:holder:)`, the
+/// door's own overload for tests), so no test rests on how the test host was launched.
 private struct WatchedDoor: PlanDoor {
     final class Box: @unchecked Sendable { var pass: PlanPass? }
     let box = Box()
+    var holder: PlanHolder = .real(Hand.wallet)
     private let real = SendGuardDoor()
 
     func confirm(_ plan: Plan, authenticator: DeviceAuthenticator) async throws -> PlanPass {
-        let pass = try await real.confirm(plan, authenticator: authenticator)
+        let holder = holder
+        let pass = PlanPass(confirmation: try await SendGuard.confirm(plan, authenticator: authenticator, holder: { holder }))
         box.pass = pass
         return pass
     }
@@ -1243,6 +1248,20 @@ extension PlanRunnerTests {
         #expect(unseen.hold.marker?.nonce == 8)
     }
 
+    @Test func theRealDoorRefusesAPlanForAWalletThePhoneDoesNotHold() async throws {
+        // Another wallet is logged in.
+        let other = RealRig(try Real.lend(), holder: .real("0x1111111111111111111111111111111111111111"))
+        await other.runner.sign()
+        #expect(other.failure == PlanFailure(step: 0, sentence: SendGuard.planWallet.sentence, money: "Nothing was sent."))
+        #expect(other.auth.box.reasons.isEmpty)
+        #expect(other.signer.sent.isEmpty)
+        // Nobody is logged in.
+        let nobody = RealRig(try Real.lend(), holder: .real(nil))
+        await nobody.runner.sign()
+        #expect(nobody.failure == PlanFailure(step: 0, sentence: PlanRefusal.noWallet.sentence, money: "Nothing was sent."))
+        #expect(nobody.signer.sent.isEmpty)
+    }
+
     @Test func aPlanNoRecipeReadsBackNeverReachesFaceIDOrTheWallet() async {
         // Made by hand: the bytes are not what any recipe builds.
         let rig = RealRig(Hand.lend)
@@ -1278,6 +1297,8 @@ extension PlanRunnerTests {
         var parts = PlanRunDemo.parts(script, for: plan)
         parts.record = { kept.receipts.append($0) }
         parts.presence = RunPresence()
+        // The real door, told the phone is on a stand-in (which is when these parts are made).
+        parts.door = WatchedDoor(holder: .standIn)
         return (PlanRunner(plan: plan, parts: parts), { kept.receipts })
     }
 
