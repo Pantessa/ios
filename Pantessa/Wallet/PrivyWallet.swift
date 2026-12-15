@@ -87,7 +87,7 @@ final class PrivyWallet: WalletBackend, @unchecked Sendable {
     }
 
     /// Apple: the system's own Sign in with Apple sheet (`ASAuthorizationController`), made
-    /// by the kit. Google: the system web sign-in sheet, which captures its own return.
+    /// by the kit. Google and X: the system web sign-in sheet, which captures its own return.
     /// Both finish inside this call.
     func signInWithOAuth(_ provider: WalletOAuthProvider) async throws {
         try await signingIn {
@@ -101,17 +101,19 @@ final class PrivyWallet: WalletBackend, @unchecked Sendable {
     func currentUser() async throws -> WalletUser {
         let user = try await signedInUser()
         var methods: [AppWallet.Method] = []
-        var hasApple = false, hasGoogle = false, hasEmail = false
+        var hasApple = false, hasGoogle = false, hasX = false, hasEmail = false
         for account in user.linkedAccounts {
             switch account {
             case .apple: hasApple = true
             case .google: hasGoogle = true
+            case .twitter: hasX = true
             case .email: hasEmail = true
             default: break
             }
         }
         if hasApple { methods.append(.apple) }
         if hasGoogle { methods.append(.google) }
+        if hasX { methods.append(.x) }
         if hasEmail { methods.append(.email) }
         return WalletUser(
             // The first wallet made for the user comes first, as on the website.
@@ -217,6 +219,7 @@ final class PrivyWallet: WalletBackend, @unchecked Sendable {
         switch provider {
         case .apple: return .apple
         case .google: return .google
+        case .x: return .twitter
         }
     }
 

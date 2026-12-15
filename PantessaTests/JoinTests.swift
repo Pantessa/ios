@@ -63,7 +63,7 @@ final class JoinBackend: WalletBackend, @unchecked Sendable {
     func link(_ provider: WalletOAuthProvider) async throws {
         if let linkError { throw linkError }
         links.append(provider)
-        user.methods.append(provider == .apple ? .apple : .google)
+        user.methods.append(AppWallet.Method(rawValue: provider.rawValue)!)
     }
     func signOut() async throws {
         signOuts += 1
@@ -193,13 +193,13 @@ extension WalletNetworked { @MainActor @Suite struct JoinFlowTests {
         if case .ready = native.state { await account.finishNative() }
     }
 
-    @Test(arguments: [SignInMethod.apple, .google])
+    @Test(arguments: [SignInMethod.apple, .google, .x])
     func providerSignInEndsConnectedWithTheServersToken(_ method: SignInMethod) async {
         site()
         let backend = JoinBackend()
         let (native, account) = joined(backend)
         await native.signIn(method, email: nil)
-        #expect(backend.oauthStarts == [method == .apple ? .apple : .google])
+        #expect(backend.oauthStarts == [WalletOAuthProvider(rawValue: method.rawValue)!])
         #expect(native.state == .ready(address: address))
         await finishIfReady(native, account)
         #expect(account.isConnected)

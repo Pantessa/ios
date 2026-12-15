@@ -44,7 +44,7 @@ extension WalletBackend {
     }
 }
 
-enum WalletOAuthProvider: String, Sendable { case apple, google }
+enum WalletOAuthProvider: String, Sendable { case apple, google, x }
 
 /// fix-ios #8: one account, one wallet. The address the device token belongs to and the
 /// wallet that signs must be the same; nil when they are, the sentence when they are not.
@@ -84,7 +84,7 @@ enum WalletStarter {
 @MainActor
 @Observable
 final class AppWallet {
-    enum Method: String, CaseIterable, Sendable { case apple, google, email }
+    enum Method: String, CaseIterable, Sendable { case apple, google, x, email }
 
     enum State: Equatable {
         case signedOut
@@ -240,9 +240,13 @@ final class AppWallet {
                 }
                 awaitingCode = true
                 state = .signedOut
-            case .apple, .google:
-                let provider: WalletOAuthProvider = method == .apple ? .apple : .google
-                state = .working(method == .apple ? "Waiting for Apple" : "Waiting for Google")
+            case .apple, .google, .x:
+                let provider: WalletOAuthProvider = switch method {
+                case .apple: .apple
+                case .google: .google
+                default: .x
+                }
+                state = .working("Waiting for \(method.label)")
                 pendingOAuth = PendingOAuth(started: now(), flowId: nil)
                 do {
                     let flow = try await backend.signInWithOAuthFlow(provider)
@@ -464,6 +468,7 @@ final class AppWallet {
 
     func linkApple() async -> WalletProblem? { await link(.apple) }
     func linkGoogle() async -> WalletProblem? { await link(.google) }
+    func linkX() async -> WalletProblem? { await link(.x) }
 
     private func link(_ provider: WalletOAuthProvider) async -> WalletProblem? {
         guard let backend, case .ready = state else { return WalletProblem(.signedOut) }

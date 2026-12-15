@@ -448,6 +448,7 @@ extension AppWallet.Method {
         switch self {
         case .apple: return "Apple"
         case .google: return "Google"
+        case .x: return "X"
         case .email: return "Email"
         }
     }
@@ -611,7 +612,12 @@ struct SignInMethodsView: View {
         problem = nil
         working = method
         Task {
-            let result = method == .apple ? await wallet.linkApple() : await wallet.linkGoogle()
+            let result: WalletProblem? = switch method {
+            case .apple: await wallet.linkApple()
+            case .google: await wallet.linkGoogle()
+            case .x: await wallet.linkX()
+            case .email: nil
+            }
             working = nil
             if let result, result.kind != .cancelled { problem = result }
         }

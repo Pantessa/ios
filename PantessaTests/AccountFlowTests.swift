@@ -50,7 +50,7 @@ private final class FakeWallet: NativeSignIn {
         return Dictionary(uniqueKeysWithValues: (components.queryItems ?? []).map { ($0.name, $0.value ?? "") })
     }
 
-    @Test(arguments: [(SignInMethod.apple, "apple"), (.google, "google"), (.email, "email")])
+    @Test(arguments: [(SignInMethod.apple, "apple"), (.google, "google"), (.x, "x"), (.email, "email")])
     func aProviderButtonAddsStart(method: SignInMethod, value: String) {
         let url = attempt.pageURL(base: base, deviceName: "iPhone", start: method)
         #expect(url.path == "/app/connect")
@@ -68,7 +68,7 @@ private final class FakeWallet: NativeSignIn {
     }
 
     @Test func theProvidersComeInTheAgreedOrder() {
-        #expect(SignInMethod.allCases == [.apple, .google, .email])
+        #expect(SignInMethod.allCases == [.apple, .google, .x, .email])
     }
 }
 
