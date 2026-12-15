@@ -65,8 +65,8 @@ enum PlanRunWords {
         if !done.isEmpty { out.append(went(done) + "; the \(noun(reading.kind)) did not.") }
         if let leaves = reading.leaves {
             out.append(leaves.place == nil
-                ? "Your \(leaves.human) \(leaves.symbol) is still in your wallet; only the network fee was spent."
-                : "Your \(leaves.line) has not moved; only the network fee was spent.")
+                ? "\(capital(yours(leaves))) is still in your wallet; only the network fee was spent."
+                : "\(capital(yours(leaves))) has not moved; only the network fee was spent.")
         } else {
             out.append("No money moved; only the network fee was spent.")
         }
@@ -86,7 +86,7 @@ enum PlanRunWords {
         let name = "The \(noun(reading.kind))"
         let may = sent ? "may have gone through" : "may still go through"
         if let leaves = reading.leaves {
-            out.append("\(name) \(may), and your \(leaves.line) \(sent ? "may have moved" : "may move").")
+            out.append("\(name) \(may), and \(yours(leaves)) \(sent ? "may have moved" : "may move").")
         } else if reading.kind == .approve {
             out.append("\(name) \(may). It moves no money by itself.")
         } else {
@@ -107,9 +107,28 @@ enum PlanRunWords {
     }
 
     /// What the wallet has because of the steps that landed: "You now have 0.01 WETH."
+    /// A step whose bytes carry no amount (a withdraw of everything) says nothing here:
+    /// the phone did not read how much arrived.
     private static func arrivals(_ done: [PlanStep]) -> [String] {
-        done.compactMap { step in step.reading.arrives.map { "You now have \($0.line)." } }
+        done.compactMap { step in
+            guard let arrives = step.reading.arrives, hasAmount(arrives) else { return nil }
+            return "You now have \(arrives.line)."
+        }
     }
+
+    /// "your 50 USDC in Morpho" · "all your USDC in Morpho". A reading with an amount is a
+    /// number and a symbol; one without (the bytes carry shares, not an amount) is already
+    /// in words that say whose it is, so "your" is not said twice.
+    private static func yours(_ money: PlanMoney) -> String {
+        hasAmount(money) ? "your \(money.line)" : money.line
+    }
+
+    private static func hasAmount(_ money: PlanMoney) -> Bool {
+        guard let first = money.human.unicodeScalars.first else { return false }
+        return ("0"..."9").contains(first)
+    }
+
+    private static func capital(_ text: String) -> String { text.prefix(1).uppercased() + text.dropFirst() }
 
     /// What each landed approval allows, read from its own bytes.
     private static func allowances(_ done: [PlanStep], in plan: Plan, alone: Bool) -> [String] {

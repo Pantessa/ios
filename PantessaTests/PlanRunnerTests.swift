@@ -1112,6 +1112,22 @@ private enum Real {
                                        wallet: Hand.wallet, facts: facts)
     }
 
+    /// "Withdraw 20 USDC from Morpho", or all of it (a step whose bytes carry shares, so
+    /// its reading says "all your USDC" and no amount).
+    static func withdraw(all: Bool = false) throws -> Plan {
+        let market = MorphoPins.usdc
+        var facts = PlanFacts()
+        facts.eth = 4_213_000_000_000_000
+        facts.balances[market.token] = 0
+        facts.allowances[PlanFacts.allowanceKey(token: market.token, spender: MorphoPins.singleton)] = 0
+        facts.positions[PlanFacts.positionKey(app: MorphoPins.app, market: nil, token: market.token)] = 50_250_000
+        facts.positions[PlanFacts.positionKey(app: MorphoPins.app, market: market.id, token: market.token)] = 50_250_000
+        facts.positions[MorphoRecipe.sharesKey(market)] = 48_000_000_000_000
+        facts.positions[MorphoRecipe.liquidityKey(market)] = 100_000_000_000
+        return try MorphoRecipe().plan(for: PlanWords.wish(.withdraw, app: MorphoPins.app, token: "USDC", amount: all ? .all : .exact("20")),
+                                       wallet: Hand.wallet, facts: facts)
+    }
+
     static func wrap() throws -> Plan {
         var facts = PlanFacts()
         facts.eth = 40_000_000_000_000_000
@@ -1122,6 +1138,62 @@ private enum Real {
 }
 
 extension PlanRunnerTests {
+    @Test func aRealWithdrawIsOneSendBehindTheRealDoor() async throws {
+        let rig = RealRig(try Real.withdraw())
+        #expect(rig.plan.steps.map(\.reading.kind) == [.withdraw])
+        await rig.runner.sign()
+        #expect(rig.signer.sent == rig.plan.steps.map(\.tx))
+        #expect(rig.auth.box.reasons == ["Withdraw 20 USDC from Morpho"])
+        #expect(rig.receipt?.line == "Withdraw 20 USDC from Morpho")
+        #expect(rig.receipt?.hashes.count == 1)
+        #expect(rig.kept.count == 1)
+        #expect(rig.hold.marker == nil)
+    }
+
+    @Test func aRealWithdrawRejectedOrUnseenSaysWhereTheMoneyIs() async throws {
+        let rejected = RealRig(try Real.withdraw())
+        rejected.receipts.box.answers = [.rejected]
+        await rejected.runner.sign()
+        #expect(rejected.failure == PlanFailure(step: 0, sentence: "The network rejected the withdrawal.",
+                                                money: "Your 20 USDC in Morpho has not moved; only the network fee was spent."))
+
+        let unseen = RealRig(try Real.withdraw())
+        unseen.receipts.box.answers = [.unconfirmed]
+        await unseen.runner.sign()
+        #expect(unseen.failure?.money == "The withdrawal may have gone through, and your 20 USDC in Morpho may have moved. Look at Activity on the Wallet tab before you try again.")
+    }
+
+    /// A withdraw of everything carries shares, not an amount: its reading says "all your
+    /// USDC", and a sentence made from it must not say "your" twice or name an amount the
+    /// phone did not read out of the bytes.
+    @Test func aRealWithdrawOfEverythingSaysAllYourAndNoAmount() async throws {
+        let plan = try Real.withdraw(all: true)
+        #expect(plan.steps[0].reading.leaves?.line == "all your USDC in Morpho")
+
+        let done = RealRig(plan)
+        await done.runner.sign()
+        #expect(done.signer.sent == plan.steps.map(\.tx))
+        #expect(done.receipt?.hashes.count == 1)
+
+        let rejected = RealRig(plan)
+        rejected.receipts.box.answers = [.rejected]
+        await rejected.runner.sign()
+        #expect(rejected.failure == PlanFailure(step: 0, sentence: "The network rejected the withdrawal.",
+                                                money: "All your USDC in Morpho has not moved; only the network fee was spent."))
+
+        // The wallet's answer lost: the sentence the runner would say.
+        #expect(PlanRunWords.unseen(plan, landed: 0, step: 0, sent: false)
+            == "The withdrawal may still go through, and all your USDC in Morpho may move. Look at Activity on the Wallet tab before you try again.")
+
+        let unseen = RealRig(plan)
+        unseen.receipts.box.answers = [.unconfirmed]
+        await unseen.runner.sign()
+        #expect(unseen.failure?.money == "The withdrawal may have gone through, and all your USDC in Morpho may have moved. Look at Activity on the Wallet tab before you try again.")
+
+        // Said about a step that landed (no plan today has a step after it): no amount.
+        #expect(PlanRunWords.stopped(plan, landed: 1) == "The first step went through and nothing else was sent.")
+    }
+
     @Test func aRealWrapIsOneSend() async throws {
         let rig = RealRig(try Real.wrap())
         #expect(rig.plan.steps.map(\.reading.kind) == [.wrap])
@@ -1313,6 +1385,16 @@ extension PlanRunnerTests {
         #expect(Set(receipt.hashes).count == 2)
         #expect(receipt.hashes.allSatisfy(EvmRPC.isHash))
         #expect(kept() == [receipt])
+    }
+
+    @Test func theStandInsSlowRunIsTheSameRunOnlySlower() async throws {
+        let (runner, kept) = demo(.slow, try Real.wrap())
+        let start = Date()
+        await runner.sign()
+        guard case .done(let receipt) = runner.phase else { Issue.record("not done: \(runner.phase)"); return }
+        #expect(receipt.hashes.count == 1)
+        #expect(kept() == [receipt])
+        #expect(Date().timeIntervalSince(start) > 3)
     }
 
     @Test func theStandInsRevertStopsOnTheLastStep() async throws {
