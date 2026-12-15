@@ -168,8 +168,9 @@ struct PlanMorphoTests {
             for address in [market.loanToken, market.collateralToken, market.oracle, market.irm] {
                 #expect(StrictASCII.address(address) == address, "lowercase and whole: \(address)")
             }
-            #expect(PinnedBase.tradeToken(market.token)?.address == market.loanToken)
-            #expect(PinnedBase.tradeToken(market.token)?.decimals == market.decimals)
+            // The door finds an approval's token this way (lane guard): the same address.
+            #expect(PinnedBase.swapToken(market.token)?.address == market.loanToken)
+            #expect(PinnedBase.swapToken(market.token)?.decimals == market.decimals)
             #expect(market.read == "2026-12-15")
             #expect(MorphoPins.market(token: market.token.lowercased()) == market)
             #expect(MorphoPins.market(id: market.id.uppercased().replacingOccurrences(of: "0X", with: "0x")) == market)
@@ -805,6 +806,8 @@ struct PlanMorphoTests {
             #expect((1...2).contains(plan.steps.count))
             #expect(StrictASCII.address(plan.wallet) == plan.wallet)
             #expect(!plan.line.isEmpty)
+            // The door itself: it would confirm this plan, and this is what Face ID says.
+            let said = try #require(SendGuard.sentence(for: plan), "\(wish.words)")
             let last = try #require(plan.steps.last)
             #expect(last.reading.kind == (wish.verb == .supply ? .supply : .withdraw))
             let moved = try #require(last.reading.leaves)
@@ -831,8 +834,9 @@ struct PlanMorphoTests {
             if moved.atoms.isEmpty {
                 #expect(wish.verb == .withdraw && wish.amount == .all)
                 #expect(moved.human == "all your")
-                #expect(PlanWords.sentence(wish.verb, app: wish.app, token: moved.symbol, amount: .exact(moved.human)) == "Withdraw all your \(wish.token) from Morpho")
+                #expect(said == "Withdraw all your \(wish.token) from Morpho")
             } else {
+                #expect(said == plan.line)
                 #expect(plan.leaves == last.reading.leaves)
                 #expect(plan.arrives == last.reading.arrives)
                 // The sentence Face ID says, made the door's way, is the plan's own line.
@@ -844,6 +848,58 @@ struct PlanMorphoTests {
         #expect(small.line == "Lend 0.123456789012345678 WETH on Morpho")
         #expect(small.leaves == PlanMoney(symbol: "WETH", human: "0.123456789012345678", atoms: "123456789012345678"))
         #expect(small.steps.map(\.title) == ["Let Morpho take 0.123456789012345678 WETH", "Lend 0.123456789012345678 WETH"])
+    }
+
+    /// The door itself, with a Face ID that passes: one confirmation, then a permit for each
+    /// step in order, each for exactly the bytes the recipe built. Nothing is sent.
+    @Test func theDoorGivesAPermitForEachStepTheRecipeBuilt() async throws {
+        let rich = facts(balance: 120_000_000, supplied: 50_250_000, shares: dec(Recorded.usdcShares))
+        let wishes = [
+            lend("50"),
+            takeBack("20"),
+            PlanWords.wish(.withdraw, app: "morpho", token: "USDC", amount: .all),
+        ]
+        for wish in wishes {
+            let plan = try recipe.plan(for: wish, wallet: wallet, facts: rich)
+            let confirmation = try await SendGuard.confirm(plan, authenticator: FakeAuthenticator())
+            for step in plan.steps {
+                let permit = try SendGuard.issue(forStep: step.id, of: plan, confirmation: confirmation)
+                #expect(permit.tx == step.tx, "\(wish.words), step \(step.id)")
+            }
+            // A step is signed once.
+            #expect(throws: PlanGuardError.self) { try SendGuard.issue(forStep: 0, of: plan, confirmation: confirmation) }
+        }
+        // A plan whose bytes changed after the confirmation is a different plan.
+        let all = PlanWords.wish(.withdraw, app: "morpho", token: "USDC", amount: .all)
+        let confirmed = try recipe.plan(for: all, wallet: wallet, facts: rich)
+        let confirmation = try await SendGuard.confirm(confirmed, authenticator: FakeAuthenticator())
+        let other = try recipe.plan(for: all, wallet: wallet, facts: facts(supplied: 50_250_000, shares: dec(Recorded.usdcShares) - 1))
+        #expect(other.steps[0].reading == confirmed.steps[0].reading, "the same words on the card")
+        #expect(throws: PlanGuardError.refused(SendGuard.planChanged)) { try SendGuard.issue(forStep: 0, of: other, confirmation: confirmation) }
+        SendGuard.end(confirmation)
+    }
+
+    /// The whole way a stand-in launch goes: the app's own chain (lane guard's sample for a
+    /// stand-in), the maker, the door. A test process runs on a stand-in.
+    @Test func aStandInLendsThroughTheAppsOwnChainAndTheDoor() async throws {
+        guard Features.walletStandIn != nil else { return }
+        let sample = PlanChainDemo.sample
+        let usdc = try #require(sample.balances[PinnedBase.usdc])
+        #expect(usdc > 1_000_000 && sample.eth > 0)
+        let chain = PlanChain(source: sample)
+        let plan = try await PlanMaker.make(lend("1"), wallet: wallet, chain: chain).get()
+        #expect(plan.steps.map(\.reading.kind) == [.approve, .supply])
+        #expect(SendGuard.sentence(for: plan) == "Lend 1 USDC on Morpho")
+        let all = try await PlanMaker.make(PlanWords.wish(.supply, app: "morpho", token: "USDC", amount: .all), wallet: wallet, chain: chain).get()
+        #expect(all.leaves.atoms == PlanABI.digits(usdc))
+        // Nothing in Morpho unless the launch asked for the sample position.
+        if MorphoDemo.argument == nil {
+            let none = await PlanMaker.make(takeBack("1"), wallet: wallet, chain: chain)
+            #expect({ if case .failure(let refusal) = none { return refusal.code } else { return "" } }() == "morpho-no-position")
+        }
+        let empty = await PlanMaker.make(lend("1"), wallet: wallet, chain: PlanChain(source: PlanChainDemo.empty))
+        #expect({ if case .failure(let refusal) = empty { return refusal.code } else { return "" } }() == "morpho-balance")
+        #expect(await PlanMaker.make(lend("1"), wallet: wallet, chain: PlanChain(source: PlanChainDemo.unreachable)) == .failure(.offline))
     }
 
     // MARK: Rate
@@ -893,6 +949,24 @@ struct PlanMorphoTests {
         #expect(MorphoDemo.state(MorphoPins.usdc, argument: "other").supplyShares.isZero)
         #expect(MorphoDemo.state(MorphoPins.weth, argument: "sample").supplyShares.isZero)
         #expect(!MorphoDemo.state(MorphoPins.weth, argument: nil).lastUpdate.isZero)
+        #expect(MorphoDemo.rate(MorphoPins.usdc) == 0.052)
+        #expect(MorphoDemo.rate(MorphoPins.weth) == 0.0184)
+    }
+
+    /// The app's own chain with a stand-in wallet: the position and the rate are the
+    /// recipe's sample and nothing is read. (A test process runs on a stand-in.)
+    @Test func aStandInOnTheAppsOwnChainReadsNothing() async throws {
+        guard Features.walletStandIn != nil else { return }
+        let state = try await MorphoRecipe.state(of: MorphoPins.usdc, wallet: wallet, chain: PlanChain.live)
+        #expect(state == MorphoDemo.state(MorphoPins.usdc, argument: MorphoDemo.argument))
+        #expect(await recipe.rate(for: lend("50"), chain: PlanChain.live) == 0.052)
+        #expect(await recipe.rate(for: lend("1", "WETH"), chain: PlanChain.live) == 0.0184)
+        #expect(await recipe.rate(for: lend("1", "DAI"), chain: PlanChain.live) == nil)
+        // The sample position makes both withdraws.
+        let sample = MorphoDemo.state(MorphoPins.usdc, argument: "sample")
+        let held = facts(supplied: try #require(sample.supplied.atoms), shares: try #require(sample.supplyShares.atoms), liquidity: try #require(sample.liquidity.atoms))
+        #expect(try recipe.plan(for: PlanWords.wish(.withdraw, app: "morpho", token: "USDC", amount: .all), wallet: wallet, facts: held).line == "Withdraw 50.25 USDC from Morpho")
+        #expect(try recipe.plan(for: takeBack("20"), wallet: wallet, facts: held).line == "Withdraw 20 USDC from Morpho")
     }
     #endif
 }

@@ -119,6 +119,22 @@ private func refused<T>(_ body: () async throws -> T) async -> String? {
         #expect(reply(long) == nil)
     }
 
+    /// What the two public nodes sent back on 2026-12-15, asked by hand with the same
+    /// request bodies (`PlanNode.body`): `balanceOf` on WETH, `eth_getBalance`, a view
+    /// call returning a string, and `eth_blockNumber`. Both nodes answer in these shapes.
+    @Test func theRepliesTheNodesReallySendAreRead() throws {
+        func result(_ json: String) throws -> String { try PlanNode.result(in: Data(json.utf8), status: 200) }
+        let word = try result(#"{"jsonrpc":"2.0","id":1,"result":"0x00000000000000000000000000000000000000000000133124a9ab8df123d063"}"#)
+        #expect(PlanTwoNodes.word(word) == Atoms.parse("90631495465417580990563"))
+        let quantity = try result(#"{"jsonrpc":"2.0","id":1,"result":"0x3d706b4706d9f8616bb1"}"#)
+        #expect(PlanTwoNodes.quantity(quantity) == Atoms.parse("290138120946122477366193"))
+        let symbol = try result(#"{"jsonrpc":"2.0","id":1,"result":"0x000000000000000000000000000000000000000000000000000000000000002000000000000000000000000000000000000000000000000000000000000000045745544800000000000000000000000000000000000000000000000000000000"}"#)
+        #expect(PlanTwoNodes.bytes(symbol)?.utf8.count == 2 + 192)
+        #expect(PlanTwoNodes.word(symbol) == nil) // three words are not a balance
+        let height = try result(#"{"jsonrpc":"2.0","id":1,"result":"0x4394ba9"}"#)
+        #expect(PlanTwoNodes.height(height) == 70_863_785)
+    }
+
     @Test func theStrictReadersOfAResult() {
         #expect(PlanTwoNodes.quantity("0x0") == 0)
         #expect(PlanTwoNodes.quantity("0xb1a2bc2ec50000") == 50_000_000_000_000_000)
