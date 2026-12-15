@@ -23,19 +23,47 @@ private func approveData(spender: String = morpho, amount: String = word("7270e0
     "0x095ea7b3" + word(String(spender.dropFirst(2))) + amount
 }
 
-/// Two small readers: a wrap on the pinned WETH, and a "supply" that is for the wallet.
+/// "0.01", "120": atoms as a person writes them.
+private func human(_ atoms: Decimal, decimals: Int) -> String {
+    var value = atoms / pow(10, decimals)
+    return NSDecimalString(&value, Locale(identifier: "en_US_POSIX"))
+}
+
+/// Two small readers of a transaction (a wrap on the pinned WETH, and a "supply" that is
+/// for the wallet), and a small reader of a sentence, standing in for `PlanReader`:
+/// "wrap N eth", "lend N usdc on morpho", "lend all my usdc on morpho",
+/// "withdraw N usdc from morpho". Anything else is loose words.
 private let recipes = PlanWire.Recipes(
     wish: { tx, wallet in
         if tx.to == PinnedBase.weth, tx.data == "0xd0e30db0", let value = StrictASCII.value(tx.value), value.atoms > 0 {
-            return PlanWish(verb: .wrap, app: PlanWish.wrapped, token: "ETH", amount: .exact(value.canonical), words: "THE RECIPE'S WORDS")
+            return PlanWish(verb: .wrap, app: PlanWish.wrapped, token: "ETH", amount: .exact(human(value.atoms, decimals: 18)), words: "THE RECIPE'S WORDS")
         }
         if tx.to == morpho, let reader = ABIReader(tx.data), reader.selector == "5ac1e5e5", let args = reader.args,
-           args.byteCount == 64, args.address(1) == wallet, let atoms = args.uint(0), StrictASCII.value(tx.value)?.atoms == 0 {
-            return PlanWish(verb: .supply, app: "morpho", token: "USDC", amount: .exact(atoms), words: "THE RECIPE'S WORDS")
+           args.byteCount == 64, args.address(1) == wallet, let atoms = Atoms.parse(args.uint(0)), StrictASCII.value(tx.value)?.atoms == 0 {
+            return PlanWish(verb: .supply, app: "morpho", token: "USDC", amount: .exact(human(atoms, decimals: 6)), words: "THE RECIPE'S WORDS")
         }
         return nil
     },
-    takes: { _ in true }
+    takes: { _ in true },
+    says: { sentence in
+        let words = sentence.lowercased().split(separator: " ").map(String.init)
+        func amount(_ text: String) -> PlanWish.Amount? {
+            Decimal(string: text) != nil && text.allSatisfy({ $0.isNumber || $0 == "." }) ? .exact(text) : nil
+        }
+        if words.count == 3, words[0] == "wrap", words[2] == "eth", let much = amount(words[1]) {
+            return PlanWish(verb: .wrap, app: PlanWish.wrapped, token: "ETH", amount: much, words: sentence)
+        }
+        if words.count == 5, words[0] == "lend", words[2] == "usdc", words[3] == "on", words[4] == "morpho", let much = amount(words[1]) {
+            return PlanWish(verb: .supply, app: "morpho", token: "USDC", amount: much, words: sentence)
+        }
+        if words == ["lend", "all", "my", "usdc", "on", "morpho"] {
+            return PlanWish(verb: .supply, app: "morpho", token: "USDC", amount: .all, words: sentence)
+        }
+        if words.count == 5, words[0] == "withdraw", words[2] == "usdc", words[3] == "from", words[4] == "morpho", let much = amount(words[1]) {
+            return PlanWish(verb: .withdraw, app: "morpho", token: "USDC", amount: much, words: sentence)
+        }
+        return nil
+    }
 )
 
 private func tx(to: String = PinnedBase.weth, data: String? = "0xd0e30db0", value: Any? = "10000000000000000", chainId: Any? = 8453) -> [String: Any] {
@@ -71,8 +99,8 @@ private func parsed(_ object: [String: Any]) -> [String: Any] {
     return try! JSONSerialization.jsonObject(with: data) as! [String: Any]
 }
 
-private func wish(_ object: [String: Any], wallet: String? = me, words: String = typed) -> PlanWish? {
-    PlanWire.wish(in: parsed(object), wallet: wallet, words: words, recipes: recipes)
+private func wish(_ object: [String: Any], wallet: String? = me, words: String = typed, pressed: String? = nil) -> PlanWish? {
+    PlanWire.wish(in: parsed(object), wallet: wallet, words: words, pressed: pressed, recipes: recipes)
 }
 
 private func json(_ text: String) -> [String: Any] {
@@ -88,28 +116,59 @@ struct PlanWireTests {}
 extension PlanWireTests {
 @Suite("Plan wire: what becomes a wish")
 struct Wishes {
-    @Test func oneTransactionARecipeReadsIsAWishInThePersonsOwnWords() throws {
+    @Test func oneTransactionARecipeReadsIsAWishInThePhonesOwnWords() throws {
         let read = try #require(wish(single(tx())))
         #expect(read.verb == .wrap)
         #expect(read.app == PlanWish.wrapped)
         #expect(read.token == "ETH")
-        #expect(read.amount == .exact("10000000000000000"))
+        #expect(read.amount == .exact("0.01"))
         #expect(read.chainId == WalletChain.base)
-        // The words are the person's: never the recipe's, never the site's.
-        #expect(read.words == typed)
+        // Loose words do not say what the wish does, so they are not its words (security
+        // M3): the words are the phone's own sentence. Never the recipe's, never the site's.
+        #expect(read.words == "Wrap 0.01 ETH")
+        #expect(read.words == PlanWords.sentence(.wrap, app: PlanWish.wrapped, token: "ETH", amount: .exact("0.01")))
+    }
+
+    @Test func theTypedWordsAreKeptWhenThePhonesOwnReaderReadsThemAsThisSameWish() {
+        #expect(wish(single(tx()), words: "wrap 0.01 eth")?.words == "wrap 0.01 eth")
+        #expect(wish(single(tx()), words: "  Wrap 0.01 ETH \n")?.words == "Wrap 0.01 ETH")
+        // The same number written another way is the same wish.
+        #expect(wish(single(tx()), words: "wrap 0.010 eth")?.words == "wrap 0.010 eth")
+        #expect(wish(chain([approval, supply]), words: "lend 120 usdc on morpho")?.words == "lend 120 usdc on morpho")
+        #expect(wish(chain([approval, supply]), words: "lend 120.0 usdc on morpho")?.amount == .exact("120"))
+    }
+
+    @Test func allTypedWhereTheSiteWroteTheBalanceOutIsAllReadFromTheChainByThePhone() throws {
+        let read = try #require(wish(chain([approval, supply]), words: "lend all my usdc on morpho"))
+        #expect(read.amount == .all)
+        #expect(read.words == "lend all my usdc on morpho")
+        #expect(read.verb == .supply && read.app == "morpho" && read.token == "USDC")
+    }
+
+    @Test func aPressedChoiceIsCheckedAndIsNeverTheWords() throws {
+        // The person typed a question, then pressed a choice the site wrote.
+        let read = try #require(wish(chain([approval, supply]), words: "what can I do with my USDC?", pressed: "Lend 120 USDC on Morpho"))
+        #expect(read.words == "Lend 120 USDC on Morpho")
+        #expect(read.words == PlanWords.sentence(.supply, app: "morpho", token: "USDC", amount: .exact("120")))
+        // A choice of loose words: still the phone's sentence, never the choice's.
+        #expect(wish(chain([approval, supply]), words: "what can I do with my USDC?", pressed: "Yes, the first one")?.words == "Lend 120 USDC on Morpho")
+        // An older typed sentence is not this turn's question: it is neither checked nor kept.
+        #expect(wish(chain([approval, supply]), words: "wrap 0.5 eth", pressed: "Lend 120 USDC on Morpho")?.words == "Lend 120 USDC on Morpho")
+        // "all" pressed does not change the amount the phone read: only typed words do.
+        #expect(wish(chain([approval, supply]), words: "hello", pressed: "lend all my usdc on morpho")?.amount == .exact("120"))
     }
 
     @Test func theDocumentedWrapAnswerReadsAsItArrives() throws {
         let object = json(#"{"reply":"…","txRequest":{"to":"0x4200000000000000000000000000000000000006","data":"0xd0e30db0","value":"10000000000000000","chainId":8453,"action":"wrap"},"guardrails":{"ok":true,"valueUsd":31,"checks":[]},"buildPath":"native-wrap"}"#)
-        #expect(PlanWire.wish(in: object, wallet: me, words: "I want my ETH as WETH", recipes: recipes)?.words == "I want my ETH as WETH")
+        #expect(PlanWire.wish(in: object, wallet: me, words: "I want my ETH as WETH", recipes: recipes)?.words == "Wrap 0.01 ETH")
     }
 
     @Test func anApprovalAndTheStepAfterItAreOneWishAndTheApprovalIsDropped() throws {
         let read = try #require(wish(chain([approval, supply])))
         #expect(read.verb == .supply)
         #expect(read.app == "morpho")
-        #expect(read.amount == .exact("120000000"))
-        #expect(read.words == typed)
+        #expect(read.amount == .exact("120"))
+        #expect(read.words == "Lend 120 USDC on Morpho")
     }
 
     @Test func upToFourStepsAreReadWhenAllButOneArePlainExactApprovals() {
@@ -123,10 +182,6 @@ struct Wishes {
         for theirs in ["SITE", "THE RECIPE'S WORDS", "0x", morpho, "5ac1e5e5", "095ea7b3"] {
             #expect(!kept.contains(theirs), "\(theirs)")
         }
-    }
-
-    @Test func theWordsAreTrimmedAndOtherwiseExactlyAsTyped() {
-        #expect(wish(single(tx()), words: "  Wrap a little ETH \n")?.words == "Wrap a little ETH")
     }
 
     @Test func theWalletIsReadStrictlyAndInAnyCase() {
@@ -337,15 +392,51 @@ struct Refusals {
         #expect(wish(["txChain": ["steps": [step(tx())] + [NSNull()]] as [String: Any]]) == nil)
     }
 
+    @Test func typedWordsThatReadAsADifferentWishRefuseTheAnswer() {
+        // Security L6: the phone's own reader says what was asked, and the site built
+        // something else. The answer is wrong, so there is no card for it.
+        #expect(wish(single(tx()), words: "wrap 0.5 eth") == nil)
+        #expect(wish(single(tx()), words: "wrap 0.011 eth") == nil)
+        #expect(wish(chain([approval, supply]), words: "lend 50 usdc on morpho") == nil)
+        #expect(wish(chain([approval, supply]), words: "lend 12 usdc on morpho") == nil)
+        #expect(wish(chain([approval, supply]), words: "withdraw 120 usdc from morpho") == nil)
+        #expect(wish(chain([approval, supply]), words: "wrap 120 eth") == nil)
+        #expect(wish(single(tx()), words: "lend 0.01 usdc on morpho") == nil)
+    }
+
+    @Test func aPressedChoiceThatReadsAsADifferentWishRefusesTheAnswer() {
+        #expect(wish(chain([approval, supply]), words: "what can I do?", pressed: "Lend 50 USDC on Morpho") == nil)
+        #expect(wish(chain([approval, supply]), words: "what can I do?", pressed: "Withdraw 120 USDC from Morpho") == nil)
+        // Even when older typed words happen to agree: this turn's question is the choice.
+        #expect(wish(chain([approval, supply]), words: "lend 120 usdc on morpho", pressed: "Lend 50 USDC on Morpho") == nil)
+    }
+
+    @Test func anExactAmountSaidWhereAllWasBuiltDoesNotAgree() {
+        func said(_ verb: PlanWish.Verb, _ amount: PlanWish.Amount, app: String = "morpho", token: String = "USDC") -> PlanWish {
+            PlanWish(verb: verb, app: app, token: token, amount: amount, words: "")
+        }
+        #expect(PlanWire.agree(said: said(.withdraw, .exact("20")), built: said(.withdraw, .all)) == false)
+        #expect(PlanWire.agree(said: said(.withdraw, .all), built: said(.withdraw, .all)))
+        #expect(PlanWire.agree(said: said(.withdraw, .all), built: said(.withdraw, .exact("20"))))
+        #expect(PlanWire.agree(said: said(.supply, .exact("50")), built: said(.supply, .exact("50.00"))))
+        #expect(PlanWire.agree(said: said(.supply, .exact("50")), built: said(.supply, .exact("5000"))) == false)
+        #expect(PlanWire.agree(said: said(.supply, .exact("50")), built: said(.supply, .exact("50"), token: "WETH")) == false)
+        #expect(PlanWire.agree(said: said(.supply, .exact("50")), built: said(.supply, .exact("50"), app: "aave")) == false)
+        #expect(PlanWire.agree(said: said(.supply, .exact("50")), built: said(.withdraw, .exact("50"))) == false)
+        // An amount that is not plain digits agrees with nothing.
+        #expect(PlanWire.agree(said: said(.supply, .exact("5e1")), built: said(.supply, .exact("50"))) == false)
+        #expect(PlanWire.agree(said: said(.supply, .exact("٥٠")), built: said(.supply, .exact("50"))) == false)
+    }
+
     @Test func aWishNoRecipeOfThePhoneTakesIsRefused() {
-        let none = PlanWire.Recipes(wish: recipes.wish, takes: { _ in false })
+        let none = PlanWire.Recipes(wish: recipes.wish, takes: { _ in false }, says: recipes.says)
         #expect(PlanWire.wish(in: parsed(single(tx())), wallet: me, words: typed, recipes: none) == nil)
         // A wish for another chain, whatever read it.
         let elsewhere = PlanWire.Recipes(wish: { tx, wallet in
             var wish = recipes.wish(tx, wallet)
             wish?.chainId = 1
             return wish
-        }, takes: { _ in true })
+        }, takes: { _ in true }, says: recipes.says)
         #expect(PlanWire.wish(in: parsed(single(tx())), wallet: me, words: typed, recipes: elsewhere) == nil)
     }
 }
@@ -364,13 +455,16 @@ extension PlanWireTests {
 @Suite("Plan wire: through the phone's own recipes")
 struct Phone {
     @Test func aWrapAnswerIsAWrapWishAndNothingOfTheTransactionIsKept() throws {
-        let answer = try #require(TalkAnswer.read(try fixture("wrap"), wallet: me, typed: "I want my ETH as WETH"))
+        // Loose words, which the phone's own reader does not read.
+        #expect(PlanReader.read("I want my ETH as WETH, the wrapped kind") == nil)
+        let answer = try #require(TalkAnswer.read(try fixture("wrap"), wallet: me, typed: "I want my ETH as WETH, the wrapped kind"))
         let wish = try #require(answer.wish)
         #expect(wish.verb == .wrap)
         #expect(wish.app == PlanWish.wrapped)
         #expect(wish.token == "ETH")
         #expect(wish.amount == .exact("0.01"))
-        #expect(wish.words == "I want my ETH as WETH")
+        // So the words are the phone's own sentence for what the wish does (security M3).
+        #expect(wish.words == "Wrap 0.01 ETH")
         #expect(PlanRecipes.recipe(for: wish) != nil)
         // The fact that something came to sign is still kept, and nothing of the thing.
         #expect(answer.site == .transaction)
@@ -405,10 +499,43 @@ struct Phone {
         #expect(wish.app == "morpho")
         #expect(wish.token == "USDC")
         #expect(wish.amount == .exact("120"))
-        #expect(wish.words == typed)
+        #expect(PlanReader.read(typed) == nil)
+        #expect(wish.words == "Lend 120 USDC on Morpho")
         #expect(PlanRecipes.recipe(for: wish) != nil)
         let kept = String(describing: answer.wish)
-        #expect(!kept.contains("0x") && !kept.contains("Approve") && !kept.contains("Lend 120 USDC on Morpho"))
+        // (The phone's own sentence happens to read like the site's summary. It is the phone's.)
+        #expect(!kept.contains("0x") && !kept.contains("Approve") && !kept.contains("Two steps") && !kept.contains("native-"))
+    }
+
+    @Test func wordsThePhonesOwnReaderReadsAreKeptOnlyWhenTheySayThisSameWish() throws {
+        // Security M3 and L6, through lane say's real reader and the real recipes.
+        let wrap = try fixture("wrap")
+        let lend = try fixture("lend")
+        func wish(_ data: Data, _ typed: String, pressed: String? = nil) -> PlanWish? {
+            TalkAnswer.read(data, wallet: me, typed: typed, pressed: pressed)?.wish
+        }
+        // Every sentence here is one the reader reads.
+        for sentence in ["wrap 0.01 eth", "Wrap 0.5 ETH", "lend 120 usdc on morpho", "Lend 50 USDC on Morpho",
+                         "lend all my usdc on morpho", "withdraw 120 usdc from morpho"] {
+            #expect(PlanReader.read(sentence) != nil, "\(sentence)")
+        }
+        // The same wish: the person's words, as typed.
+        #expect(wish(wrap, "wrap 0.01 eth")?.words == "wrap 0.01 eth")
+        #expect(wish(lend, "lend 120 usdc on morpho")?.words == "lend 120 usdc on morpho")
+        // A different amount, verb or app: no card.
+        #expect(wish(wrap, "Wrap 0.5 ETH") == nil)
+        #expect(wish(lend, "Lend 50 USDC on Morpho") == nil)
+        #expect(wish(lend, "withdraw 120 usdc from morpho") == nil)
+        #expect(wish(lend, "wrap 0.01 eth") == nil)
+        #expect(wish(wrap, "lend 120 usdc on morpho") == nil)
+        // "all", typed: the phone reads how much from the chain itself.
+        let all = try #require(wish(lend, "lend all my usdc on morpho"))
+        #expect(all.amount == .all)
+        #expect(all.words == "lend all my usdc on morpho")
+        // A pressed choice: checked, and never the words.
+        #expect(wish(lend, "what can I do with my USDC?", pressed: "Lend 120 USDC on Morpho")?.words == "Lend 120 USDC on Morpho")
+        #expect(wish(lend, "what can I do with my USDC?", pressed: "Lend 5000 USDC on Morpho") == nil)
+        #expect(wish(lend, "what can I do with my USDC?", pressed: "The first one")?.words == "Lend 120 USDC on Morpho")
     }
 
     @Test func aLendBuiltForAnotherWalletIsNotAWish() throws {
@@ -580,9 +707,27 @@ struct Conversation {
         await settle(store)
         let wish = try #require(store.turns[0].answer?.wish)
         #expect(wish.verb == .wrap)
-        #expect(wish.words == "I want my ETH as WETH")
+        // Loose words: the phone's own sentence. Words the reader reads: the person's own.
+        #expect(wish.words == "Wrap 0.01 ETH")
         // The wallet the wish was read for is the one the turn carried.
         #expect((talk.bodies[0]["walletAddress"] as? String)?.lowercased() == me)
+    }
+
+    @Test func typedWordsThatSayThisSameWishAreThePlansWords() async throws {
+        let store = store(WireTalk([try fixture("wrap")]))
+        store.begin("wrap 0.01 eth")
+        await settle(store)
+        #expect(store.turns[0].answer?.wish?.words == "wrap 0.01 eth")
+    }
+
+    @Test func typedWordsThatSaySomethingElseGetTheHandOffAndNoCard() async throws {
+        let store = store(WireTalk([try fixture("wrap")]))
+        store.begin("wrap 0.5 eth")
+        await settle(store)
+        let answer = try #require(store.turns[0].answer)
+        #expect(answer.wish == nil)
+        #expect(answer.site == .transaction)
+        #expect(!store.hasPlan)
     }
 
     @Test func withNoWalletInTheTurnThereIsNoWish() async throws {
@@ -625,18 +770,35 @@ struct Conversation {
         #expect(store.ask(option.resume, typed: false))
         await settle(store)
         #expect(store.turns[1].asked == "Wrap 0.01 ETH")
-        // The site wrote the choice. The plan keeps what the person typed.
-        #expect(store.turns[1].answer?.wish?.words == "I want my ETH as WETH")
+        #expect(store.turns[1].typed == false)
+        // The site wrote the choice, and the typed words do not say what the plan does:
+        // the plan's words are the phone's own sentence (which here reads the same as the
+        // choice, because the choice agreed with what was built).
+        #expect(store.turns[1].answer?.wish?.words == PlanWords.sentence(.wrap, app: PlanWish.wrapped, token: "ETH", amount: .exact("0.01")))
         #expect(store.typedWords(for: store.turns[1].id) == "I want my ETH as WETH")
+        #expect(store.hasPlan)
     }
 
-    @Test func theWordsAreAsTypedWithoutTheMarketThePhoneAdded() async throws {
+    @Test func aPressedChoiceThatSaysAnotherAmountThanWasBuiltIsNoCard() async throws {
+        let clarify = Data(#"{"reply":"How much?","clarify":{"question":"How much?","options":[{"label":"0.5 ETH","resume":"Wrap 0.5 ETH"}]}}"#.utf8)
+        let store = store(WireTalk([clarify, try fixture("wrap")]))
+        store.begin("I want my ETH as WETH")
+        await settle(store)
+        let option = try #require(store.turns[0].answer?.clarify?.options.first)
+        #expect(store.ask(option.resume, typed: false))
+        await settle(store)
+        #expect(store.turns[1].answer?.wish == nil)
+        #expect(store.turns[1].answer?.site == .transaction)
+    }
+
+    @Test func theTypedWordsAreReadWithoutTheMarketThePhoneAdded() async throws {
         let talk = WireTalk([try fixture("wrap")])
         let store = store(talk, context: .market(symbol: "ETH", price: nil))
         store.begin("wrap a little of it")
         await settle(store)
         #expect(talk.bodies[0]["message"] as? String == "wrap a little of it (about ETH)")
-        #expect(store.turns[0].answer?.wish?.words == "wrap a little of it")
+        #expect(store.typedWords(for: store.turns[0].id) == "wrap a little of it")
+        #expect(store.turns[0].answer?.wish?.words == "Wrap 0.01 ETH")
     }
 
     @Test func whenThePlanIsDoneTheConversationGoesOn() async throws {
