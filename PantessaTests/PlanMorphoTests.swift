@@ -893,6 +893,24 @@ struct PlanMorphoTests {
         #expect(MorphoDemo.state(MorphoPins.usdc, argument: "other").supplyShares.isZero)
         #expect(MorphoDemo.state(MorphoPins.weth, argument: "sample").supplyShares.isZero)
         #expect(!MorphoDemo.state(MorphoPins.weth, argument: nil).lastUpdate.isZero)
+        #expect(MorphoDemo.rate(MorphoPins.usdc) == 0.052)
+        #expect(MorphoDemo.rate(MorphoPins.weth) == 0.0184)
+    }
+
+    /// The app's own chain with a stand-in wallet: the position and the rate are the
+    /// recipe's sample and nothing is read. (A test process runs on a stand-in.)
+    @Test func aStandInOnTheAppsOwnChainReadsNothing() async throws {
+        guard Features.walletStandIn != nil else { return }
+        let state = try await MorphoRecipe.state(of: MorphoPins.usdc, wallet: wallet, chain: PlanChain.live)
+        #expect(state == MorphoDemo.state(MorphoPins.usdc, argument: MorphoDemo.argument))
+        #expect(await recipe.rate(for: lend("50"), chain: PlanChain.live) == 0.052)
+        #expect(await recipe.rate(for: lend("1", "WETH"), chain: PlanChain.live) == 0.0184)
+        #expect(await recipe.rate(for: lend("1", "DAI"), chain: PlanChain.live) == nil)
+        // The sample position makes both withdraws.
+        let sample = MorphoDemo.state(MorphoPins.usdc, argument: "sample")
+        let held = facts(supplied: try #require(sample.supplied.atoms), shares: try #require(sample.supplyShares.atoms), liquidity: try #require(sample.liquidity.atoms))
+        #expect(try recipe.plan(for: PlanWords.wish(.withdraw, app: "morpho", token: "USDC", amount: .all), wallet: wallet, facts: held).line == "Withdraw 50.25 USDC from Morpho")
+        #expect(try recipe.plan(for: takeBack("20"), wallet: wallet, facts: held).line == "Withdraw 20 USDC from Morpho")
     }
     #endif
 }
