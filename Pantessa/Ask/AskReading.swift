@@ -47,8 +47,8 @@ struct AskReading: Equatable, Sendable {
     }
 
     /// What Go would do with these words right now. Nil when nothing is typed.
-    static func of(_ text: String, markets: AskMarkets = .bundled) -> AskReading? {
-        of(AskReader.read(text, markets: markets))
+    static func of(_ text: String, markets: AskMarkets = .bundled, offers: [PlanOffer] = PlanSay.offers) -> AskReading? {
+        of(AskReader.read(text, markets: markets, offers: offers))
     }
 
     static func of(_ command: AskCommand) -> AskReading? {
@@ -65,7 +65,17 @@ struct AskReading: Equatable, Sendable {
             return AskReading(kind: .app, line: line(send), detail: reviewDetail)
         case .go(let place):
             return AskReading(kind: .app, line: line(place), detail: nil)
+        case .wish(let wish):
+            // Squad ios-plan: the phone does it, as it does a swap. The same two lines.
+            return AskReading(kind: .app, line: line(wish), detail: reviewDetail)
         }
+    }
+
+    /// "Lend 50 USDC on Morpho on Base." · "Wrap 0.01 ETH on Base." The phone's own
+    /// sentence for the wish (`PlanWords`, the one the card shows), and where: a plan is
+    /// on Base whatever was typed, so the line says so before Go, as a swap's does.
+    static func line(_ wish: PlanWish) -> String {
+        "\(PlanWords.sentence(wish.verb, app: wish.app, token: wish.token, amount: wish.amount)) on Base."
     }
 
     static func line(_ trade: AskTrade) -> String {
