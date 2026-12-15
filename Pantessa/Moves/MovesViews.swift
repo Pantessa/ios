@@ -53,15 +53,19 @@ struct MoveSentence: View {
 
     var body: some View {
         Button(action: action) {
-            // Under the sentence at the largest text sizes, so neither is cut.
-            let row = typeSize.isAccessibilitySize
-                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
-                : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
-            row {
-                Text(move.title)
-                    .lineLimit(typeSize.isAccessibilitySize ? 4 : 2)
-                    .multilineTextAlignment(.leading)
-                InAppTag()
+            // Beside the sentence when both fit on one line; under it when they do not (a
+            // long sentence, a large text size), so neither is cut and nothing wraps around.
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(move.title).lineLimit(1)
+                    InAppTag()
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(move.title)
+                        .lineLimit(typeSize.isAccessibilitySize ? 4 : 2)
+                        .multilineTextAlignment(.leading)
+                    InAppTag()
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }

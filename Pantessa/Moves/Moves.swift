@@ -14,6 +14,8 @@ import Foundation
 //   lend       a holding on Base of a token a recipe lends, worth `leastUsd` or more:
 //              "Lend 120 USDC on Morpho". The amount is the holding rounded DOWN.
 //   withdraw   a position in an app a recipe can take back: "Withdraw all my USDC from Morpho".
+//              On the app's page, where the money is. An app the wallet has money in is
+//              listed on the Apps screen even when it is switched off (`appsHeld`).
 //   unwrap     WETH on Base, when a recipe unwraps: "Unwrap all my WETH".
 //   wrap       never a row. Nobody needs WETH for its own sake, and the swap sheet takes ETH.
 //   nothing    another chain, a token no recipe takes, dust, a token that only wears a
@@ -143,13 +145,17 @@ enum Moves {
 
     // MARK: The moves
 
-    /// What can be done with one holding, for that holding's page: lend it, unwrap it, and
-    /// take the same token back from an app to here. At most `most`.
-    static func forHolding(_ holding: MovesHolding, positions: [MovesPosition] = [],
-                           offers: [PlanOffer] = PlanRecipes.offers) -> [Move] {
-        guard holding.chainId == WalletChain.base else { return [] }
-        let back = positions.filter { $0.token == holding.symbol }.flatMap { withdraw($0, offers: offers) }
-        return capped(spend(holding, offers: offers) + back)
+    /// What can be done with one holding, for that holding's page: lend it, or unwrap it.
+    /// Only what spends THIS holding: what sits in an app is on the app's page. At most `most`.
+    static func forHolding(_ holding: MovesHolding, offers: [PlanOffer] = PlanRecipes.offers) -> [Move] {
+        capped(spend(holding, offers: offers))
+    }
+
+    /// The apps the wallet has something to take back from that are not among `on`, in the
+    /// catalog's order: money in an app is reason enough to list the app.
+    static func appsHeld(_ positions: [MovesPosition], on: [WalletApp], offers: [PlanOffer] = PlanRecipes.offers) -> [WalletApp] {
+        let held = Set(positions.filter { !withdraw($0, offers: offers).isEmpty }.map(\.app))
+        return AppCatalog.all.filter { held.contains($0.id) && !on.contains($0) }
     }
 
     /// What can be done through one app, for that app's page: lend what the wallet holds,
@@ -268,10 +274,12 @@ enum MovesActivity {
         AppText.line(receipt.words, max: 120) ?? AppText.line(receipt.line, max: 120) ?? "A plan"
     }
 
-    /// "Morpho · Base · Dec 15"
+    /// "Base · Dec 15". The app's name leads ("Morpho · Base · Dec 15") only when the
+    /// sentence does not already say it.
     static func detail(_ receipt: PlanReceipt) -> String {
         var parts: [String] = []
-        if receipt.app != PlanWish.wrapped { parts.append(PlanWords.appName(receipt.app)) }
+        let name = PlanWords.appName(receipt.app)
+        if receipt.app != PlanWish.wrapped, !title(receipt).lowercased().contains(name.lowercased()) { parts.append(name) }
         parts.append("Base")
         parts.append(receipt.date.formatted(Date.FormatStyle(locale: Locale(identifier: "en_US"), timeZone: .current).month(.abbreviated).day()))
         return parts.joined(separator: " \u{00B7} ")

@@ -29,6 +29,10 @@ final class MovesStore {
     private(set) var positions: [MovesPosition] = []
     private(set) var wallet: String?
 
+    /// The app's one read of the wallet (`WalletStore.forApp`), so the prompt's strip can
+    /// lead with a move without being handed the wallet. Weak: the app owns it.
+    @ObservationIgnored weak var walletStore: WalletStore?
+
     /// A read newer than this is not repeated.
     static let restFor: TimeInterval = 30
 
@@ -67,7 +71,8 @@ final class MovesStore {
         read = now()
     }
 
-    private func positions(for address: String?) -> [MovesPosition] {
+    /// What this wallet can take back from apps. Another wallet's is never given.
+    func positions(for address: String?) -> [MovesPosition] {
         guard let address, wallet?.lowercased() == address.lowercased() else { return [] }
         return positions
     }
@@ -75,7 +80,7 @@ final class MovesStore {
     /// The moves for one holding's page.
     func moves(forHolding id: String, in view: WalletView?, address: String?) -> [Move] {
         guard !offers.isEmpty, let view, let holding = Moves.holdings(in: view).first(where: { $0.id == id }) else { return [] }
-        return Moves.forHolding(holding, positions: positions(for: address), offers: offers)
+        return Moves.forHolding(holding, offers: offers)
     }
 
     /// The moves for one app's page.
@@ -84,6 +89,18 @@ final class MovesStore {
         // Holdings only from the view of THIS wallet.
         let holdings = view.flatMap { $0.address.lowercased() == address?.lowercased() ? Moves.holdings(in: $0) : nil } ?? []
         return Moves.forApp(app, holdings: holdings, positions: positions(for: address), offers: offers)
+    }
+
+    /// The moves that lead an app's sentences in the prompt's strip: for the wallet the
+    /// app is reading now. Nothing until that wallet has been read.
+    func moves(leading app: String) -> [Move] {
+        guard let view = walletStore?.view else { return [] }
+        return moves(forApp: app, in: view, address: view.address)
+    }
+
+    /// Apps this wallet has money in that are switched off: the Apps screen lists them too.
+    func appsHeld(for address: String?, on: [WalletApp]) -> [WalletApp] {
+        Moves.appsHeld(positions(for: address), on: on, offers: offers)
     }
 
     /// The finished plans of one wallet, for its activity.

@@ -49,7 +49,7 @@ struct AppsScreen: View {
     private var screen: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                if store.on.isEmpty {
+                if store.on.isEmpty, held.isEmpty {
                     none
                 } else {
                     list
@@ -72,7 +72,10 @@ struct AppsScreen: View {
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await store.load(address, fresh: true) }
         // Again when the list of apps changes (the picker here, or the prompt's).
-        .task(id: Reading(address: address, on: store.on.map(\.id))) { await store.load(address) }
+        .task(id: Reading(address: address, on: store.on.map(\.id))) {
+            await store.load(address)
+            await MovesStore.shared.load(address)
+        }
         .navigationDestination(item: $open) { app in
             AppPage(store: store, app: app, address: address, swap: app.id == "uniswap" ? swap : nil)
         }
@@ -86,10 +89,17 @@ struct AppsScreen: View {
         let on: [String]
     }
 
+    /// Squad ios-plan: apps that are switched off but hold this wallet's money, as a recipe
+    /// read it from Base. They are listed after the apps that are on: money in an app is
+    /// never out of reach because of a switch.
+    private var held: [AppSection] {
+        MovesStore.shared.appsHeld(for: address, on: store.on).map { AppSection(app: $0, tiles: []) }
+    }
+
     private var list: some View {
         VStack(spacing: 0) {
             Hairline()
-            ForEach(store.sections(for: address)) { section in
+            ForEach(store.sections(for: address) + held) { section in
                 Button { open = section.app } label: {
                     HStack(spacing: 12) {
                         AppMark(app: section.app)

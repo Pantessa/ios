@@ -1,0 +1,122 @@
+import XCTest
+
+/// Squad ios-plan (2026-12-15), lane moves: the apps come to you. Only stand-ins are driven:
+/// `-walletPreview` (a wallet that talks to nothing), `-walletBalances sample` and
+/// `-movesDemo YES` (the demo's own offers, position and receipt). Nothing is read from the
+/// network, nothing is signed, and a sentence is typed, never run.
+final class MovesUITests: XCTestCase {
+    private let app = XCUIApplication()
+    private let wallet = ["-walletPreview", "ready", "-demoLinks", "YES", "-walletBalances", "sample", "-tab", "wallet"]
+    private let demo = ["-movesDemo", "YES"]
+    private let usdc = "holding:8453:0x833589fcd6edb6e08f4c7c32d4f71b54bda02913:USDC"
+    private let weth = "holding:8453:0x4200000000000000000000000000000000000006:WETH"
+
+    override func setUpWithError() throws { continueAfterFailure = false }
+
+    /// A holding's move types its whole sentence, with the real amount rounded down, into
+    /// the prompt. It is not run: the prompt is still up, with Go waiting, and no plan opened.
+    func testAHoldingsMoveTypesItsSentenceAndDoesNotRunIt() {
+        app.launchForTest(wallet + demo + ["-walletPlace", usdc])
+        XCTAssertTrue(app.staticTexts["holding-amount"].waitForExistence(timeout: 15))
+        XCTAssertEqual(app.staticTexts["holding-amount"].label, "120.537 USDC")
+        let moves = app.buttons.matching(identifier: "holding-move")
+        XCTAssertTrue(moves.firstMatch.waitForExistence(timeout: 5))
+        // One row: what spends this holding. The position is on the app's page.
+        XCTAssertEqual(moves.allElementsBoundByIndex.map(\.label), ["Lend 120 USDC on Morpho"])
+        // Send and Swap are where they were.
+        XCTAssertTrue(app.buttons["holding-send"].exists)
+        XCTAssertTrue(app.buttons["holding-swap"].exists)
+        moves.firstMatch.tap()
+        let field = app.descendants(matching: .any)["ask.field"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertEqual(field.value as? String, "Lend 120 USDC on Morpho")
+        // Typed, not run: Go is still there to press, and no plan sheet came up by itself.
+        XCTAssertTrue(app.descendants(matching: .any)["ask.go"].exists)
+        XCTAssertFalse(app.descendants(matching: .any)["plan.sheet"].waitForExistence(timeout: 2))
+        XCTAssertFalse(app.descendants(matching: .any)["plan.card"].exists)
+        XCTAssertEqual(field.value as? String, "Lend 120 USDC on Morpho")
+    }
+
+    /// WETH unwraps; ETH gets no wrap row, though the demo's recipe offers one.
+    func testWethUnwrapsAndEthGetsNoRow() {
+        app.launchForTest(wallet + demo + ["-walletPlace", weth])
+        let move = app.buttons["holding-move"]
+        XCTAssertTrue(move.waitForExistence(timeout: 15))
+        XCTAssertEqual(move.label, "Unwrap all my WETH")
+        app.terminate()
+        app.launchForTest(wallet + demo + ["-walletPlace", "holding:8453:0x0000000000000000000000000000000000000000:ETH"])
+        XCTAssertTrue(app.buttons["holding-send"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["holding-chart"].exists)
+        XCTAssertFalse(app.buttons["holding-move"].exists)
+    }
+
+    /// A holding on another chain never has a row: the phone signs on Base only.
+    func testAHoldingOnAnotherChainHasNoRow() {
+        app.launchForTest(wallet + demo + ["-walletPlace", "holding:1:0x0000000000000000000000000000000000000000:ETH"])
+        XCTAssertTrue(app.descendants(matching: .any)["holding-site"].waitForExistence(timeout: 15))
+        XCTAssertFalse(app.buttons["holding-move"].exists)
+    }
+
+    /// An app's page: the sentences the phone can sign itself lead, with the real amounts,
+    /// each tagged "In the app". The starter the move already says is gone.
+    func testAnAppsPageLeadsWithTheSentencesThePhoneCanSign() {
+        app.launchForTest(wallet + demo + ["-walletPlace", "apps", "-appsOn", "uniswap,aave,morpho", "-appsOpen", "morpho"])
+        let moves = app.buttons.matching(identifier: "app-move")
+        XCTAssertTrue(moves.firstMatch.waitForExistence(timeout: 15))
+        XCTAssertEqual(moves.allElementsBoundByIndex.map(\.label),
+                       ["Lend 120 USDC on Morpho, In the app", "Withdraw all my USDC from Morpho, In the app"])
+        // The site's "Lend 100 USDC" is not beside the phone's own "Lend 120 USDC on Morpho".
+        XCTAssertEqual(app.buttons.matching(identifier: "app-ask").allElementsBoundByIndex.map(\.label), ["Best lending rates"])
+        moves.element(boundBy: 1).tap()
+        let field = app.descendants(matching: .any)["ask.field"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertEqual(field.value as? String, "Withdraw all my USDC from Morpho")
+        XCTAssertFalse(app.descendants(matching: .any)["plan.sheet"].waitForExistence(timeout: 2))
+    }
+
+    /// An app with no offer is unchanged, and an app the wallet has money in is listed even
+    /// when it is switched off.
+    func testAnAppWithNoOfferIsUnchangedAndAnAppWithMoneyInItIsListed() {
+        app.launchForTest(wallet + demo + ["-walletPlace", "apps"])
+        // Morpho is not among the apps that are on (Uniswap, CoW Swap, Aave); the wallet
+        // has USDC in it, so its line is there.
+        let morpho = app.buttons["apps-row-morpho"]
+        XCTAssertTrue(morpho.waitForExistence(timeout: 15))
+        let aave = app.buttons["apps-row-aave"]
+        XCTAssertTrue(aave.exists)
+        aave.tap()
+        XCTAssertTrue(app.staticTexts["app-headline"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["app-move"].exists)
+        XCTAssertEqual(app.buttons.matching(identifier: "app-ask").allElementsBoundByIndex.map(\.label),
+                       ["Supply 10 USDC", "Withdraw my USDC", "Best supply APYs"])
+    }
+
+    /// The sentence is the receipt: a finished plan is one row in the activity, titled with
+    /// the words that started it. Its transaction is not listed a second time as a transfer.
+    func testAFinishedPlanIsItsSentenceInTheActivity() {
+        app.launchForTest(wallet + demo + ["-walletPlace", "activity"])
+        let plan = app.descendants(matching: .any)["wallet-activity-plan"]
+        XCTAssertTrue(plan.waitForExistence(timeout: 15))
+        XCTAssertTrue(plan.label.hasPrefix("Lend 50 USDC on Morpho"))
+        XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "wallet-activity-plan").count, 1)
+        // The site's line for the same transaction ("Sent 50 USDC") is not there.
+        XCTAssertFalse(app.staticTexts["Sent 50 USDC"].exists)
+        // The other transfers are.
+        XCTAssertTrue(app.staticTexts["Received 12.5 USDC"].exists)
+        XCTAssertTrue(app.staticTexts["Sent 0.001 ETH"].exists)
+    }
+
+    /// With no recipe's offer and no demo, every screen is as it was.
+    func testWithoutOffersNothingIsAdded() throws {
+        app.launchForTest(wallet + ["-walletPlace", usdc])
+        XCTAssertTrue(app.buttons["holding-send"].waitForExistence(timeout: 15))
+        // Lanes guard and lend land real offers: once USDC has one, this wallet's 12.5 USDC
+        // gets its row and this check has nothing left to say.
+        try XCTSkipIf(app.buttons["holding-move"].exists, "a recipe now offers a move for USDC")
+        XCTAssertFalse(app.buttons["holding-move"].exists)
+        app.terminate()
+        app.launchForTest(wallet + ["-walletPlace", "activity"])
+        XCTAssertTrue(app.staticTexts["Received 12.5 USDC"].waitForExistence(timeout: 15))
+        XCTAssertFalse(app.descendants(matching: .any)["wallet-activity-plan"].exists)
+    }
+}

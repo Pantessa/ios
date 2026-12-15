@@ -980,12 +980,14 @@ extension WalletStore {
     @MainActor
     static func forApp() -> WalletStore {
         #if DEBUG
-        return WalletDebug.store()
+        let store = WalletDebug.store()
         #else
         let store = WalletStore()
         store.keep(address: liveAddress)
-        return store
         #endif
+        // Squad ios-plan: the moves read what this store holds (a weak reference; it reads).
+        MovesStore.shared.walletStore = store
+        return store
     }
 
     /// Where the kept store finds the wallet's address, the same answer as the tab's own
