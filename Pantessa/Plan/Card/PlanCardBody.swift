@@ -54,10 +54,11 @@ struct PlanCardBody: View {
             .tint(Palette.violet)
         }
         .onChange(of: wallet?.address) { _, address in
-            guard address != nil else { return }
-            showWalletLogIn = false
+            if address != nil { showWalletLogIn = false }
             // Logged in: the plan that was refused for want of a wallet is made at once.
-            if model.refusal?.code == PlanRefusal.noWallet.code { Task { await model.make(wallet: wallet) } }
+            // And a plan still waiting for its hold is never left standing for a wallet
+            // that is no longer the one logged in: it is made again for the wallet as it is.
+            if model.isStale(for: address) { Task { await model.make(wallet: wallet) } }
         }
     }
 

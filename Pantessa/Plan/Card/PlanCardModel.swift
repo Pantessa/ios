@@ -84,6 +84,17 @@ final class PlanCardModel: Identifiable {
         return nil
     }
 
+    /// The wallet changed under the card: is what it shows now for the wrong wallet?
+    /// True for a refusal for want of a wallet once there is one, and for a plan at rest
+    /// that was built for another wallet (or for one that has logged out). Never while a
+    /// run is on, and never for a receipt or a failure: those are records of what happened.
+    func isStale(for address: String?) -> Bool {
+        guard !isBusy, !isDemo else { return false }
+        if refusal?.code == PlanRefusal.noWallet.code { return address != nil }
+        guard let runner, runner.phase == .ready else { return false }
+        return runner.plan.wallet.lowercased() != address?.lowercased()
+    }
+
     // MARK: Making
 
     /// Make the plan once, the first time the card is on screen.
