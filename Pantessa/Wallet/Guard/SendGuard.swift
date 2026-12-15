@@ -175,3 +175,97 @@ enum TransferGuardError: Error, Equatable {
     /// Face ID / passcode did not pass, or the device cannot ask for it.
     case notAuthenticated(DeviceAuthProblem)
 }
+
+// MARK: - A plan (squad ios-plan, 2026-12-15)
+
+/// Proof that the person confirmed ONE plan, on this phone, a moment ago. Cannot be made
+/// outside this file. It is bound to every byte of every step (`Plan.digest`).
+struct PlanConfirmation: Equatable, Sendable {
+    let digest: String
+    /// `ProcessInfo.systemUptime` when Face ID passed: monotonic.
+    let issuedUptime: TimeInterval
+    fileprivate let id: UUID
+    /// How long one confirmation lasts: long enough for an approval and the step after it
+    /// to be included on Base, short enough that a phone put down is not still confirmed.
+    static let lifetime: TimeInterval = 180
+
+    fileprivate init(digest: String) {
+        self.digest = digest
+        self.id = UUID()
+        self.issuedUptime = ProcessInfo.processInfo.systemUptime
+    }
+}
+
+enum PlanGuardError: Error, Equatable {
+    /// The door refused the plan or the step.
+    case refused(PlanRefusal)
+    /// Face ID / passcode did not pass, or the device cannot ask for it.
+    case notAuthenticated(DeviceAuthProblem)
+}
+
+/// Which step of a confirmed plan is next. Process-wide, behind a lock: every step is
+/// issued once, in order, and never again.
+private enum PlanStepLedger {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var next: [UUID: Int] = [:]
+
+    static func take(_ id: UUID, step: Int) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        guard next[id, default: 0] == step else { return false }
+        next[id] = step + 1
+        return true
+    }
+}
+
+extension SendGuard {
+    static let planChanged = PlanRefusal(code: "plan-changed", sentence: "This plan changed after you confirmed it, so the app will not sign it. Start it again.")
+    static let planExpired = PlanRefusal(code: "plan-expired", sentence: "The confirmation ran out before this step. Nothing more was sent. Start it again.")
+    static let planOrder = PlanRefusal(code: "plan-order", sentence: "This step was already signed, or is out of order, so the app will not sign it.")
+    static let planUnread = PlanRefusal(code: "plan-unread", sentence: "The app could not read a step of this plan back as what you were shown, so it will not sign it.")
+
+    /// Every step of the plan, read again by the registry's own recipes: the transaction
+    /// must read back as exactly the reading the card shows, on Base, for this wallet.
+    private static func verify(_ plan: Plan) throws {
+        guard !plan.steps.isEmpty, StrictASCII.address(plan.wallet) == plan.wallet else { throw PlanGuardError.refused(planUnread) }
+        for (index, step) in plan.steps.enumerated() {
+            guard step.id == index, step.tx.chainId == WalletChain.base,
+                  let reading = PlanRecipes.reading(of: step.tx, wallet: plan.wallet), reading == step.reading
+            else { throw PlanGuardError.refused(planUnread) }
+        }
+    }
+
+    /// One confirmation for a whole plan: verify every step, authenticate once (the sheet
+    /// says the plan's own line), verify again. The third way to a `SendPermit` starts here.
+    static func confirm(_ plan: Plan, authenticator: DeviceAuthenticator) async throws -> PlanConfirmation {
+        try verify(plan)
+        let digest = plan.digest
+        do {
+            try await authenticator.authenticate(reason: plan.line)
+        } catch let problem as DeviceAuthProblem {
+            throw PlanGuardError.notAuthenticated(problem)
+        } catch {
+            throw PlanGuardError.notAuthenticated(.failed)
+        }
+        try verify(plan)
+        guard plan.digest == digest else { throw PlanGuardError.refused(planChanged) }
+        return PlanConfirmation(digest: digest)
+    }
+
+    /// A permit for step `index` of the confirmed plan, and only that: the plan is the one
+    /// that was confirmed, the confirmation is fresh, the steps go in order and once each,
+    /// and the step reads back again as what was shown.
+    static func issue(
+        forStep index: Int,
+        of plan: Plan,
+        confirmation: PlanConfirmation,
+        uptime: TimeInterval = ProcessInfo.processInfo.systemUptime
+    ) throws -> SendPermit {
+        guard confirmation.digest == plan.digest else { throw PlanGuardError.refused(planChanged) }
+        let age = uptime - confirmation.issuedUptime
+        guard age >= 0, age <= PlanConfirmation.lifetime else { throw PlanGuardError.refused(planExpired) }
+        guard plan.steps.indices.contains(index) else { throw PlanGuardError.refused(planOrder) }
+        try verify(plan)
+        guard PlanStepLedger.take(confirmation.id, step: index) else { throw PlanGuardError.refused(planOrder) }
+        return SendPermit(tx: plan.steps[index].tx)
+    }
+}

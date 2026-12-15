@@ -31,6 +31,12 @@ struct AskRequest: Equatable, Identifiable, Sendable {
     var submit = false
 }
 
+/// "Open this plan": see `AppRouter.openPlan`.
+struct PlanRequest: Equatable, Identifiable, Sendable {
+    let id = UUID()
+    let wish: PlanWish
+}
+
 /// A place on the Wallet tab.
 enum WalletPlace: Equatable, Sendable {
     case receive
@@ -56,6 +62,9 @@ final class AppRouter {
     /// Squad ios-seamless: the left menu (account, Links, About) is open. `MenuButton`
     /// sets it; the shell that draws the menu binds to it.
     var menu = false
+    /// Squad ios-plan: a plan should open as a sheet. `.answersPlan()` on the root presents
+    /// it and sets this back to nil when the sheet closes.
+    var plan: PlanRequest?
 
     init(tab: RootView.Tab = .markets) {
         self.tab = tab
@@ -77,6 +86,10 @@ final class AppRouter {
 
     /// The left menu.
     func openMenu() { menu = true }
+
+    /// A plan, as a sheet over whatever is on screen. The wish is the phone's own: made by
+    /// its reader, by a row it composed, or read through a recipe. Never words from outside.
+    func openPlan(_ wish: PlanWish) { plan = PlanRequest(wish: wish) }
 
     /// The Wallet tab, at a place on it.
     func openWallet(_ place: WalletPlace? = nil) {
