@@ -108,7 +108,18 @@ final class PlanCardModel: Identifiable {
     /// Nothing this card does is sent: a Debug demo made it, or its runner is the Debug
     /// stand-in's script. The sheet wears the band; the card in a conversation says so in
     /// one small line. Always false in a Release build.
-    var sendsNothing: Bool { isDemo || (runner?.isDemo ?? false) }
+    var sendsNothing: Bool { isDemo || (runner?.isDemo ?? false) || Self.standIn }
+
+    /// A Debug stand-in wallet's launch: nothing it shows can be sent, whatever the card
+    /// is showing (still making, a refusal, a plan). So the band is there from the first
+    /// frame and nothing moves when the plan arrives. Always false in a Release build.
+    private static var standIn: Bool {
+        #if DEBUG
+        PlanRunDemo.launchScript != nil
+        #else
+        false
+        #endif
+    }
 
     // MARK: Making
 

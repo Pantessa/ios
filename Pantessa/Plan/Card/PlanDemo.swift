@@ -43,7 +43,7 @@ enum PlanDemo {
         "0x3f1c9a52b7d04e86a1c5f0b29d7e4a6813c2b95f7a0d6e41c8b3f27a5d90e1c4",
         "0x8a27d5e0c94b1f63a7e2d08c5b4f9a1637d0c2e8b5a41f97c3e6d2a0b8f45d19",
     ]
-    static let rate = 0.0412
+    static let rate = 0.052
 
     // MARK: The two plans, made by hand
 

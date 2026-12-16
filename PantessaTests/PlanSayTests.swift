@@ -492,6 +492,9 @@ private func unwrap(_ digits: String) -> Want { Want(.unwrap, PlanWish.wrapped, 
         var runner = AskRunner(wallet: wallet)
         runner.sleep = { _ in }
         runner.offers = offers
+        // Nothing of this runner's is on its way. The app's own count is one for the whole
+        // process, and another suite running beside this one counts a send in and out.
+        runner.isBusy = { false }
         return runner
     }
 

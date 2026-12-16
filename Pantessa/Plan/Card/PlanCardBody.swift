@@ -25,7 +25,7 @@ struct PlanCardBody: View {
                 words
                 refused(refusal)
             } else {
-                if PlanFace.showsWords(model.wish.words, line: model.line) { words }
+                if PlanFace.showsWords(model.wish.words, line: model.line, wish: model.wish) { words }
                 line
                 money.padding(.top, 18)
                 mosaic.padding(.top, 20)
@@ -85,16 +85,9 @@ struct PlanCardBody: View {
         return PlanFace.status(phase, plan: plan)
     }
 
-    /// In a conversation there is no band: one small line at the top of the card says it.
+    /// In a conversation the card wears the sheet's own band, at its top.
     private var demoNote: some View {
-        Text(PlanDemoBand.words)
-            .font(.mono(.caption))
-            .textCase(.uppercase)
-            .tracking(1.3)
-            .foregroundStyle(Palette.magenta)
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(.bottom, 10)
-            .accessibilityIdentifier("plan.demoBand")
+        PlanDemoBand().padding(.bottom, 12)
     }
 
     // MARK: The words and the line
@@ -268,7 +261,7 @@ struct PlanCardBody: View {
             .frame(minHeight: HoldToSignNumbers.height)
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("plan.done")
-            hashes(PlanFace.hashRows(receipt.hashes, plan: plan))
+            hashes(PlanFace.hashRows(receipt.hashes, plan: plan, madeUp: model.sendsNothing))
             if inSheet, let close {
                 Button(action: close) { Text("Close").frame(maxWidth: .infinity) }
                     .buttonStyle(CutButtonStyle(.secondary))
@@ -343,7 +336,7 @@ struct PlanCardBody: View {
                     .accessibilityIdentifier("plan.failed.money")
             }
             .padding(.vertical, 14)
-            let rows = PlanFace.hashRows(failure, stopped: model.runner?.stoppedHash, plan: plan)
+            let rows = PlanFace.hashRows(failure, stopped: model.runner?.stoppedHash, plan: plan, madeUp: model.sendsNothing)
             hashes(rows)
             if failure.canRetry {
                 Button {

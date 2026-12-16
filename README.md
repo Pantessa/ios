@@ -1191,12 +1191,12 @@ outcome that was seen; nothing is sent twice and nothing retries by itself; if t
 left the screen since the hold, no new step is asked for. Its failure sentences are plain and
 say where the money is, for example:
 
-- "The network rejected the deposit." / "The approval went through; the deposit did not. Your
+- "The network rejected the lend." / "The approval went through; the lend did not. Your
   50 USDC is still in your wallet; only the network fee was spent."
-- "Your confirmation ran out before the deposit could be sent." (the card makes the plan
+- "Your confirmation ran out before the lend could be sent." (the card makes the plan
   again; the chain now allows the amount, so it is one step)
-- "The app left the screen before the deposit could be sent, so it stopped."
-- "We could not confirm whether your deposit was sent." Terminal: no retry, the marker stays,
+- "The app left the screen before the lend could be sent, so it stopped."
+- "We could not confirm whether your lend was sent." Terminal: no retry, the marker stays,
   and it never says "nothing was sent". Look at Activity first.
 
 A finished plan is kept on this phone only (`PlanLedger`, `UserDefaults` key
@@ -1454,7 +1454,7 @@ against what the card said.
    USDC comes back with what it earned, to the last unit; Morpho shows nothing left.
 7. **Locked between two steps.** Lend 1 USDC again. As soon as the first tile (ALLOW) lands,
    lock the phone. Wait a minute, unlock. The card must say "The app left the screen before the
-   deposit could be sent, so it stopped." and only the approval is on basescan. "Try again"
+   lend could be sent, so it stopped." and only the approval is on basescan. "Try again"
    makes a one-step plan (the chain already allows it).
 8. "We could not confirm whether your … was sent": read the wallet on basescan before anything
    else, and do not sign again until you have.

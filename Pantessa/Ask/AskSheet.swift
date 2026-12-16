@@ -71,6 +71,10 @@ struct AskRunner {
     }
     /// What the phone's recipes can do themselves: a sentence one of them takes is a wish.
     var offers: [PlanOffer] = PlanSay.offers
+    /// Is something this wallet sent still on its way? The app's one count
+    /// (`WalletTraffic`). A test hands in its own answer, so a suite running beside it
+    /// that counts a send in cannot change what this one reads.
+    var isBusy: @MainActor () -> Bool = { WalletTraffic.isBusy }
 
     /// What the reader makes of these words, with this runner's offers.
     func read(_ text: String) -> AskCommand { AskReader.read(text, offers: offers) }
@@ -95,7 +99,7 @@ struct AskRunner {
     /// plan's own card does that.
     private func open(_ wish: PlanWish) async -> AskResult {
         guard wallet != nil else { return .logIn }
-        return AskPlan.door(wish, standing: await settled(), busy: WalletTraffic.isBusy)
+        return AskPlan.door(wish, standing: await settled(), busy: isBusy())
     }
 
     /// Fills the trade sheet and, when the wallet is ready, asks for the price so the
@@ -689,7 +693,7 @@ struct AskSheet: View {
         _answering = State(initialValue: runs && runner.read(cleaned) == .handOff ? AskQuestion(text: cleaned) : nil)
         // And a submitted wish on its plan, for a wallet that can sign this instant.
         _planning = State(initialValue: AskPlan.atOnce(cleaned, runs: runs, standing: runner.standing,
-                                                       busy: WalletTraffic.isBusy, offers: runner.offers))
+                                                       busy: runner.isBusy(), offers: runner.offers))
         #if DEBUG
         // `-askApp uniswap`: that app picked when the prompt opens.
         _picked = State(initialValue: AskDebug.pickedApp)

@@ -257,7 +257,9 @@ final class PlanCardUITests: XCTestCase {
         app.launchForTest(["-walletPreview", "ready", "-planWish", "withdraw morpho USDC all", "-planPosition", "sample"])
         XCTAssertTrue(el("plan.sign").waitForExistence(timeout: 30))
         XCTAssertEqual(el("plan.line").label, "Withdraw all your USDC from Morpho")
-        XCTAssertEqual(el("plan.words").label, "You asked: Withdraw all my USDC from Morpho")
+        // The phone composed "Withdraw all my USDC from Morpho": its own sentence is not
+        // written above the line that says the same thing (lane polish).
+        XCTAssertFalse(el("plan.words").exists)
         XCTAssertEqual(el("plan.leaves").label, "Leaves, 50.25 USDC in Morpho")
         XCTAssertEqual(el("plan.arrives").label, "Arrives, 50.25 USDC")
         XCTAssertFalse(el("plan.rate").exists)

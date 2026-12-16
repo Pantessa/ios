@@ -569,7 +569,7 @@ private let approvalAllows = "It lets Morpho take 50 USDC and no more."
         rig.receipts.box.slow = [0: PlanConfirmation.lifetime + 1]
         await rig.runner.sign()
         #expect(rig.failure == PlanFailure(
-            step: 1, sentence: "Your confirmation ran out before the deposit could be sent.",
+            step: 1, sentence: "Your confirmation ran out before the lend could be sent.",
             money: "The approval went through and nothing else was sent. It lets Morpho take 50 USDC and no more.",
             hashes: [RunSigner.hash(0)], canRetry: true))
         #expect(rig.signer.asked == [rig.plan.steps[0].tx])
@@ -632,7 +632,7 @@ private let approvalAllows = "It lets Morpho take 50 USDC and no more."
         #expect(rig.door.box.issued == [0])
         #expect(rig.signer.asked == [rig.plan.steps[0].tx])
         #expect(rig.failure == PlanFailure(
-            step: 1, sentence: "The app left the screen before the deposit could be sent, so it stopped.",
+            step: 1, sentence: "The app left the screen before the lend could be sent, so it stopped.",
             money: "The approval went through and nothing else was sent. " + approvalAllows,
             hashes: [RunSigner.hash(0)], canRetry: true))
         // Nothing was handed over for step two, so no marker was written for it.
@@ -786,8 +786,8 @@ private let approvalAllows = "It lets Morpho take 50 USDC and no more."
         rig.receipts.box.answers = [.ok, .rejected]
         await rig.runner.sign()
         #expect(rig.failure == PlanFailure(
-            step: 1, sentence: "The network rejected the deposit.",
-            money: "The approval went through; the deposit did not. Your 50 USDC is still in your wallet; only the network fee was spent. The approval lets Morpho take 50 USDC and no more.",
+            step: 1, sentence: "The network rejected the lend.",
+            money: "The approval went through; the lend did not. Your 50 USDC is still in your wallet; only the network fee was spent. The approval lets Morpho take 50 USDC and no more.",
             hashes: [RunSigner.hash(0)]))
         #expect(rig.runner.stoppedHash == RunSigner.hash(1))
         #expect(rig.hold.marker == nil)
@@ -820,8 +820,8 @@ private let approvalAllows = "It lets Morpho take 50 USDC and no more."
         rig.signer.answers = [.hash, .lost]
         await rig.runner.sign()
         #expect(rig.failure == PlanFailure(
-            step: 1, sentence: "We could not confirm whether your deposit was sent.",
-            money: "The approval went through. The deposit may still go through, and your 50 USDC may move. Look at Activity on the Wallet tab before you try again.",
+            step: 1, sentence: "We could not confirm whether your lend was sent.",
+            money: "The approval went through. The lend may still go through, and your 50 USDC may move. Look at Activity on the Wallet tab before you try again.",
             hashes: [RunSigner.hash(0)]))
         #expect(rig.runner.outcomeUnknown)
         // The marker stays, with the number that transaction carries.
@@ -881,8 +881,8 @@ private let approvalAllows = "It lets Morpho take 50 USDC and no more."
         rig.receipts.box.answers = [.ok, .unconfirmed]
         await rig.runner.sign()
         #expect(rig.failure == PlanFailure(
-            step: 1, sentence: "The deposit was sent, but the app could not confirm what happened to it.",
-            money: "The approval went through. The deposit may have gone through, and your 50 USDC may have moved. Look at Activity on the Wallet tab before you try again.",
+            step: 1, sentence: "The lend was sent, but the app could not confirm what happened to it.",
+            money: "The approval went through. The lend may have gone through, and your 50 USDC may have moved. Look at Activity on the Wallet tab before you try again.",
             hashes: [RunSigner.hash(0)]))
         #expect(rig.hold.marker?.nonce == 8)
         #expect(rig.kept.isEmpty)
@@ -1224,7 +1224,7 @@ extension PlanRunnerTests {
         await gate.release()
         await run.value
         #expect(rig.signer.sent == [rig.plan.steps[0].tx])
-        #expect(rig.failure?.sentence == "The app left the screen before the deposit could be sent, so it stopped.")
+        #expect(rig.failure?.sentence == "The app left the screen before the lend could be sent, so it stopped.")
         #expect(rig.failure?.money == "The approval went through and nothing else was sent. It lets Morpho on Base take 50 USDC and no more.")
         #expect(rig.failure?.canRetry == true)
     }
@@ -1286,7 +1286,7 @@ extension PlanRunnerTests {
         rig.receipts.box.slow = [0: PlanConfirmation.lifetime + 1]
         await rig.runner.sign()
         #expect(rig.failure == PlanFailure(
-            step: 1, sentence: "Your confirmation ran out before the deposit could be sent.",
+            step: 1, sentence: "Your confirmation ran out before the lend could be sent.",
             money: "The approval went through and nothing else was sent. It lets Morpho on Base take 50 USDC and no more.",
             hashes: rig.runner.hashes, canRetry: true))
         #expect(rig.runner.hashes.count == 1)
@@ -1309,14 +1309,14 @@ extension PlanRunnerTests {
         let reverted = RealRig(try Real.lend())
         reverted.receipts.box.answers = [.ok, .rejected]
         await reverted.runner.sign()
-        #expect(reverted.failure?.sentence == "The network rejected the deposit.")
-        #expect(reverted.failure?.money == "The approval went through; the deposit did not. Your 50 USDC is still in your wallet; only the network fee was spent. The approval lets Morpho on Base take 50 USDC and no more.")
+        #expect(reverted.failure?.sentence == "The network rejected the lend.")
+        #expect(reverted.failure?.money == "The approval went through; the lend did not. Your 50 USDC is still in your wallet; only the network fee was spent. The approval lets Morpho on Base take 50 USDC and no more.")
         #expect(reverted.hold.marker == nil)
 
         let unseen = RealRig(try Real.lend())
         unseen.receipts.box.answers = [.ok, .unconfirmed]
         await unseen.runner.sign()
-        #expect(unseen.failure?.money == "The approval went through. The deposit may have gone through, and your 50 USDC may have moved. Look at Activity on the Wallet tab before you try again.")
+        #expect(unseen.failure?.money == "The approval went through. The lend may have gone through, and your 50 USDC may have moved. Look at Activity on the Wallet tab before you try again.")
         #expect(unseen.hold.marker?.nonce == 8)
     }
 
@@ -1402,7 +1402,7 @@ extension PlanRunnerTests {
         await runner.sign()
         guard case .failed(let failure) = runner.phase else { Issue.record("not failed: \(runner.phase)"); return }
         #expect(failure.step == 1)
-        #expect(failure.sentence == "The network rejected the deposit.")
+        #expect(failure.sentence == "The network rejected the lend.")
         #expect(failure.hashes.count == 1)
         #expect(kept().isEmpty)
     }
@@ -1412,7 +1412,7 @@ extension PlanRunnerTests {
         await runner.sign()
         guard case .failed(let failure) = runner.phase else { Issue.record("not failed: \(runner.phase)"); return }
         #expect(failure.step == 1)
-        #expect(failure.sentence == "We could not confirm whether your deposit was sent.")
+        #expect(failure.sentence == "We could not confirm whether your lend was sent.")
         #expect(failure.hashes.count == 1)
         #expect(!failure.canRetry)
         #expect(runner.outcomeUnknown)

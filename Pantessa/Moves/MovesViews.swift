@@ -53,19 +53,14 @@ struct MoveSentence: View {
 
     var body: some View {
         Button(action: action) {
-            // Beside the sentence when both fit on one line; under it when they do not (a
-            // long sentence, a large text size), so neither is cut and nothing wraps around.
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(move.title).lineLimit(1)
-                    InAppTag()
-                }
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(move.title)
-                        .lineLimit(typeSize.isAccessibilitySize ? 4 : 2)
-                        .multilineTextAlignment(.leading)
-                    InAppTag()
-                }
+            // The tag sits under its sentence on every row, the way a row in the activity
+            // carries its small line: beside a short sentence and under a long one, two rows
+            // of one list did not look like the same thing.
+            VStack(alignment: .leading, spacing: 2) {
+                Text(move.title)
+                    .lineLimit(typeSize.isAccessibilitySize ? 4 : 2)
+                    .multilineTextAlignment(.leading)
+                InAppTag()
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -83,7 +78,9 @@ struct PlanReceiptRow: View {
     let receipt: PlanReceipt
 
     var body: some View {
-        if let link = MovesActivity.link(receipt) {
+        // A Debug stand-in's receipt has a made-up hash: the row is shown and opens
+        // nothing, so nobody lands on a block explorer page for a transaction that is not there.
+        if let link = MovesActivity.link(receipt), !Self.madeUp {
             Link(destination: link) { row(linked: true) }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("wallet-activity-plan")
@@ -91,6 +88,16 @@ struct PlanReceiptRow: View {
             row(linked: false)
                 .accessibilityIdentifier("wallet-activity-plan")
         }
+    }
+
+    /// A stand-in wallet's launch (Debug only): every plan receipt it shows was "sent" by
+    /// the runner's script. Always false in a Release build.
+    private static var madeUp: Bool {
+        #if DEBUG
+        Features.walletStandIn != nil
+        #else
+        false
+        #endif
     }
 
     private func row(linked: Bool) -> some View {
