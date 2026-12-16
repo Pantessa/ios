@@ -32,6 +32,7 @@ enum PlanRunWords {
         case .withdraw: return "withdrawal"
         case .wrap: return "wrap"
         case .unwrap: return "unwrap"
+        case .swap: return "swap"
         case .register: return "registration"
         }
     }
@@ -86,6 +87,8 @@ enum PlanRunWords {
         let reading = plan.steps[step].reading
         var out: [String] = []
         if !done.isEmpty { out.append(went(done) + ".") }
+        // A swap that landed moved money: say how much, whatever became of the next step.
+        out += arrivals(done.filter { $0.reading.kind == .swap })
         let name = "The \(noun(reading.kind))"
         let may = sent ? "may have gone through" : "may still go through"
         if let leaves = reading.leaves {
@@ -106,6 +109,11 @@ enum PlanRunWords {
         if done.allSatisfy({ $0.reading.kind == .approve }) {
             return done.count == 1 ? "The approval went through" : "The approvals went through"
         }
+        // A plan paid for with ETH: say which steps by name, the swap is real money.
+        if done.first?.reading.kind == .swap {
+            if done.count == 1 { return "The swap went through" }
+            if done.count == 2, done[1].reading.kind == .approve { return "The swap and the approval went through" }
+        }
         return done.count == 1 ? "The first step went through" : "The first \(done.count) steps went through"
     }
 
@@ -115,6 +123,10 @@ enum PlanRunWords {
     private static func arrivals(_ done: [PlanStep]) -> [String] {
         done.compactMap { step in
             guard let arrives = step.reading.arrives, hasAmount(arrives) else { return nil }
+            // A swap's amount is its minimum, and the wallet may have held some already.
+            if step.reading.kind == .swap, let leaves = step.reading.leaves {
+                return "It took \(leaves.line) and left at least \(arrives.line) in your wallet."
+            }
             return "You now have \(arrives.line)."
         }
     }

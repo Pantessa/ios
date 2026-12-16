@@ -114,7 +114,7 @@ for type in \
   TradeSheet TradeModel ChartHolding AskSheet AskButton AskRunner AskLink \
   AppsScreen AppsStore ReachInbox QuickAction ReachAppDelegate AskPantessaIntent OpenChartIntent \
   AppWallet PrivyWallet WalletSignIn SwapExecutor \
-  PlanSheet PlanCard PlanRunner PlanMaker PlanChain WrapRecipe MorphoRecipe PlanLedger
+  PlanSheet PlanCard PlanRunner PlanMaker PlanChain WrapRecipe MorphoRecipe FundRecipe PlanLedger
 do
   have "type    $type" "$(grep -c "Pantessa\.$type\b" "$TMP/rel.nm")"
 done

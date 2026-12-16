@@ -316,13 +316,25 @@ extension SendGuard {
     static let planUnread = PlanRefusal(code: "plan-unread", sentence: "The app could not read a step of this plan back as what you were shown, so it will not sign it.")
     static let planWallet = PlanRefusal(code: "plan-wallet", sentence: "This plan was made for a different wallet than the one logged in, so the app will not sign it. Start it again.")
 
-    /// A plan is one step, or an approval and the step it is for.
-    static let planMostSteps = 2
+    /// A plan is one step, or an approval and the step it is for, and in front of a lend
+    /// that is short of its token, one swap of ETH for it.
+    static let planMostSteps = 3
+    /// A plan's swap must still be valid for at least this long when it is confirmed, and
+    /// for `TradeGuard.safetyMargin` when it is handed out to be sent.
+    static let planSwapLeastLeft: TimeInterval = 60
+    /// The most a plan's swap may pay over Chainlink's price for the least it buys. The
+    /// maker allows the pool 2% and adds 0.5% for the price moving; the door allows 3%.
+    static let planSwapPriceTolerance: Decimal = 0.03
+    static let planPrice = PlanRefusal(code: "plan-price", sentence: "The app could not check this plan's swap against Chainlink's price just now, so it will not sign it. Try again.")
+    static let planPriceOff = PlanRefusal(code: "plan-price-off", sentence: "This plan's swap would pay more than 3% over Chainlink's price for what it buys, so the app will not sign it. Try again for a fresh price.")
+    static let planStale = PlanRefusal(code: "plan-stale", sentence: "This plan's swap was priced a few minutes ago, so the app will not sign it at that price. Try again for a fresh one.")
 
     /// What the door read: the transactions it rebuilt, and its own sentence for the plan.
     private struct PlanSeal: Equatable {
         let txs: [EvmTx]
         let sentence: String
+        /// The plan's swap, read from its own bytes. Nil: no swap.
+        var swap: FundRecipe.Swap?
     }
 
     private static func kind(for verb: PlanWish.Verb) -> PlanReading.Kind {
@@ -337,17 +349,24 @@ extension SendGuard {
 
     /// The door's own floor, on every step, whatever a recipe did.
     ///
-    /// - The plan is for a wallet written the canonical way, on Base, with one or two steps,
-    ///   numbered 0 and 1.
-    /// - Exactly one recipe takes the wish, and THAT recipe reads every step.
+    /// - The plan is for a wallet written the canonical way, on Base, with one to three
+    ///   steps, numbered from 0: a swap that pays for it (or none), an approval (or none),
+    ///   and the thing the wish asked for.
+    /// - Exactly one recipe takes the wish, and THAT recipe reads every step but a swap.
+    /// - A swap is the phone's own (`FundRecipe` reads it, byte for byte): first, never
+    ///   last, only in front of a lend, only ETH for the token the lend takes, and for no
+    ///   more of it GUARANTEED than the lend takes (what the pool gives above the minimum
+    ///   stays in the wallet). Its ETH is exactly what its reading says leaves, and its
+    ///   title is the phone's own words for those bytes. Its PRICE is not checked here
+    ///   (this is pure): `confirm` holds it to Chainlink's (`checkSwapPrice`).
     /// - A step's transaction is written the one canonical way: `to` 20 bytes of lowercase
     ///   hex, `data` whole bytes of lowercase hex with at least a selector, `value` plain
     ///   digits with no leading zero ("0" for none, never left out). So `Plan.digest` has
     ///   one spelling per transaction, and nil, "0x0" or "00" for a value are refused.
     /// - The step reads back, through the registry (exactly one recipe), as the reading the
     ///   card shows, and goes to the contract that reading names.
-    /// - ETH rides only on a wrap or on a name's registration (2026-12-16), and then
-    ///   exactly what the reading says leaves.
+    /// - ETH rides only on a wrap, on a name's registration or on a swap (all 2026-12-16
+    ///   but the wrap), and then exactly what the reading says leaves.
     /// - An approval is exact (`PlanApprove.read`), is never last, and is for the next
     ///   step: its spender is the contract the next step goes to, its amount what the next
     ///   step's reading says leaves, and its token the phone's own pin for the symbol that
@@ -371,6 +390,7 @@ extension SendGuard {
         else { throw unread }
 
         var sealed: [EvmTx] = []
+        var swap: FundRecipe.Swap?
         for (index, step) in plan.steps.enumerated() {
             let tx = step.tx
             guard step.id == index, tx.chainId == WalletChain.base,
@@ -381,18 +401,34 @@ extension SendGuard {
             let rebuilt = EvmTx(to: to, data: "0x" + data.hex, value: value.canonical, chainId: WalletChain.base)
             guard rebuilt == tx,
                   let reading = PlanRecipes.reading(of: rebuilt, wallet: plan.wallet), reading == step.reading,
-                  recipe.reading(of: rebuilt, wallet: plan.wallet) == reading,
                   reading.contract == to
             else { throw unread }
+            // Who must read it: the phone's own swap for a swap, the wish's recipe for the rest.
+            let reader: any PlanRecipe = reading.kind == .swap ? FundRecipe() : recipe
+            guard reader.reading(of: rebuilt, wallet: plan.wallet) == reading else { throw unread }
 
-            if reading.kind == .wrap || reading.kind == .register {
+            if reading.kind == .wrap || reading.kind == .register || reading.kind == .swap {
                 guard value.atoms > 0, reading.leaves?.atoms == value.canonical else { throw unread }
             } else {
                 guard value.atoms == 0 else { throw unread }
             }
 
             let isLast = index == plan.steps.count - 1
-            if reading.kind == .approve {
+            if reading.kind == .swap {
+                // First, never last, only in front of a lend, and only for what the lend
+                // takes: the same token, and no more of it.
+                guard index == 0, !isLast, plan.wish.verb == .supply, swap == nil,
+                      step.app == FundRecipe.app,
+                      let read = FundRecipe.read(rebuilt, wallet: plan.wallet), step.title == FundRecipe.title(read),
+                      reading.leaves?.symbol == "ETH", let bought = reading.arrives, bought.place == nil,
+                      bought.symbol == moved.symbol, moved.place == nil,
+                      // The token by its address, not only by its name.
+                      let lent = PinnedBase.swapToken(moved.symbol), !lent.isNative, lent.address == read.token.address,
+                      let boughtAtoms = Atoms.parse(bought.atoms), let movedAtoms = Atoms.parse(moved.atoms),
+                      boughtAtoms > 0, boughtAtoms <= movedAtoms
+                else { throw unread }
+                swap = read
+            } else if reading.kind == .approve {
                 guard !isLast, let approval = PlanApprove.read(rebuilt) else { throw unread }
                 let next = plan.steps[index + 1]
                 guard next.reading.kind != .approve, next.tx.to == approval.spender,
@@ -417,9 +453,40 @@ extension SendGuard {
         }
         // What a register buys is said from the READING (the bytes), never from the wish.
         let line = PlanWords.sentence(plan.wish.verb, app: plan.wish.app, token: plan.leaves.symbol, amount: .exact(plan.leaves.human), for: plan.arrives.line)
-        let sentence = PlanWords.sentence(plan.wish.verb, app: plan.wish.app, token: moved.symbol, amount: .exact(moved.human), for: arrives?.line)
+        var sentence = PlanWords.sentence(plan.wish.verb, app: plan.wish.app, token: moved.symbol, amount: .exact(moved.human), for: arrives?.line)
         guard plan.line == line, !line.isEmpty, !sentence.isEmpty else { throw unread }
-        return PlanSeal(txs: sealed, sentence: sentence)
+        // A plan paid for with ETH says so first, with the ETH that leaves:
+        // "Swap 0.000401 ETH, then lend 1 USDC on Morpho". The token the swap buys is the
+        // one the sentence already names (checked above).
+        if swap != nil {
+            guard let first = plan.steps.first?.reading, first.kind == .swap, let eth = first.leaves else { throw unread }
+            sentence = PlanWords.funded(sentence, paying: eth)
+        }
+        return PlanSeal(txs: sealed, sentence: sentence, swap: swap)
+    }
+
+    /// The door's own price for a plan's swap, asked before Face ID: the ETH it takes is at
+    /// most what its guaranteed minimum is worth at Chainlink's price, and 3% (and the one
+    /// millionth of an ETH the amount is rounded up by). Chainlink is read here, by the
+    /// door, from two nodes: what the plan's maker checked is not taken on trust. A feed
+    /// that cannot be read, or is old: refused. One-sided on purpose: a swap that pays too
+    /// little ETH for its minimum harms nobody, Uniswap refuses it.
+    private static func checkSwapPrice(_ seal: PlanSeal, prices: PlanChainReading, now: Date) async throws {
+        guard let swap = seal.swap else { return }
+        guard let ethUsd = (try? await FundRecipe.ethUsd(chain: prices, now: now)) ?? nil, ethUsd > 0 else {
+            throw PlanGuardError.refused(planPrice)
+        }
+        let most = FundRecipe.fairWei(for: swap.minimum, token: swap.token, ethUsd: ethUsd) * (1 + planSwapPriceTolerance) + FundRecipe.ethStep
+        guard swap.ethIn <= most else { throw PlanGuardError.refused(planPriceOff) }
+    }
+
+    /// Is the plan's swap (when it has one) still good to sign? `least`: the seconds it
+    /// must still be valid for. Never further ahead than the phone's own builder writes
+    /// (and a minute): a swap that could be held and landed much later is refused.
+    private static func checkSwapClock(_ seal: PlanSeal, least: TimeInterval, now: Date) throws {
+        guard let deadline = seal.swap?.deadline else { return }
+        let left = TimeInterval(deadline) - now.timeIntervalSince1970
+        guard left >= least, left <= FundRecipe.deadlineAhead + 60 else { throw PlanGuardError.refused(planStale) }
     }
 
     /// What Face ID says for a plan: the door's own words, made from the wish's verb and
@@ -453,14 +520,15 @@ extension SendGuard {
     /// (the sheet says the door's own sentence), then the floor and the wallet again. The
     /// third way to a `SendPermit` starts here.
     static func confirm(_ plan: Plan, authenticator: DeviceAuthenticator) async throws -> PlanConfirmation {
-        try await confirm(plan, authenticator, holder: { await holder() })
+        try await confirm(plan, authenticator, holder: { await holder() }, prices: PlanChain.live)
     }
 
     #if DEBUG
     /// For tests: the same door, told whose wallet the phone holds.
     static func confirm(_ plan: Plan, authenticator: DeviceAuthenticator,
-                        holder: @escaping @Sendable () async -> PlanHolder) async throws -> PlanConfirmation {
-        try await confirm(plan, authenticator, holder: holder)
+                        holder: @escaping @Sendable () async -> PlanHolder,
+                        prices: PlanChainReading = PlanChain.live) async throws -> PlanConfirmation {
+        try await confirm(plan, authenticator, holder: holder, prices: prices)
     }
 
     /// For tests: is this confirmation still in the book?
@@ -468,8 +536,11 @@ extension SendGuard {
     #endif
 
     private static func confirm(_ plan: Plan, _ authenticator: DeviceAuthenticator,
-                                holder: @Sendable () async -> PlanHolder) async throws -> PlanConfirmation {
+                                holder: @Sendable () async -> PlanHolder,
+                                prices: PlanChainReading) async throws -> PlanConfirmation {
         let seal = try verify(plan)
+        try checkSwapClock(seal, least: planSwapLeastLeft, now: Date())
+        try await checkSwapPrice(seal, prices: prices, now: Date())
         try check(plan, heldBy: await holder())
         let digest = plan.digest
         do {
@@ -482,6 +553,7 @@ extension SendGuard {
         // Face ID can sit open: the floor and the wallet are asked again after it.
         let again = try verify(plan)
         guard again == seal, plan.digest == digest else { throw PlanGuardError.refused(planChanged) }
+        try checkSwapClock(again, least: planSwapLeastLeft, now: Date())
         try check(plan, heldBy: await holder())
         let confirmation = PlanConfirmation(plan: plan, digest: digest, sealed: seal.txs)
         PlanStepLedger.open(confirmation.id, steps: seal.txs.count, now: confirmation.issuedClock)
@@ -501,7 +573,8 @@ extension SendGuard {
         forStep index: Int,
         of plan: Plan,
         confirmation: PlanConfirmation,
-        uptime: TimeInterval = ProcessInfo.processInfo.systemUptime
+        uptime: TimeInterval = ProcessInfo.processInfo.systemUptime,
+        now: Date = Date()
     ) throws -> SendPermit {
         guard confirmation.digest == plan.digest, confirmation.plan == plan else { throw PlanGuardError.refused(planChanged) }
         let clock = PlanClock.now()
@@ -515,6 +588,13 @@ extension SendGuard {
         guard plan.steps.indices.contains(index) else { throw PlanGuardError.refused(planOrder) }
         let seal = try verify(plan)
         guard seal.txs == confirmation.sealed else { throw PlanGuardError.refused(planChanged) }
+        // The swap itself is handed out only while Uniswap would still take it. The steps
+        // after it are not held to its clock: by then it has landed.
+        // `now` is a caller's reading of the clock, as `uptime` is: it can only make the
+        // door stricter. An earlier one than the door's own is not listened to.
+        if plan.steps[index].reading.kind == .swap {
+            try checkSwapClock(seal, least: TradeGuard.safetyMargin, now: max(now, Date()))
+        }
         guard PlanStepLedger.take(confirmation.id, step: index, now: clock) else { throw PlanGuardError.refused(planOrder) }
         return SendPermit(tx: confirmation.sealed[index])
     }

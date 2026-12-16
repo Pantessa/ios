@@ -168,6 +168,20 @@ struct MorphoRecipe: PlanRecipe {
         return state
     }
 
+    // MARK: Short of the token
+
+    /// A lend of an exact amount that the wallet does not hold all of: the missing part.
+    /// Everything else about the wish must already be right (the market, the amount), so
+    /// the only thing a swap has to fix is the balance.
+    func shortfall(for wish: PlanWish, facts: PlanFacts) -> PlanMoney? {
+        guard wish.verb == .supply, wish.app == MorphoPins.app, wish.chainId == WalletChain.base,
+              case .exact(let text) = wish.amount,
+              let market = try? Self.market(for: wish), let need = try? Self.atoms(text, market),
+              let balance = Self.whole(facts.balances[market.token]), need > balance, need < PlanApprove.most
+        else { return nil }
+        return Self.money(need - balance, market, place: nil)
+    }
+
     // MARK: Plan
 
     func plan(for wish: PlanWish, wallet: String, facts: PlanFacts) throws -> Plan {

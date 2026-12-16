@@ -329,15 +329,18 @@ struct PlanChainDemo: PlanChainReading {
     )
     /// A wallet with nothing in it.
     static let empty = PlanChainDemo()
+    /// 0.05 ETH and no token: a lend here is paid for with ETH (`FundRecipe`).
+    static let ethOnly = PlanChainDemo(eth: 50_000_000_000_000_000)
     /// A phone that cannot reach Base.
     static let unreachable = PlanChainDemo(offline: true)
 
-    /// `-planFacts sample|empty|offline` (default sample): which one a stand-in launch reads.
+    /// `-planFacts sample|empty|ethonly|offline` (default sample): which one a stand-in launch reads.
     static var launch: PlanChainDemo { named(UserDefaults.standard.string(forKey: "planFacts")) }
 
     static func named(_ name: String?) -> PlanChainDemo {
         switch name?.lowercased() {
         case "empty": return .empty
+        case "ethonly": return .ethOnly
         case "offline": return .unreachable
         default: return .sample
         }

@@ -1,7 +1,6 @@
 import Foundation
 
-// Squad ios-plan (2026-12-15), foundation. FROZEN: lanes read this file, only the
-// coordinator edits it. Ask in `requests.md` for a change.
+// Squad ios-plan (2026-12-15), foundation.
 //
 // One object for anything that moves money through an app: a PLAN.
 //
@@ -80,7 +79,9 @@ struct PlanMoney: Equatable, Hashable, Sendable {
 /// What the phone read back out of ONE transaction it built. The card shows this, the
 /// confirmation is bound to it, and the door reads the transaction again before each send.
 struct PlanReading: Equatable, Hashable, Sendable {
-    enum Kind: String, Sendable { case approve, supply, withdraw, wrap, unwrap, register }
+    /// `swap`: ETH for a token the plan is short of, on Uniswap, in front of the steps
+    /// the wish asked for (`FundRecipe`). Never the thing a wish asks for by itself.
+    enum Kind: String, Sendable { case approve, supply, withdraw, wrap, unwrap, register, swap }
     let kind: Kind
     /// What leaves the wallet in this step. Nil for an approval (nothing moves yet).
     let leaves: PlanMoney?

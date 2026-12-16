@@ -342,7 +342,7 @@ private func issueRefusal(_ step: Int, _ plan: Plan, _ confirmation: PlanConfirm
 
     @Test func theLifetimeIsThreeMinutes() {
         #expect(PlanConfirmation.lifetime == 180)
-        #expect(SendGuard.planMostSteps == 2)
+        #expect(SendGuard.planMostSteps == 3)
     }
 
     // MARK: The same plan, whole

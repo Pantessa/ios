@@ -240,7 +240,8 @@ final class PlanRunner {
             if problem == .cancelled { phase = .ready; return }
             return fail(0, problem.sentence, PlanRunWords.nothingSent, canRetry: problem == .failed)
         } catch PlanGuardError.refused(let refusal) {
-            return fail(0, refusal.sentence, PlanRunWords.nothingSent)
+            // A swap priced too long ago: Try again makes the plan anew, at a fresh price.
+            return fail(0, refusal.sentence, PlanRunWords.nothingSent, canRetry: Self.freshPriceHelps(refusal))
         } catch {
             return fail(0, PlanRunWords.notChecked, PlanRunWords.nothingSent)
         }
@@ -252,7 +253,7 @@ final class PlanRunner {
             guard await send(index, pass: pass, signer: signer, address: address) else { return }
         }
 
-        let receipt = PlanReceipt(words: plan.wish.words, line: plan.line, app: plan.wish.app,
+        let receipt = PlanReceipt(words: plan.wish.words, line: PlanWords.receiptLine(plan), app: plan.wish.app,
                                   wallet: address, hashes: hashes, date: now())
         spent = true
         record(receipt)
@@ -311,6 +312,8 @@ final class PlanRunner {
             if case PlanGuardError.refused(let refusal) = error {
                 if refusal.code == SendGuard.planExpired.code {
                     fail(index, PlanRunWords.expired(kind), landed, canRetry: true)
+                } else if refusal.code == SendGuard.planStale.code {
+                    fail(index, refusal.sentence, landed, canRetry: true)
                 } else {
                     fail(index, refusal.sentence, landed)
                 }
@@ -372,6 +375,11 @@ final class PlanRunner {
 
     /// Where the money is when nothing but the steps in `hashes` left the phone.
     private var landed: String { PlanRunWords.stopped(plan, landed: hashes.count) }
+
+    /// Refusals about a swap's price or its age: making the plan again gets a fresh one.
+    nonisolated static func freshPriceHelps(_ refusal: PlanRefusal) -> Bool {
+        [SendGuard.planStale.code, SendGuard.planPrice.code, SendGuard.planPriceOff.code].contains(refusal.code)
+    }
 
     private func fail(_ step: Int, _ sentence: String, _ money: String, canRetry: Bool = false) {
         if !canRetry { spent = true }

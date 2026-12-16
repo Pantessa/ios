@@ -34,6 +34,15 @@ struct PlanCardBody: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .task { await model.makeIfNeeded(wallet: wallet) }
+        // A swap's price is kept fresh while the card waits (no swap: no task).
+        .task(id: model.refreshAt) {
+            guard let at = model.refreshAt else { return }
+            let wait = at.timeIntervalSinceNow
+            if wait > 0 { guard (try? await Task.sleep(for: .seconds(wait))) != nil else { return } }
+            // Not awaited here: making the plan again changes this task's id, which would
+            // cancel the very reads it is waiting on.
+            Task { await model.refresh(wallet: wallet) }
+        }
         .onAppear {
             model.appeared()
             // A run that ended while no card was on screen: its host is told now.
@@ -117,7 +126,7 @@ struct PlanCardBody: View {
     private var money: some View {
         let stacked = typeSize.isAccessibilitySize
         return VStack(alignment: .leading, spacing: stacked ? 10 : 6) {
-            moneyRow("Leaves", model.plan.map { PlanFace.leaves($0).line }, id: "plan.leaves", stacked: stacked)
+            moneyRow("Leaves", model.plan.map { PlanFace.leavesLine($0) }, id: "plan.leaves", stacked: stacked)
             moneyRow("Arrives", model.plan.map { PlanFace.arrives($0).line }, id: "plan.arrives", stacked: stacked)
             if model.plan != nil, let rate = PlanFace.rate(model.rate) {
                 row("Rate", stacked: stacked) {
@@ -126,6 +135,14 @@ struct PlanCardBody: View {
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("plan.rate")
+            }
+            // Only on a plan paid for with ETH: the swap's fee, as the trade sheet shows it.
+            if let fee = model.plan.flatMap(PlanFace.fee) {
+                row("Fee", stacked: stacked) {
+                    Text(fee).font(.ui(.subheadline)).foregroundStyle(Palette.muted)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("plan.fee")
             }
         }
     }

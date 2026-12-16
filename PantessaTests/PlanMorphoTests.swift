@@ -899,7 +899,13 @@ struct PlanMorphoTests {
             #expect({ if case .failure(let refusal) = none { return refusal.code } else { return "" } }() == "morpho-no-position")
         }
         let empty = await PlanMaker.make(lend("1"), wallet: wallet, chain: PlanChain(source: PlanChainDemo.empty))
-        #expect({ if case .failure(let refusal) = empty { return refusal.code } else { return "" } }() == "morpho-balance")
+        // Short of USDC with no ETH to swap for it: both are said (`FundRecipe`).
+        #expect(empty == .failure(PlanRefusal(code: "fund-eth", sentence: "You are short 1 USDC in your wallet on Base, and there is not enough ETH there to swap for it.")))
+        // Short of USDC with ETH: the app's own maker puts a swap in front, and the door takes it.
+        let funded = try await PlanMaker.make(lend("1"), wallet: wallet, chain: PlanChain(source: PlanChainDemo.ethOnly)).get()
+        #expect(funded.steps.map(\.reading.kind) == [.swap, .approve, .supply])
+        #expect(funded.line == "Lend 1 USDC on Morpho")
+        #expect(SendGuard.sentence(for: funded) == "Swap 0.000403 ETH, then lend 1 USDC on Morpho")
         #expect(await PlanMaker.make(lend("1"), wallet: wallet, chain: PlanChain(source: PlanChainDemo.unreachable)) == .failure(.offline))
     }
 
