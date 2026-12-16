@@ -75,6 +75,7 @@ enum PlanRecipes {
     static let all: [any PlanRecipe] = [
         WrapRecipe(),   // lane guard:  Plan/Guard/WrapRecipe.swift
         MorphoRecipe(), // lane lend:   Plan/Recipes/MorphoRecipe.swift
+        NameRecipe(),   // 2026-12-16:  Plan/Recipes/NameRecipe.swift
     ]
 
     static func recipe(for wish: PlanWish) -> (any PlanRecipe)? { all.first { $0.takes(wish) } }

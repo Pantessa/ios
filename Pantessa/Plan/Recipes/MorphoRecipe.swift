@@ -236,7 +236,7 @@ struct MorphoRecipe: PlanRecipe {
                 throw PlanRefusal(code: "morpho-liquidity", sentence: "This Morpho market can pay out \(Self.show(liquidity, market)) \(token) right now. The rest is lent out. Withdraw that much or less, or try again later.")
             }
 
-        case .wrap, .unwrap:
+        case .wrap, .unwrap, .register:
             throw PlanRefusal.noRecipe
         }
 

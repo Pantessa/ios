@@ -183,7 +183,7 @@ enum Moves {
                 out.append(Move(.supply, app: offer.app, token: holding.symbol, amount: .exact(amount)))
             case .unwrap:
                 out.append(Move(.unwrap, app: offer.app, token: holding.symbol, amount: .all))
-            case .wrap, .withdraw:
+            case .wrap, .withdraw, .register:
                 continue
             }
         }
@@ -224,6 +224,7 @@ enum Moves {
         case .withdraw: return ["withdraw"]
         case .wrap: return ["wrap"]
         case .unwrap: return ["unwrap"]
+        case .register: return ["register"]
         }
     }
 }

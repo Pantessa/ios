@@ -32,6 +32,7 @@ enum PlanRunWords {
         case .withdraw: return "withdrawal"
         case .wrap: return "wrap"
         case .unwrap: return "unwrap"
+        case .register: return "registration"
         }
     }
 

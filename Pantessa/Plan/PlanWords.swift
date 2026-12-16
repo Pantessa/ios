@@ -23,9 +23,12 @@ enum PlanWords {
 
     /// "Lend 50 USDC on Morpho" · "Withdraw all my USDC from Morpho" · "Wrap 0.01 ETH" ·
     /// "Unwrap all my WETH"
-    static func sentence(_ verb: PlanWish.Verb, app: String, token: String, amount: PlanWish.Amount) -> String {
+    /// "Pay 0.0001 ETH for 1 year of nate.base.eth": `thing` is what a register buys, the
+    /// reading's own `arrives.line`. Empty without it, and no door signs an empty line.
+    static func sentence(_ verb: PlanWish.Verb, app: String, token: String, amount: PlanWish.Amount, for thing: String? = nil) -> String {
         let much = "\(self.amount(amount)) \(token.uppercased())"
         switch verb {
+        case .register: return thing.map { "Pay \(much) for \($0)" } ?? ""
         case .supply: return "Lend \(much) on \(appName(app))"
         case .withdraw: return "Withdraw \(much) from \(appName(app))"
         case .wrap: return "Wrap \(much)"

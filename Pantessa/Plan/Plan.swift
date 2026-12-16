@@ -30,6 +30,9 @@ struct PlanWish: Equatable, Hashable, Sendable {
         case wrap
         /// WETH to ETH.
         case unwrap
+        /// A Base name (name.base.eth), paid for in ETH. `market` is the label, `amount`
+        /// the whole years (added 2026-12-16, `NameRecipe`).
+        case register
     }
 
     enum Amount: Equatable, Hashable, Sendable {
@@ -77,7 +80,7 @@ struct PlanMoney: Equatable, Hashable, Sendable {
 /// What the phone read back out of ONE transaction it built. The card shows this, the
 /// confirmation is bound to it, and the door reads the transaction again before each send.
 struct PlanReading: Equatable, Hashable, Sendable {
-    enum Kind: String, Sendable { case approve, supply, withdraw, wrap, unwrap }
+    enum Kind: String, Sendable { case approve, supply, withdraw, wrap, unwrap, register }
     let kind: Kind
     /// What leaves the wallet in this step. Nil for an approval (nothing moves yet).
     let leaves: PlanMoney?

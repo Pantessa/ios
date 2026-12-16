@@ -1152,10 +1152,19 @@ phone builds its own from that wish (see "Talk").
 |---|---|---|---|
 | `WrapRecipe` (`Plan/Guard/`) | wrap ETH (`deposit()`, the exact ETH) and unwrap WETH (`withdraw(uint256)`, no ETH) | the WETH contract on Base, `0x4200…0006` (`PinnedBase.weth`). "All" on a wrap keeps 0.0002 ETH back for fees; an unwrap needs 0.00001 ETH | `PlanWrapTests` (both selectors from Keccak, 41 one-byte changes refused) |
 | `MorphoRecipe` (`Plan/Recipes/`) | lend USDC or WETH on Morpho (`supply`, after an exact approval when the chain does not already allow it) and take it back (`withdraw` by amount; "all" by shares, so no dust is left) | Morpho's singleton `0xbbbb…ffcb`; two markets, each its whole tuple: USDC backed by cbBTC (id `0x9103…1836`) and WETH backed by cbETH (id `0x8466…fe8c`) (`MorphoPins`) | `PlanMorphoTests`: each tuple is what Base answers for its id (recorded from two nodes), keccak of the tuple is the id, and the bytes match a second encoder's |
+| `NameRecipe` (`Plan/Recipes/`, 2026-12-16) | register a Base name, `name.base.eth`: one payable `register(request)`, carrying exactly Base's price, owned by and pointing at this wallet, and made the wallet's name. Plain labels only (a to z, 0 to 9, single hyphens, 3 to 20 characters); 1 to 10 years. Said as "register nate.base.eth" | Base's registrar controller `0xa7d2…b322` and resolver `0x426f…0875`; a price ceiling per year by the label's length | `PlanNameTests`: byte for byte the bytes Pantessa's Basenames MCP builds (free-mcps `services/basenames`, its pinned fixture), one changed byte refused, the door signs only its own sentence |
 
 A recipe's numbers are exact: the line says every decimal place that moves, never less than
 the bytes carry. A rate is a fact read from the chain at that moment ("a year now"), only on
 a lend.
+
+**A Base name is built twice on purpose.** The builder of record is the Basenames MCP, which
+the website and outside agents use. The phone does not sign what a server built, so
+`NameRecipe` is its own encoder of the same bytes and its strict reader; the MCP's pinned
+fixture is copied into `PlanNameTests`, and the two must agree byte for byte. The door
+(`SendGuard`) now lets ETH ride on a registration as well as a wrap, and says what is bought
+from the reading: "Pay 0.0001 ETH for 1 year of nate.base.eth". The price is read from two
+Base nodes; no card or search screen for names is built yet, only the sentence.
 
 **Where the facts come from** (`Plan/Guard/PlanChain.swift`). Balances, an allowance and a
 recipe's view calls are asked of two public Base nodes at once (`mainnet.base.org` and
