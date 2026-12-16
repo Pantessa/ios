@@ -66,7 +66,6 @@ private struct PlanCardHost: View {
 
 struct PlanSheet: View {
     @State private var model: PlanCardModel
-    @State private var height: CGFloat = 0
     @Environment(\.dismiss) private var dismiss
 
     init(wish: PlanWish) {
@@ -91,15 +90,14 @@ struct PlanSheet: View {
                     .padding(.horizontal, 20)
                     .padding(.top, 18)
                     .padding(.bottom, 20)
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
             }
             .scrollBounceBehavior(.basedOnSize)
         }
         .background(Palette.background.ignoresSafeArea())
         .tint(Palette.violet)
-        // The sheet is as tall as the card, so the plan sits in the thumb's reach.
-        .presentationDetents(PlanSheet.detents(card: height, demoBand: model.sendsNothing))
-        .presentationDragIndicator(.hidden)
+        // An ordinary sheet, as the trade sheet and the send sheet are: it stands on the
+        // bottom edge and covers the screen under it. (A sheet cut to the card's height
+        // floats on this system, and the row under it showed around its corners.)
         .interactiveDismissDisabled(model.isBusy)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("plan.sheet")
@@ -109,18 +107,11 @@ struct PlanSheet: View {
         guard !model.isBusy else { return }
         dismiss()
     }
-
-    /// The head, the card, and the room under it. Before the card is measured, and when it
-    /// is taller than most of the screen, the sheet is simply large.
-    static func detents(card: CGFloat, demoBand: Bool, screen: CGFloat = UIScreen.main.bounds.height) -> Set<PresentationDetent> {
-        guard card > 0 else { return [.medium] }
-        let wanted = 49 + (demoBand ? 36 : 0) + card + 12
-        return wanted > screen * 0.82 ? [.large] : [.height(wanted)]
-    }
 }
 
-/// "Demo, nothing is sent": the same band the trade sheet's demo wears. Only a Debug
-/// demo or a Debug stand-in's run is one, so a Release build never draws it.
+/// "Demo, nothing is sent": the same band the trade sheet's demo wears, and the same one
+/// in the sheet and on a card in a conversation. Only a Debug demo or a Debug stand-in
+/// wallet is one, so a Release build never draws it.
 struct PlanDemoBand: View {
     static let words = "Demo, nothing is sent"
 

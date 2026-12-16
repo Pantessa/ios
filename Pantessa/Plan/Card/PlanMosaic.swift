@@ -44,12 +44,13 @@ struct PlanMosaic: View {
                         Text(piece.caption)
                             .font(.mono(.caption2))
                             .textCase(.uppercase)
-                            .tracking(0.8)
+                            .tracking(0.4)
                             .foregroundStyle(Palette.label)
                             .lineLimit(1)
-                            .minimumScaleFactor(0.7)
-                            .frame(width: side + side * TileGeometry.gap - 2)
-                            .frame(width: side)
+                            // "WITHDRAW" is the longest: it is drawn a little smaller
+                            // rather than wider than its tile.
+                            .minimumScaleFactor(0.6)
+                            .frame(width: side, alignment: .center)
                             // The tile cannot grow with the text, so its word stops growing
                             // where it would no longer fit under it. VoiceOver reads the
                             // step's whole title, and the open checks write it in full.

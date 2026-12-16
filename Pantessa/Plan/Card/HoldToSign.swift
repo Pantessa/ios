@@ -52,7 +52,9 @@ struct HoldToSign: View {
     private static let shape = CutCorner(cut: 9)
 
     var body: some View {
-        if HoldToSignNumbers.isPlainButton(voiceOver: voiceOver, switchControl: switchControl, forced: Self.forcedPlain) {
+        // AssistiveTouch too: somebody who uses it may not be able to keep a finger down.
+        if HoldToSignNumbers.isPlainButton(voiceOver: voiceOver, switchControl: switchControl,
+                                           forced: Self.forcedPlain || UIAccessibility.isAssistiveTouchRunning) {
             Button(action: fire) {
                 Text("Sign").frame(maxWidth: .infinity, minHeight: HoldToSignNumbers.height - 20)
             }

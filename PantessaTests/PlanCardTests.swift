@@ -391,11 +391,21 @@ import Testing
 
     // MARK: The sheet is as tall as its card
 
-    @Test func theSheetFitsTheCardOrIsLarge() {
-        #expect(PlanSheet.detents(card: 0, demoBand: false, screen: 874) == [.medium])
-        #expect(PlanSheet.detents(card: 400, demoBand: false, screen: 874) == [.height(461)])
-        #expect(PlanSheet.detents(card: 400, demoBand: true, screen: 874) == [.height(497)])
-        #expect(PlanSheet.detents(card: 900, demoBand: false, screen: 874) == [.large])
+    @Test func thePhonesOwnSentenceIsNotWrittenAboveThePlansLine() {
+        let all = PlanWords.wish(.withdraw, app: "morpho", token: "USDC", amount: .all)
+        // A row the phone composed: "all my" above the door's "all your" is one thing twice.
+        #expect(!PlanFace.showsWords(all.words, line: "Withdraw all your USDC from Morpho", wish: all))
+        // What a person typed always shows, even when only its capitals differ.
+        let typed = PlanWish(verb: .withdraw, app: "morpho", token: "USDC", amount: .all, words: "withdraw all my usdc from morpho")
+        #expect(PlanFace.showsWords(typed.words, line: "Withdraw all your USDC from Morpho", wish: typed))
+    }
+
+    @Test func aStandInsHashOpensNothing() {
+        let hash = "0x" + String(repeating: "ab", count: 32)
+        let plan = PlanDemo.wrap
+        #expect(PlanFace.hashRows([hash], plan: plan).first?.link != nil)
+        #expect(PlanFace.hashRows([hash], plan: plan, madeUp: true).first?.link == nil)
+        #expect(PlanFace.hashRows([hash], plan: plan, madeUp: true).first?.short == PlanFace.short(hash))
     }
 
     // MARK: The card's model

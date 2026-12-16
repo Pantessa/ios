@@ -161,23 +161,25 @@ enum PlanFace {
         let link: URL?
     }
 
-    /// One row per hash, in order, each named for its step.
-    static func hashRows(_ hashes: [String], plan: Plan) -> [HashRow] {
+    /// One row per hash, in order, each named for its step. `madeUp`: a Debug stand-in's
+    /// run, whose hashes are made up: the rows are shown and open nothing, so nobody is
+    /// sent to a block explorer for a transaction that does not exist.
+    static func hashRows(_ hashes: [String], plan: Plan, madeUp: Bool = false) -> [HashRow] {
         hashes.enumerated().map { index, hash in
             let kind = plan.steps.indices.contains(index) ? plan.steps[index].reading.kind : nil
             return HashRow(id: index, word: kind.map(word) ?? "Step \(index + 1)", short: short(hash),
-                           hash: hash, link: EvmRPC.basescan(tx: hash))
+                           hash: hash, link: madeUp ? nil : EvmRPC.basescan(tx: hash))
         }
     }
 
     /// The rows under a failure: the steps that went through, then the transaction the run
     /// stopped on when one was sent (rejected, or not seen to confirm), named for its step.
-    static func hashRows(_ failure: PlanFailure, stopped: String?, plan: Plan) -> [HashRow] {
-        var rows = hashRows(failure.hashes, plan: plan)
+    static func hashRows(_ failure: PlanFailure, stopped: String?, plan: Plan, madeUp: Bool = false) -> [HashRow] {
+        var rows = hashRows(failure.hashes, plan: plan, madeUp: madeUp)
         guard let stopped, !failure.hashes.contains(stopped) else { return rows }
         let kind = plan.steps.indices.contains(failure.step) ? plan.steps[failure.step].reading.kind : nil
         rows.append(HashRow(id: rows.count, word: kind.map(word) ?? "Step \(failure.step + 1)", short: short(stopped),
-                            hash: stopped, link: EvmRPC.basescan(tx: stopped)))
+                            hash: stopped, link: madeUp ? nil : EvmRPC.basescan(tx: stopped)))
         return rows
     }
 
@@ -219,6 +221,14 @@ enum PlanFace {
     static func showsWords(_ words: String, line: String) -> Bool {
         let typed = words.trimmingCharacters(in: .whitespacesAndNewlines)
         return !typed.isEmpty && typed != line.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// The same, for a wish: words that are the phone's own sentence for it are not the
+    /// person's ("Withdraw all my USDC from Morpho", a row the phone composed, above the
+    /// plan's "Withdraw all your USDC from Morpho" said one thing twice).
+    static func showsWords(_ words: String, line: String, wish: PlanWish) -> Bool {
+        let own = PlanWords.sentence(wish.verb, app: wish.app, token: wish.token, amount: wish.amount)
+        return showsWords(words, line: line) && showsWords(words, line: own)
     }
 
     // MARK: A rate
