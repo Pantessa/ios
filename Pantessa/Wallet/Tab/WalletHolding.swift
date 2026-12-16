@@ -63,8 +63,16 @@ struct WalletHoldingScreen: View {
     let send: () -> Void
     let swap: () -> Void
     let chart: (String) -> Void
+    /// Squad ios-plan: what the phone can do with this holding through an app, each a whole
+    /// sentence (`Moves`). Pressing one types it into the prompt; nothing runs from here.
+    var moves: [Move] = []
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    /// Optional: a harness that shows the page by itself has no router.
+    @Environment(AppRouter.self) private var router: AppRouter?
+
+    /// Only where the wallet can act at all: a row is never an offer the phone cannot keep.
+    private var shownMoves: [Move] { canAct ? moves : [] }
 
     private var plan: WalletHoldingPlan {
         .of(row) { MarketCatalog.bundled.market($0) != nil }
@@ -99,21 +107,27 @@ struct WalletHoldingScreen: View {
 
                 actions
 
-                if let symbol = plan.chart {
+                if !shownMoves.isEmpty || plan.chart != nil {
                     VStack(spacing: 0) {
                         Hairline()
-                        Button { chart(symbol) } label: {
-                            HStack {
-                                Text(WalletHoldingPlan.chartTitle).font(.ui(.body)).foregroundStyle(Palette.text)
-                                Spacer()
-                                Image(systemName: "chevron.right").font(.footnote).foregroundStyle(Palette.muted)
-                                    .accessibilityHidden(true)
-                            }
-                            .frame(minHeight: 48)
+                        ForEach(shownMoves) { move in
+                            MoveRow(move: move) { type(move) }
+                            Hairline()
                         }
-                        .buttonStyle(WalletRowButtonStyle())
-                        .accessibilityIdentifier("holding-chart")
-                        Hairline()
+                        if let symbol = plan.chart {
+                            Button { chart(symbol) } label: {
+                                HStack {
+                                    Text(WalletHoldingPlan.chartTitle).font(.ui(.body)).foregroundStyle(Palette.text)
+                                    Spacer()
+                                    Image(systemName: "chevron.right").font(.footnote).foregroundStyle(Palette.muted)
+                                        .accessibilityHidden(true)
+                                }
+                                .frame(minHeight: 48)
+                            }
+                            .buttonStyle(WalletRowButtonStyle())
+                            .accessibilityIdentifier("holding-chart")
+                            Hairline()
+                        }
                     }
                 }
             }
@@ -130,6 +144,14 @@ struct WalletHoldingScreen: View {
                 AskButton(context: .holding(symbol: row.symbol, chainId: row.chainId))
             }
         }
+    }
+
+    /// The sentence is typed into the prompt and waits there: the person sees the amount,
+    /// can change it, and presses Go. The same way an app's sentences reach the prompt.
+    private func type(_ move: Move) {
+        guard let router else { return }
+        Haptics.tap()
+        router.openAsk(move.title, context: .holding(symbol: row.symbol, chainId: row.chainId))
     }
 
     @ViewBuilder private var actions: some View {

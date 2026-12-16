@@ -19,7 +19,15 @@ enum AskExamples {
 
     static let plain = List(title: "Try", sentences: ["Swap $5 of ETH to USDC", "Send 5 USDC to ", "Show me BTC", "Buy $10 of AAPL"])
 
-    static func list(for context: AskContext?, markets: AskMarkets = .bundled) -> List {
+    /// Squad ios-plan: the one sentence that is a wish, offered from a USDC holding on
+    /// Base, and only when a recipe on the phone lends USDC. The phone's own words for it
+    /// (`PlanWords`), so the reader reads it back. Nil with no such offer.
+    static func lend(_ symbol: String, offers: [PlanOffer]) -> String? {
+        guard let offer = offers.first(where: { $0.verb == .supply && $0.tokens.contains(symbol) }) else { return nil }
+        return PlanWords.sentence(.supply, app: offer.app, token: symbol, amount: .exact("5"))
+    }
+
+    static func list(for context: AskContext?, markets: AskMarkets = .bundled, offers: [PlanOffer] = PlanSay.offers) -> List {
         switch context {
         case nil:
             return plain
@@ -34,7 +42,12 @@ enum AskExamples {
             let chart = markets.symbols.contains(symbol) ? ["Chart \(symbol)"] : []
             if chainId == base {
                 if symbol == "ETH" { return List(title: "Your ETH", sentences: ["Sell $5 of ETH", "Send 0.001 ETH to "] + chart) }
-                if symbol == "USDC" { return List(title: "Your USDC", sentences: ["Buy $5 of ETH", "Send 5 USDC to "] + chart) }
+                if symbol == "USDC" {
+                    // The list does not grow: lending takes the place of a dollar's chart,
+                    // which shows a flat line.
+                    let last = lend(symbol, offers: offers).map { [$0] } ?? chart
+                    return List(title: "Your USDC", sentences: ["Buy $5 of ETH", "Send 5 USDC to "] + last)
+                }
             }
             // Held on another chain, or another token: the site moves it. Naming the chain
             // keeps the sentence about THIS holding, not the same token somewhere else.

@@ -36,7 +36,7 @@ import UIKit
                 switch AskReader.read(ask.prompt) {
                 case .send, .empty: Issue.record("\(ask.prompt) reads as a send or as nothing")
                 case .problem(let why): #expect(why != AskCommand.needsRecipient, "\(ask.prompt)")
-                case .trade, .go, .handOff: break
+                case .trade, .go, .handOff, .wish: break
                 }
             }
         }

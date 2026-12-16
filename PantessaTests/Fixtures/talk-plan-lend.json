@@ -1,0 +1,36 @@
+{
+  "buildPath" : "native-morpho-lend",
+  "guardrails" : {
+    "checks" : [
+
+    ],
+    "ok" : true,
+    "valueUsd" : 120
+  },
+  "reply" : "**Lend 120 USDC on Morpho, on Base.** Two steps: approve, then supply.",
+  "txChain" : {
+    "steps" : [
+      {
+        "label" : "approve",
+        "title" : "Approve USDC",
+        "tx" : {
+          "chainId" : 8453,
+          "data" : "0x095ea7b3000000000000000000000000bbbbbbbbbb9cc5e90e3b3af64bdaf62c37eeffcb0000000000000000000000000000000000000000000000000000000007270e00",
+          "to" : "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+          "value" : "0"
+        }
+      },
+      {
+        "label" : "supply",
+        "title" : "Supply USDC",
+        "tx" : {
+          "chainId" : 8453,
+          "data" : "0xa99aad89000000000000000000000000833589fcd6edb6e08f4c7c32d4f71b54bda02913000000000000000000000000cbb7c0000ab88b473b1f5afd9ef808440eed33bf000000000000000000000000663becd10dae6c4a3dcd89f1d76c1174199639b900000000000000000000000046415998764c29ab2a25cbea6254146d50d226870000000000000000000000000000000000000000000000000bef55718ad600000000000000000000000000000000000000000000000000000000000007270e0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000007eca937acc3e65a7f12bf50dba2015e551ab261c00000000000000000000000000000000000000000000000000000000000001200000000000000000000000000000000000000000000000000000000000000000",
+          "to" : "0xbbbbbbbbbb9cc5e90e3b3af64bdaf62c37eeffcb",
+          "value" : "0"
+        }
+      }
+    ],
+    "summary" : "Lend 120 USDC on Morpho"
+  }
+}

@@ -203,6 +203,8 @@ struct WalletTabView: View {
     /// It reads; nothing in it signs.
     @State private var showApps = false
     @State private var apps = AppsStore.shared
+    /// Squad ios-plan: what the phone can do with a holding through an app. It reads.
+    @State private var moves = MovesStore.shared
     /// The holding whose page is open.
     @State private var holding: WalletHoldingRow?
     /// A holding the router asked for before the first read landed.
@@ -273,7 +275,7 @@ struct WalletTabView: View {
                 if let ownAddress { ReceiveView(address: ownAddress) } else { receiveNeedsWallet }
             }
             .navigationDestination(isPresented: $showActivity) {
-                WalletActivityScreen(store: store)
+                WalletActivityScreen(store: store, wallet: address, readReceipts: { moves.receipts(for: $0) })
             }
             .navigationDestination(isPresented: $showApps) {
                 // Apps slice 2: Uniswap's page opens the same trade sheet the wallet's rows do,
@@ -285,7 +287,8 @@ struct WalletTabView: View {
                     row: store.holding(row.id) ?? row, sendTitle: sendTitle, canAct: sendEnabled, note: note,
                     send: { start(.send(row.symbol)) },
                     swap: { start(.swap(row.symbol)) },
-                    chart: { router.openChart($0) })
+                    chart: { router.openChart($0) },
+                    moves: moves.moves(forHolding: row.id, in: store.view, address: address))
             }
         }
         .sheet(item: $send, onDismiss: {
@@ -358,6 +361,9 @@ struct WalletTabView: View {
             if let place = router.wallet { go(place) }
         }
         .onChange(of: store.updated) { arrive() }
+        // Squad ios-plan: this tab does NOT read what the wallet has in apps. Nothing on it
+        // or on a holding's page needs that, and the read shows the wallet's address to both
+        // Base nodes (security N10). The Apps screens read it when a person opens them.
         // The wallet no longer has the holding on screen (all of it was sent): back to the list.
         .onChange(of: store.main + store.small) { _, rows in
             if let open = holding, store.view != nil, !rows.contains(where: { $0.id == open.id }) { holding = nil }
@@ -861,9 +867,17 @@ private struct HoldingRowView: View {
 struct WalletActivityScreen: View {
     /// The tab's own store, so the list follows the newest read.
     let store: WalletStore
+    /// Squad ios-plan: this wallet's finished plans (`PlanLedger`), each a row. Read when
+    /// the list comes on screen and again whenever a plan finishes.
+    var wallet: String?
+    var readReceipts: (String) -> [PlanReceipt] = { _ in [] }
+    @State private var receipts: [PlanReceipt] = []
 
-    /// The site's list, with this iPhone's own sends it has not caught up with on top.
-    private var activity: [WalletActivity] { store.activity }
+    /// The site's list, with this iPhone's own sends it has not caught up with on top, and
+    /// the finished plans in their place. A plan's transaction is listed once, as the plan.
+    private var activity: [MovesActivityRow] {
+        MovesActivity.rows(receipts: receipts, activity: store.activity, wallet: wallet)
+    }
 
     var body: some View {
         ScrollView {
@@ -876,12 +890,17 @@ struct WalletActivityScreen: View {
                         .padding(.top, 12)
                         .accessibilityIdentifier("wallet-activity-empty")
                 } else {
-                    ForEach(activity) { item in
-                        if let link = item.link {
-                            Link(destination: link) { ActivityRowView(item: item, linked: true) }
-                                .buttonStyle(.plain)
-                        } else {
-                            ActivityRowView(item: item, linked: false)
+                    ForEach(activity) { row in
+                        switch row {
+                        case .plan(let receipt):
+                            PlanReceiptRow(receipt: receipt)
+                        case .transfer(let item):
+                            if let link = item.link {
+                                Link(destination: link) { ActivityRowView(item: item, linked: true) }
+                                    .buttonStyle(.plain)
+                            } else {
+                                ActivityRowView(item: item, linked: false)
+                            }
                         }
                         Hairline()
                     }
@@ -894,6 +913,11 @@ struct WalletActivityScreen: View {
         .background(Palette.background)
         .navigationTitle("Activity")
         .navigationBarTitleDisplayMode(.inline)
+        .onAppear { receipts = wallet.map(readReceipts) ?? [] }
+        .onChange(of: wallet) { _, now in receipts = now.map(readReceipts) ?? [] }
+        .onReceive(NotificationCenter.default.publisher(for: PlanLedger.didChange).receive(on: RunLoop.main)) { _ in
+            receipts = wallet.map(readReceipts) ?? []
+        }
     }
 }
 
@@ -962,12 +986,14 @@ extension WalletStore {
     @MainActor
     static func forApp() -> WalletStore {
         #if DEBUG
-        return WalletDebug.store()
+        let store = WalletDebug.store()
         #else
         let store = WalletStore()
         store.keep(address: liveAddress)
-        return store
         #endif
+        // Squad ios-plan: the moves read what this store holds (a weak reference; it reads).
+        MovesStore.shared.walletStore = store
+        return store
     }
 
     /// Where the kept store finds the wallet's address, the same answer as the tab's own
@@ -1045,12 +1071,22 @@ struct SampleWalletView: WalletViewReading {
     /// Made-up numbers in the shape of the site's answer.
     static func sample(_ address: String) -> WalletView {
         let zero = "0x0000000000000000000000000000000000000000"
+        // `-movesDemo YES`: more USDC and some WETH on Base, and the transfer of a finished plan.
+        let demo = MovesDemo.on
+        let usdc = demo ? MovesDemo.usdc : "12.5"
+        let usdcUsd = Double(usdc) ?? 12.5
+        let weth: [WalletHolding] = demo
+            ? [WalletHolding(symbol: "WETH", address: PinnedBase.weth, balance: MovesDemo.weth, priceUsd: 1709.9, valueUsd: 85.5, native: nil)] : []
+        let planned: [WalletActivity] = demo
+            ? [WalletActivity(hash: MovesDemo.hash, chain: "Base", direction: "out", asset: "USDC", amount: "50",
+                              counterparty: "0xbbbb…ffcb", timestamp: MovesDemo.time, explorerUrl: nil)] : []
         return WalletView(
-            address: address, totalUsd: 56.37,
+            address: address, totalUsd: demo ? 56.37 - 12.5 + usdcUsd + 85.5 : 56.37,
             chains: [
                 WalletViewChain(id: 8453, name: "Base", holdings: [
                     WalletHolding(symbol: "ETH", address: zero, balance: "0.004213", priceUsd: 1709.9, valueUsd: 7.2, native: true),
-                    WalletHolding(symbol: "USDC", address: PinnedBase.usdc, balance: "12.5", priceUsd: 1, valueUsd: 12.5, native: nil),
+                    WalletHolding(symbol: "USDC", address: PinnedBase.usdc, balance: usdc, priceUsd: 1, valueUsd: usdcUsd, native: nil),
+                ] + weth + [
                     WalletHolding(symbol: "UNI", address: "0xc3de830ea07524a0761646a6a4e4be0e114a3c83", balance: "0.000911954998260387", priceUsd: 4.95, valueUsd: 0, native: nil),
                 ]),
                 WalletViewChain(id: 1, name: "Ethereum", holdings: [
@@ -1063,6 +1099,7 @@ struct SampleWalletView: WalletViewReading {
             activity: [
                 WalletActivity(hash: "0x" + String(repeating: "1a", count: 32), chain: "Base", direction: "in", asset: "USDC", amount: "12.5",
                                counterparty: "0x2fb9…e574", timestamp: 1_795_121_628, explorerUrl: "https://basescan.org/tx/0x" + String(repeating: "1a", count: 32)),
+            ] + planned + [
                 WalletActivity(hash: "0x" + String(repeating: "2b", count: 32), chain: "Base", direction: "out", asset: "ETH", amount: "0.001",
                                counterparty: "0xcaf6…5cb2", timestamp: 1_795_114_653, explorerUrl: "https://basescan.org/tx/0x" + String(repeating: "2b", count: 32)),
                 WalletActivity(hash: "0x" + String(repeating: "3c", count: 32), chain: "Ethereum", direction: "in", asset: "claim at example.com", amount: "1000",

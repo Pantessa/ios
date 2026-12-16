@@ -31,6 +31,12 @@ struct AskRequest: Equatable, Identifiable, Sendable {
     var submit = false
 }
 
+/// "Open this plan": see `AppRouter.openPlan`.
+struct PlanRequest: Equatable, Identifiable, Sendable {
+    let id = UUID()
+    let wish: PlanWish
+}
+
 /// A place on the Wallet tab.
 enum WalletPlace: Equatable, Sendable {
     case receive
@@ -56,6 +62,9 @@ final class AppRouter {
     /// Squad ios-seamless: the left menu (account, Links, About) is open. `MenuButton`
     /// sets it; the shell that draws the menu binds to it.
     var menu = false
+    /// Squad ios-plan: a plan should open as a sheet. `.answersPlan()` on the root presents
+    /// it and sets this back to nil when the sheet closes.
+    var plan: PlanRequest?
 
     init(tab: RootView.Tab = .markets) {
         self.tab = tab
@@ -77,6 +86,20 @@ final class AppRouter {
 
     /// The left menu.
     func openMenu() { menu = true }
+
+    /// A plan, as a sheet over whatever is on screen. The wish is the phone's own: made by
+    /// its reader, by a row it composed, or read through a recipe. Never words from outside.
+    ///
+    /// Security L4 (squad ios-plan): while a send is in flight (`WalletTraffic.isBusy`: a
+    /// plan, a swap or a send that has not seen its outcome) a request is dropped. A new
+    /// request would close the running plan's sheet and open another over a run nobody
+    /// could then see.
+    func openPlan(_ wish: PlanWish) {
+        guard Self.planMayOpen(busy: WalletTraffic.isBusy) else { return }
+        plan = PlanRequest(wish: wish)
+    }
+
+    nonisolated static func planMayOpen(busy: Bool) -> Bool { !busy }
 
     /// The Wallet tab, at a place on it.
     func openWallet(_ place: WalletPlace? = nil) {
