@@ -238,6 +238,8 @@ enum ChartSpeech {
         case .h1: return "1 hour"
         case .h4: return "4 hour"
         case .d1: return "daily"
+        case .w1: return "weekly"
+        case .mo1: return "monthly"
         }
     }
 

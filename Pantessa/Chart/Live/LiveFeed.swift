@@ -264,18 +264,19 @@ enum LiveCandle {
     /// a gap) is left for the poll.
     static func fold(_ tick: LiveTick, into candles: [Candle], timeframe: Timeframe) -> [Candle]? {
         guard tick.price.isFinite, tick.price > 0, let last = candles.last else { return nil }
-        let span = timeframe.seconds
         let t = tick.time.timeIntervalSince1970
+        // A month's length is its own (`end(ofCandleAt:)`); every other frame is fixed.
+        let end = timeframe.end(ofCandleAt: last.t)
         if t < last.t { return nil }
-        if t < last.t + span {
+        if t < end {
             guard last.c != tick.price else { return nil }
             var out = candles
             out[out.count - 1] = Candle(t: last.t, o: last.o, h: max(last.h, tick.price), l: min(last.l, tick.price),
                                         c: tick.price, v: last.v)
             return out
         }
-        if t < last.t + 2 * span {
-            return candles + [Candle(t: last.t + span, o: tick.price, h: tick.price, l: tick.price, c: tick.price, v: 0)]
+        if t < timeframe.end(ofCandleAt: end) {
+            return candles + [Candle(t: end, o: tick.price, h: tick.price, l: tick.price, c: tick.price, v: 0)]
         }
         return nil
     }

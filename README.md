@@ -41,7 +41,7 @@ Two tabs in the bar (Markets, Wallet); Links and About are pages behind the left
 | Screen | What it does | Reads |
 |---|---|---|
 | **Markets** (tab) | Watchlist, Stocks, Crypto, Perps. Live price and day change, refreshed every 20 seconds. One bar, "Search a market, or ask anything" (see "The one bar"). The menu button at the top left. No Ask icon: the bar asks. | `GET /api/quotes`, `GET /api/markets/viz/sparks` |
-| **Chart** (tap a market) | Candles at 1m, 15m, 1H, 4H, 1D. Scroll sideways. Press and hold to read one candle. Star to watch. Ask in the bar; Share at the foot of the page. At the foot of the page, "Trade X": a sheet in the app that asks Buy or Sell and a size in dollars, then shows every way to do it and what the wallet holds for each (see "The asset page's trade"); ETH's button opens the trade sheet, which signs. A market the wallet holds has a "You hold" row under the chart. | `GET /api/charts/candles`, `GET /api/markets/routes`, `GET /api/markets/routes/funding` |
+| **Chart** (tap a market) | Candles at 1m, 15m, 1H, 4H, 1D, 1W, 1Mo. Scroll sideways. Press and hold to read one candle. Star to watch. Ask in the bar; Share at the foot of the page. At the foot of the page, "Trade X": a sheet in the app that asks Buy or Sell and a size in dollars, then shows every way to do it and what the wallet holds for each (see "The asset page's trade"); ETH's button opens the trade sheet, which signs. A market the wallet holds has a "You hold" row under the chart. | `GET /api/charts/candles`, `GET /api/markets/routes`, `GET /api/markets/routes/funding` |
 | **Chat** (the speech-bubble icon in a chart's bar) | That market's open room, the same one as `pantessa.com/t/<SYMBOL>?tab=chat`. Anyone reads it, logged in or not. A connected account writes one line of up to 500 characters and can take its own message down. Read again every 2 seconds while open. | `GET /api/symbol-chat`, `POST` and `DELETE /api/app/chat` |
 | **Wallet** (tab) | The total in dollars, Send and Receive, and every holding on every chain the site covers, richest first. A holding opens its own page: send it, swap it, see its chart, or move it on pantessa.com. Small balances and the activity list are one tap away. Send: ETH or USDC on Base to an address, checked by the app and confirmed with Face ID. | `GET /api/wallet`, Base RPC |
 | **Apps** (one row on the Wallet tab; a row of marks behind the bar and the prompt) | The apps a wallet uses through Pantessa: Uniswap, CoW Swap, Aave, Morpho, Lido, Hyperliquid, Robinhood Chain, NEAR Intents, OpenSea, Snapshot. A picker switches each on or off. An app's page shows what the wallet holds there and the sentences for it, led by the ones the phone can sign itself ("Lend 120 USDC on Morpho", tagged "In the app"); a sentence is typed into Ask. An app that is off but holds this wallet's money is listed too. Nothing on these screens signs. | `POST /api/splash`; Base RPC (a Morpho position, when the list or an app's page opens) |
@@ -402,7 +402,14 @@ VoiceOver's scrub (two-finger Z) closes the card under the chart and dismisses t
   seen on 2026-11-30: crypto 1h reaches back months (to the cap); AAPL 1d ends at 2021-11-30
   (1,254 candles); stock 15m holds about a week (244 candles); stocks have no 1m. The left edge
   says why it stops.
-- **Live**: the quote every 20 s; candles every 20 s (1m), 45 s (15m) or 60 s (1h, 4h, 1d).
+- **Week and month** (1W, 1Mo; 2026-12-16): the route serves nothing longer than a day, so the
+  app reads daily candles and folds them (`Chart/History/CandleFold.swift`, called in
+  `APIClient`), as the website's chart does. A week opens on Monday and a month on the 1st, both
+  at midnight UTC, and the axis labels them in UTC. The first load is 380 days (about 54 weeks
+  or 12 months); panning left pages older days as usual. The oldest bucket of a load is dropped
+  when its first days were not read, so the next page reads it whole. The month is "1Mo", not
+  "1M", because "1m" (a minute) is in the same row. VWAP is not offered on either.
+- **Live**: the quote every 20 s; candles every 20 s (1m), 45 s (15m) or 60 s (1h, 4h, 1d, 1w, 1mo).
   Since 2026-12-08, while a crypto or perp chart is on screen the app also listens to the
   venue's own public trade stream for that one market (`Chart/Live/LiveFeed.swift`): Coinbase's
   `ticker` for `<SYM>-USD`, Hyperliquid's `trades` for the coin. Each trade moves the price,
@@ -429,7 +436,7 @@ Start with `-onboarding off -skipLaunch YES -chart ETH` (any symbol), then add:
 
 | Argument | Does |
 |---|---|
-| `-chart.timeframe 1m\|15m\|1h\|4h\|1d` | the timeframe |
+| `-chart.timeframe 1m\|15m\|1h\|4h\|1d\|1w\|1mo` | the timeframe |
 | `-liveTicks NO` | no trade stream: the price moves on the 20-second poll only (screenshots that must match between runs) |
 | `-chartZoom 12...240`, `-chartScrollTo i`, `-chartCrosshair i` (negative counts from the end) | zoom, left edge, a held candle |
 | `-chartHistoryPages n` (≤ 8) | read n older pages before the first frame; logs `[history]` to `tmp/chart-history.log` |

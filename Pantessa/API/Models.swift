@@ -77,6 +77,10 @@ enum Timeframe: String, CaseIterable, Identifiable {
     case h1 = "1h"
     case h4 = "4h"
     case d1 = "1d"
+    /// A week and a month are built on the phone from daily candles (`CandleFold`), as the
+    /// website's chart builds them: the route serves nothing longer than a day.
+    case w1 = "1w"
+    case mo1 = "1mo"
 
     var id: String { rawValue }
 
@@ -87,8 +91,17 @@ enum Timeframe: String, CaseIterable, Identifiable {
         case .h1: return "1H"
         case .h4: return "4H"
         case .d1: return "1D"
+        case .w1: return "1W"
+        // Not "1M": it would sit in the same row as "1m", a minute.
+        case .mo1: return "1Mo"
         }
     }
+
+    /// The frame asked of the candles route: a week or a month is read as days and folded.
+    var served: Timeframe { isCalendarFold ? .d1 : self }
+
+    /// A week or a month: candles folded from daily ones, on UTC calendar boundaries.
+    var isCalendarFold: Bool { self == .w1 || self == .mo1 }
 
     /// How often the chart re-reads its candles, in seconds.
     var refreshInterval: TimeInterval {

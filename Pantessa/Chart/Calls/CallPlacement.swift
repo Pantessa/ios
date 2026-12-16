@@ -48,15 +48,14 @@ enum CallPlacement {
     static func candleIndex(postedAtMs: Double, candles: [Candle], timeframe: Timeframe) -> (index: Int, closed: Bool)? {
         guard let first = candles.first, let last = candles.last else { return nil }
         let t = postedAtMs / 1000
-        let length = timeframe.seconds
-        if t < first.t || t >= last.t + length { return nil }
+        if t < first.t || t >= timeframe.end(ofCandleAt: last.t) { return nil }
         // Binary search: the last candle that opened at or before t.
         var lo = 0, hi = candles.count - 1
         while lo < hi {
             let mid = (lo + hi + 1) / 2
             if candles[mid].t <= t { lo = mid } else { hi = mid - 1 }
         }
-        if t < candles[lo].t + length { return (lo, false) }
+        if t < timeframe.end(ofCandleAt: candles[lo].t) { return (lo, false) }
         // Between candles: the market was closed. The next candle that opens owns it.
         let next = lo + 1
         return next < candles.count ? (next, true) : nil

@@ -224,7 +224,9 @@ enum ChartAxis {
     /// previous session on a series with gaps (a stock).
     static func dayReference(_ candles: [Candle], timeframe: Timeframe, calendar: Calendar = .current) -> Double? {
         guard candles.count >= 2, let last = candles.last else { return nil }
-        if timeframe == .d1 { return candles[candles.count - 2].c }
+        // A daily, weekly or monthly chart compares with the candle before: the tag reads the
+        // day's, the week's or the month's move, as each candle does.
+        if timeframe == .d1 || timeframe.isCalendarFold { return candles[candles.count - 2].c }
         let interval = candles[candles.count - 1].t - candles[candles.count - 2].t
         let hasGaps = zip(candles, candles.dropFirst()).contains { $1.t - $0.t > max(interval, 60) * 3 }
         if hasGaps {
