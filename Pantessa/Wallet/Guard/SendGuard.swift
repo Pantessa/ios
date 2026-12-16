@@ -331,6 +331,7 @@ extension SendGuard {
         case .withdraw: return .withdraw
         case .wrap: return .wrap
         case .unwrap: return .unwrap
+        case .register: return .register
         }
     }
 
@@ -345,7 +346,8 @@ extension SendGuard {
     ///   one spelling per transaction, and nil, "0x0" or "00" for a value are refused.
     /// - The step reads back, through the registry (exactly one recipe), as the reading the
     ///   card shows, and goes to the contract that reading names.
-    /// - ETH rides only on a wrap, and then exactly what the reading says leaves.
+    /// - ETH rides only on a wrap or on a name's registration (2026-12-16), and then
+    ///   exactly what the reading says leaves.
     /// - An approval is exact (`PlanApprove.read`), is never last, and is for the next
     ///   step: its spender is the contract the next step goes to, its amount what the next
     ///   step's reading says leaves, and its token the phone's own pin for the symbol that
@@ -383,7 +385,7 @@ extension SendGuard {
                   reading.contract == to
             else { throw unread }
 
-            if reading.kind == .wrap {
+            if reading.kind == .wrap || reading.kind == .register {
                 guard value.atoms > 0, reading.leaves?.atoms == value.canonical else { throw unread }
             } else {
                 guard value.atoms == 0 else { throw unread }
@@ -413,9 +415,10 @@ extension SendGuard {
         } else {
             guard plan.leaves == moved, plan.arrives == arrives else { throw unread }
         }
-        let line = PlanWords.sentence(plan.wish.verb, app: plan.wish.app, token: plan.leaves.symbol, amount: .exact(plan.leaves.human))
-        let sentence = PlanWords.sentence(plan.wish.verb, app: plan.wish.app, token: moved.symbol, amount: .exact(moved.human))
-        guard plan.line == line, !sentence.isEmpty else { throw unread }
+        // What a register buys is said from the READING (the bytes), never from the wish.
+        let line = PlanWords.sentence(plan.wish.verb, app: plan.wish.app, token: plan.leaves.symbol, amount: .exact(plan.leaves.human), for: plan.arrives.line)
+        let sentence = PlanWords.sentence(plan.wish.verb, app: plan.wish.app, token: moved.symbol, amount: .exact(moved.human), for: arrives?.line)
+        guard plan.line == line, !line.isEmpty, !sentence.isEmpty else { throw unread }
         return PlanSeal(txs: sealed, sentence: sentence)
     }
 

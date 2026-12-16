@@ -49,6 +49,7 @@ enum PlanReader {
         while let first = rest.first, AskReader.opening.contains(first) { rest = rest.dropFirst() }
         rest = dropTails(rest)
 
+        if let named = name(rest, said: said, offers: offers) { return named }
         guard let verb = verb(&rest), let much = much(&rest) else { return nil }
         // "50 of my USDC", "all of the USDC", "$50 worth of USDC", "$50 in USDC".
         var named = false
@@ -74,6 +75,8 @@ enum PlanReader {
         case .withdraw:
             guard let found = place(&rest, after: [["from"], ["out", "of"]], verb: verb, token: token, offers: offers) else { return nil }
             app = found
+        case .register:
+            return nil
         case .wrap, .unwrap:
             // No app is named: the one contract that offers it for this token.
             let apps = Set(offers.filter { $0.verb == verb && $0.tokens.contains(token) }.map(\.app))
@@ -92,6 +95,37 @@ enum PlanReader {
     /// (a line break, a tab or a run of spaces is one space).
     static func words(_ text: String) -> String {
         AskSeed.flat(text).split(separator: " ", omittingEmptySubsequences: true).joined(separator: " ")
+    }
+
+    // MARK: A Base name
+
+    //   register | get | claim | buy  [me]  [the name | the base name | base name]
+    //                                 LABEL.base.eth  [for N year | years]
+    //
+    // The whole name is typed, ending ".base.eth": "buy eth" and "get nate" are not this.
+    private static func name(_ words: ArraySlice<String>, said: String, offers: [PlanOffer]) -> PlanWish? {
+        guard offers.contains(where: { $0.verb == .register && $0.app == NameRecipe.app }) else { return nil }
+        var rest = words
+        guard let first = rest.first, ["register", "get", "claim", "buy"].contains(first) else { return nil }
+        rest = rest.dropFirst()
+        if rest.first == "me" { rest = rest.dropFirst() }
+        for lead in [["the", "base", "name"], ["the", "name"], ["base", "name"]] where rest.starts(with: lead) {
+            rest = rest.dropFirst(lead.count)
+            break
+        }
+        let ending = "." + NameRecipe.root
+        guard let full = rest.first, full.hasSuffix(ending), let label = NameRecipe.label(String(full.dropLast(ending.count))) else { return nil }
+        rest = rest.dropFirst()
+        var years = 1
+        if rest.first == "for" {
+            let term = Array(rest.dropFirst())
+            guard term.count == 2, StrictASCII.digits(term[0]) == term[0], let n = Int(term[0]),
+                  term[1] == (n == 1 ? "year" : "years") else { return nil }
+            years = n
+            rest = []
+        }
+        guard rest.isEmpty, let wish = NameRecipe.wish(label: label, years: years, words: said) else { return nil }
+        return offers.contains { $0.takes(wish) } ? wish : nil
     }
 
     // MARK: The verb

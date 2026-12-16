@@ -333,7 +333,8 @@ private func unwrap(_ digits: String) -> Want { Want(.unwrap, PlanWish.wrapped, 
         let amounts: [PlanWish.Amount] = [.exact("50"), .exact("0.004"), .exact("120.5"), .exact("1"), .all]
         var seen = Set<PlanWish.Verb>()
         var count = 0
-        for offer in offers {
+        // A name is not a token and an amount: its sentences are read back in `PlanNameTests`.
+        for offer in offers where offer.verb != .register {
             for token in offer.tokens {
                 for amount in amounts {
                     let written = PlanWords.wish(offer.verb, app: offer.app, token: token, amount: amount)
@@ -345,7 +346,7 @@ private func unwrap(_ digits: String) -> Want { Want(.unwrap, PlanWish.wrapped, 
                 }
             }
         }
-        #expect(seen == Set(PlanWish.Verb.allCases))
+        #expect(seen == Set(PlanWish.Verb.allCases).subtracting([.register]))
         #expect(count >= 40)
         #expect(PlanWords.sentence(.supply, app: "morpho", token: "USDC", amount: .exact("50")) == "Lend 50 USDC on Morpho")
         #expect(PlanWords.sentence(.withdraw, app: "morpho", token: "USDC", amount: .all) == "Withdraw all my USDC from Morpho")
@@ -356,13 +357,17 @@ private func unwrap(_ digits: String) -> Want { Want(.unwrap, PlanWish.wrapped, 
     /// Whatever the recipes in this build offer, the reader reads the phone's sentence for
     /// it with the default offers too (nothing to check while the seats are empty).
     @Test func theRecipesInThisBuildReadBack() {
-        for offer in PlanRecipes.offers {
+        for offer in PlanRecipes.offers where offer.verb != .register {
             for token in offer.tokens {
                 let written = PlanWords.wish(offer.verb, app: offer.app, token: token, amount: .exact("1"))
                 #expect(PlanReader.read(written.words) == written, "\(written.words)")
                 #expect(AskReader.read(written.words, offers: PlanRecipes.offers) == .wish(written), "\(written.words)")
             }
         }
+        // A name, through the front door: the plan reader claims it before a swap or a send can.
+        let name = NameRecipe.wish(label: "nate", years: 2)!
+        #expect(AskReader.read(name.words, offers: PlanRecipes.offers) == .wish(name))
+        #expect(AskReader.read("buy nate.base.eth", offers: PlanRecipes.offers) == .wish(NameRecipe.wish(label: "nate", words: "buy nate.base.eth")!))
     }
 }
 

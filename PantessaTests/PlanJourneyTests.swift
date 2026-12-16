@@ -129,7 +129,8 @@ private struct JourneyDoor: PlanDoor {
 /// Every wish the phone's own recipes offer, in both amount shapes.
 private func everyWish() -> [PlanWish] {
     var wishes: [PlanWish] = []
-    for offer in PlanRecipes.offers {
+    // A name is not a token and an amount (`PlanNameTests` has its own run to the door).
+    for offer in PlanRecipes.offers where offer.verb != .register {
         for token in offer.tokens {
             let exact = token == "USDC" ? "1" : "0.01"
             for amount in [PlanWish.Amount.exact(exact), .all] {
@@ -207,7 +208,7 @@ private func expectDone(_ journey: Journey, _ label: String) {
         #expect(offers.contains("withdraw morpho WETH"))
         #expect(offers.contains("wrap \(PlanWish.wrapped) ETH"))
         #expect(offers.contains("unwrap \(PlanWish.wrapped) WETH"))
-        #expect(everyWish().count == 2 * PlanRecipes.offers.reduce(0) { $0 + $1.tokens.count })
+        #expect(everyWish().count == 2 * PlanRecipes.offers.filter { $0.verb != .register }.reduce(0) { $0 + $1.tokens.count })
     }
 
     /// (a) Every sentence the phone writes reads back as the same wish, becomes a plan,
