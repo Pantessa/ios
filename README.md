@@ -17,12 +17,17 @@ everything below; there is no development switch any more.
   itself is **answered in the app** by the site's chat (`Talk`). The apps a person uses
   (Uniswap, CoW Swap, Aave and the rest) sit behind the prompt and the bar as a row of marks.
   Ask can be reached from the Home Screen, Siri and a link, which only ever TYPE words.
+- **Plans** (since 2026-12-15). A sentence like "Lend 50 USDC on Morpho" or "Wrap 0.01 ETH",
+  however it arrives, ends in ONE card: what leaves, what arrives, one tile per step, one hold
+  and one Face ID for every step. The phone builds every transaction it signs from its own
+  compiled-in recipes. Today: wrap and unwrap ETH, and lend USDC or WETH on Morpho and take it
+  back, all on Base. See "Plans".
 - **The left menu** holds the account, Links and About; the tab bar holds Markets and Wallet.
 - A connected account's token (`yfa_`) reads, and writes one thing only: a message in a
   market's open chat (see "Chat").
 
 See "The account flow and the wallet", "The trade sheet", "The Wallet tab and Send",
-"Apps", "Ask", "Talk", "Reach" and "The menu".
+"Apps", "Ask", "Talk", "Plans", "Reach" and "The menu".
 
 **A Release build can sign.** It starts the real wallet client (Privy). Never install or launch a
 Release build in a simulator (agents, screenshots, tests): compile it only (see "Run it").
@@ -39,9 +44,10 @@ Two tabs in the bar (Markets, Wallet); Links and About are pages behind the left
 | **Chart** (tap a market) | Candles at 1m, 15m, 1H, 4H, 1D. Scroll sideways. Press and hold to read one candle. Star to watch. Ask in the bar; Share at the foot of the page. At the foot of the page, "Trade X": a sheet in the app that asks Buy or Sell and a size in dollars, then shows every way to do it and what the wallet holds for each (see "The asset page's trade"); ETH's button opens the trade sheet, which signs. A market the wallet holds has a "You hold" row under the chart. | `GET /api/charts/candles`, `GET /api/markets/routes`, `GET /api/markets/routes/funding` |
 | **Chat** (the speech-bubble icon in a chart's bar) | That market's open room, the same one as `pantessa.com/t/<SYMBOL>?tab=chat`. Anyone reads it, logged in or not. A connected account writes one line of up to 500 characters and can take its own message down. Read again every 2 seconds while open. | `GET /api/symbol-chat`, `POST` and `DELETE /api/app/chat` |
 | **Wallet** (tab) | The total in dollars, Send and Receive, and every holding on every chain the site covers, richest first. A holding opens its own page: send it, swap it, see its chart, or move it on pantessa.com. Small balances and the activity list are one tap away. Send: ETH or USDC on Base to an address, checked by the app and confirmed with Face ID. | `GET /api/wallet`, Base RPC |
-| **Apps** (one row on the Wallet tab; a row of marks behind the bar and the prompt) | The apps a wallet uses through Pantessa: Uniswap, CoW Swap, Aave, Morpho, Lido, Hyperliquid, Robinhood Chain, NEAR Intents, OpenSea, Snapshot. A picker switches each on or off. An app's page shows what the wallet holds there and the sentences for it; a sentence is typed into Ask. It reads; nothing in it builds or signs. | `POST /api/splash` |
-| **Ask** (the bar's Return on Markets; an icon on the Wallet tab, a chart and a holding's page; answered over any screen) | One typed sentence, read back under the field before Go. "Swap $1.32 worth of ETH to USDC on base" opens the trade sheet on its review; "send 5 USDC to 0x…" opens the send sheet on its review; "show me BTC" or "receive" opens that screen; anything else is a question, answered in the app (Talk), with "pantessa.com" one tap away. | `GET /api/quotes` |
-| **Talk** (a question from the prompt) | The question, the answer arriving, a field for the next one. Answers are plain text. Anything that needs a signature the phone cannot make is one card: "Continue on pantessa.com". | `POST /api/chat` |
+| **Apps** (one row on the Wallet tab; a row of marks behind the bar and the prompt) | The apps a wallet uses through Pantessa: Uniswap, CoW Swap, Aave, Morpho, Lido, Hyperliquid, Robinhood Chain, NEAR Intents, OpenSea, Snapshot. A picker switches each on or off. An app's page shows what the wallet holds there and the sentences for it, led by the ones the phone can sign itself ("Lend 120 USDC on Morpho", tagged "In the app"); a sentence is typed into Ask. An app that is off but holds this wallet's money is listed too. Nothing on these screens signs. | `POST /api/splash`; Base RPC (a Morpho position, when the list or an app's page opens) |
+| **Ask** (the bar's Return on Markets; an icon on the Wallet tab, a chart and a holding's page; answered over any screen) | One typed sentence, read back under the field before Go. "Swap $1.32 worth of ETH to USDC on base" opens the trade sheet on its review; "send 5 USDC to 0x…" opens the send sheet on its review; "show me BTC" or "receive" opens that screen; "lend 50 usdc on morpho" or "wrap 0.01 eth" becomes a plan on the same sheet (see "Plans"); anything else is a question, answered in the app (Talk), with "pantessa.com" one tap away. | `GET /api/quotes` |
+| **Talk** (a question from the prompt) | The question, the answer arriving, a field for the next one. Answers are plain text. An answer the phone's own recipes can do is the plan card, in the conversation. Anything else to sign is one card with the app's mark: "Continue on pantessa.com". | `POST /api/chat` |
+| **A plan** (a sheet over any screen; a card in a conversation) | One card for anything that moves money through an app: the words, the one line that will be signed, Leaves and Arrives, one tile per step, the checks behind a tap, and "Hold to sign". One Face ID for every step. It becomes its own receipt in place. | Base RPC (balances, an allowance, a Morpho position) |
 | **The menu** (the top-left button, or a drag from the left edge) | The account at its head ("Log in", or who is connected), then Links and About, then the site, X, Telegram, privacy, terms and the version. | |
 | **Links** (a page behind the menu) | Signed out: the public board, and the door to connect (sign in, or pair with a computer). Connected: earnings, the funnel across all links (opened, connected, built, signed, settled), signed volume by week, and each link's own progress. | `GET /api/links/board`, `GET /api/intent-links`, `GET /api/intent-links/handle`, `/api/app/token`, `/api/app/me` |
 | **About** (a page behind the menu) | What the app is, in two sentences, and contact. The account, the links to the site and the version are the menu's. Debug: the wallet diagnostics. | |
@@ -142,12 +148,12 @@ xcodebuild -project Pantessa.xcodeproj -scheme Pantessa \
   -destination 'platform=iOS Simulator,name=iPhone 18 Pro' test
 ```
 
-That runs the unit tests (977 in 173 suites on 2026-12-08: decoding against saved real
+That runs the unit tests (1484 in 209 suites on 2026-12-15, 977 on 2026-12-08: decoding against saved real
 responses, number formatting, the market list, connecting (PKCE, pair codes, `pantessa://`
 links, sign out, 401), the wallet against a `MockSigner`, every check the trade and send
 guards make, the Ask reader, the one bar's rule, the apps' sentences, the chat client against
-fixtures, the ask link, the live price and Coinbase's decimals, the chart's maths) and the UI tests (182 in 22 classes on
-2026-12-08): the live-site tests, the account flow's doors and sign-out (`OneFlowUITests`),
+fixtures, the ask link, the live price and Coinbase's decimals, the chart's maths, and since 2026-12-15 the plans: the door, the recipes against recorded chain answers, the runner, the card, the reader, the wire, the moves and `PlanJourneyTests`, the whole path at once) and the UI tests (239 in 26 classes on
+2026-12-15, 6 of them skipped by design): the live-site tests, the account flow's doors and sign-out (`OneFlowUITests`),
 the trade and send demos, the Wallet tab, the menu (`ShellUITests`), the one bar
 (`OneBarUITests`), Ask, Apps, Talk, the chart, the Home Screen action and the Shortcuts app
 (`ReachUITests`), the paths that cross screens (`CrossScreenUITests`), and 4 connect flows
@@ -247,8 +253,17 @@ Every launch argument (Debug only, `Support/DebugLaunch.swift` and the files it 
 | `-askSubmit YES`, `-askOutside YES`, `-askApp <app id>` | with `-askRoute`: the request runs the words as if Go were pressed; the request is marked as from outside the app (never run); the prompt opens with that app picked |
 | `-appsGallery marks\|strip`, `-appsPicker YES` | with `-tab wallet -walletPlace apps`: every mark at every size, the strip's states; the picker up |
 | `-talk "<question>"`, `-talkThen "<next>"`, `-talkDelay <s>`, `-talkApps uniswap,aave\|none`, `-talkContext market:ETH\|holding:USDC:8453` | the Talk screen alone over the app, asking that question; a follow-up; a fixture's delay; the apps that are on; as if from a chart or a holding |
-| `-talkFixture reply\|clarify\|chart\|added\|sign\|order\|vote\|plan\|payment\|connect\|signin\|rate\|answers\|empty\|unreadable\|hostile\|long\|slow\|waiting\|offline\|timeout\|down` | Talk answers from that fixture (a stand-in launch uses `reply` by itself) |
+| `-talkFixture reply\|clarify\|chart\|added\|sign\|order\|vote\|plan\|payment\|connect\|signin\|rate\|answers\|empty\|unreadable\|hostile\|long\|slow\|waiting\|offline\|timeout\|down\|wrap\|lend\|aave\|unread` | Talk answers from that fixture (a stand-in launch uses `reply` by itself) |
 | `-talkLive YES` | a stand-in launch asks the real site's chat. Never in a test |
+| `-planWish "supply morpho USDC 50"` | the REAL plan card for a wish the phone composes (verb, app, token, an amount or `all`), through the real maker, door and runner, on whatever wallet the launch has (a stand-in signs nothing). Not a demo. See "Plans" |
+| `-planDemo making\|ready\|ready2\|confirming\|working\|done\|done1\|refused\|refusedOffline\|refusedClose\|failed\|failedRetry`, `-planDemoInline YES` | the plan sheet in that state, from plans made by hand, under the "Demo, nothing is sent" band (holding the button in `ready` plays the run to Done; the demo never calls the runner); the bare card on a plain screen, 340 points wide. `refused` wants `-walletPreview signedout` |
+| `-planHoldAt 0.55`, `-planChecksOpen YES`, `-planPlainSign YES` | the hold's fill drawn part of the way; the checks open at launch; the plain "Sign" button VoiceOver gets, without VoiceOver |
+| `-planFacts sample\|empty\|offline` | what a stand-in wallet's plan reads from "the chain" (`PlanChainDemo`): `sample` (the default) is 0.05 ETH, 120 USDC, 0.02 WETH, nothing allowed; `empty` a wallet with nothing; `offline` every read fails. A real wallet reads Base |
+| `-planPosition sample` | a stand-in wallet has 50.25 USDC lent in the pinned USDC market on Morpho, so "Withdraw all my USDC from Morpho" makes a plan, and Morpho's page offers it |
+| `-planRun ok\|slow\|revert\|lost\|expired` | on a stand-in wallet, how a plan's run goes after the hold: the real runner and the real door, with a signer that sends nothing. `ok` (a second a step) by itself; `slow` four seconds a step; `revert` the last step rejected; `lost` the wallet's answer never comes; `expired` the confirmation runs out after the first step |
+| `-planSayOffers demo` | the reader reads lend and withdraw of USDC on Morpho, wrap and unwrap, whatever recipes are compiled in (with today's recipes it adds nothing) |
+| `-planTalkWallet YES` | with `-talk`: the stand-in wallet is signed in, so a turn carries its made-up address to the fixture and an answer can be read into a plan |
+| `-movesDemo YES` | with `-walletPreview ready -walletBalances sample`: a USDC and a WETH holding on Base, a position in Morpho and one finished plan in the activity, with the demo's own offers. Nothing is read or signed |
 
 No argument turns a screen on: every screen is in every build. For the wallet's screens with
 made-up holdings, launch with `-walletPreview ready -walletBalances sample` (and `-demoLinks
@@ -706,6 +721,9 @@ amount, the value, and only the actions that are real.
   sentence is made in the app from the cleaned symbol and the chain's name; the site waits for
   the person to press send.
 - The Ask icon, top right, with that holding's own example sentences.
+- A move, when one of the phone's recipes spends that holding (see "Apps"): one row under Send
+  and Swap, the app's mark, the sentence with the real amount ("Lend 120 USDC on Morpho") and
+  a chevron. It types the sentence into the prompt. Hidden when the wallet cannot act here.
 
 **An empty wallet** shows "Nothing here yet.", then "Send ETH or USDC on Base to your address.
 The app can send and swap those two. Everything else moves on pantessa.com.", and Receive as
@@ -716,6 +734,13 @@ the send on top, with a basescan link built in the app from the hash. The phrase
 the site's activity read lists the same transaction, or after an hour. It is kept in memory
 only (a relaunch forgets it) and only for the wallet it was sent from. A send made through Ask
 is noted the same way. The tab notes a send when its sheet closes, from the model it kept.
+
+**A finished plan** is one row in the activity list, in its place by time: the app's mark, the
+phone's own sentence for what was signed (`PlanReceipt.line`, never the typed words, which
+stand under it, small, only when they differ), "Base · <date>", and a Basescan link for its last
+hash, built in the app. The chain's own row for the same transaction is hidden only when the
+plan's row says that very amount of that very token. Receipts are read from `PlanLedger` on
+this phone.
 
 **Other screens can ask for a place on the tab** through `AppRouter.openWallet`: Receive, the
 activity list, the send form, or one holding's page (Ask's "receive" and "activity", the
@@ -827,9 +852,22 @@ first real send".
 
 Added 2026-12-08, slice 1 of bringing the site's apps to the phone. The site's apps page lets a
 person pick apps and, for each, see what they hold there and press a sentence that the chat
-turns into a trade. The phone now has the picking and the looking. It does not have the trading:
-the only things the phone signs are still a swap on Base (see "The trade sheet") and a send of
-ETH or USDC.
+turns into a trade. The phone has the picking and the looking. What it signs itself is a swap on
+Base (see "The trade sheet"), a send of ETH or USDC, and since 2026-12-15 the plans: wrap and
+unwrap, and lending on Morpho (see "Plans").
+
+**The apps come to you (2026-12-15).** From what the wallet holds on Base and what the recipes
+offer, the phone writes whole sentences with the real amount (`Pantessa/Moves/`): "Lend 120
+USDC on Morpho" on a USDC holding's page, "Unwrap all my WETH" on WETH's, and on Morpho's page
+"Lend …" and, when the wallet has money there, "Withdraw all my USDC from Morpho", each tagged
+"In the app" and listed before the starter it replaces. A row is typed into the prompt, never
+run. Rules (`MovesTests`): a token on Base at the phone's pinned address, worth $1 or more;
+ETH never gets a row (it pays the fees); a holding's page shows only what spends that holding;
+at most three rows; the amount rounded down to what a person would type; no rate, "best" or
+"earn" in a sentence. An app that is switched off but holds this wallet's money is listed
+after the apps that are on. To know whether "Withdraw" shows, opening (or pulling) the Apps
+list or an app's page reads the wallet's Morpho position from Base, at most every 30 seconds;
+the Wallet tab itself reads nothing new.
 
 **Slice 2 (2026-12-08): Uniswap's page has a "Swap" button.** It opens the Wallet tab's own
 trade sheet, through the same door the wallet's rows use, on "Buy ETH with USDC"; the pair is
@@ -938,6 +976,7 @@ only when the person pressed Go on it and it is two to eleven words long.
 |---|---|
 | swap / sell / convert / trade / exchange, or buy, between two of ETH, WETH, USDC, USDbC and DAI ("swap $1.32 worth of ETH to USDC on base", "buy $5 of ETH", "sell 0.001 ETH", "swap 5 usdc to dai"). ETH for WETH is a wrap and goes to the site | the trade sheet, filled in and already on its review when the wallet is ready |
 | send / transfer / pay ETH or USDC to an `0x` address | the send sheet, filled in and on its review |
+| a sentence one of the phone's recipes takes whole (a **wish**, `Plan/Say/PlanReader.swift`): "lend 50 usdc on morpho", "withdraw all my usdc from morpho", "wrap 0.01 eth", "unwrap all my weth" | read back as "Lend 50 USDC on Morpho on Base." / "You review it before anything is signed."; Go turns the prompt into the plan on the same sheet (see "Plans") |
 | chart / price / show me / open (and the like) + a market in the app's list, or the market alone ("chart BTC", "SOL price", "show me AAPL", "bitcoin") | that market's chart, on Markets |
 | "receive", "deposit", "my address"; "wallet", "balance"; "activity", "history" | Receive, the Wallet tab, the activity list, through `AppRouter` |
 | understood but wrong ("buy 0.001 ETH", a mistyped address, the same token twice) | one sentence in the prompt |
@@ -949,6 +988,33 @@ second amount, a name instead of an address) and the sentence is a question for 
 never run as something nearby. `AskTests.anythingElseIsHandedOff` pins the list. The same holds for going
 somewhere: a market the app's list does not have, "chart BTC 4h", "receive ETH" and "my ETH"
 go to the chat, and a name two markets share names neither.
+
+**A wish** is read as strictly (`PlanReader.read`, which reads only what an offer in
+`PlanRecipes.offers` takes, so the next recipe needs no change here). Polite words in front
+and behind ("please", "can you", "I want to", "thanks", "now") and "on Base" at the end are
+dropped; capitals do not matter. Everything else must fit:
+
+| Sentence | Reads as |
+|---|---|
+| `lend` / `supply` / `deposit`  MUCH TOKEN  `on` / `to` / `in` / `into`  APP | a lend |
+| `withdraw` / `take out` / `pull` / `pull out` / `redeem`  MUCH TOKEN  `from` / `out of`  APP | a withdraw |
+| `wrap`  MUCH `ETH`  [`to` / `into` / `as` / `for`  `WETH` or `wrapped eth`] | a wrap |
+| `unwrap`  MUCH `WETH`  [[`back`] `to` / `into` / `as` / `for`  `ETH`] | an unwrap |
+
+MUCH is digits ("50", "0.004", ".5"), dollars of a dollar token to the cent ("$50", "50
+dollars"; with no token named it is USDC), or all ("all", "all my", "everything", "max").
+APP is the app's id or catalog name. A wish is NOT read, and so goes to the chat as before,
+with another chain, a schedule ("every week", "when it hits"), a third token, two things at
+once, no amount, "about", "half", "50%", "1,000", "50k", an address or a name, a question mark,
+any letter that is not plain ASCII, a recovery phrase, or more than 280 characters. Every
+sentence the phone writes itself (`PlanWords.sentence`) reads back as the same wish.
+
+**Go on a wish.** With a wallet that can sign, the prompt gives way to the plan on the same
+sheet: nothing closes and opens again. Return in the bar opens the sheet straight on the plan.
+With no wallet, the send's door: "Log in to your wallet to do this from this iPhone." and Log
+in; the plan opens once the log-in closes on a wallet that can sign. While a send, a swap or
+another plan has not seen its outcome: "Something you sent is still going through. Try again
+when it has landed." From a USDC holding on Base, one example is "Lend 5 USDC on Morpho".
 
 **Return and paste.** Return typed at the very end of the words runs them, as Go does. A line
 break that arrives any other way (a paste of several lines, a paste that ends in a break)
@@ -985,10 +1051,10 @@ prompt (`AskSecret`, `Ask/AskApps.swift`, word list in `Ask/AskSecretWords.swift
 
 **Identifiers:** `ask.close`, `ask.field`, `ask.go`, `ask.reading`, `ask.reading.detail`,
 `ask.problem`, `ask.outside`, `ask.login`, `ask.app`, `ask.app.sentence`, `ask.app.does`,
-`ask.recents`, `ask.recents.clear`.
+`ask.recents`, `ask.recents.clear`, `ask.plan` (the plan on the prompt's sheet).
 
 Not built: any chain but Base, any token beyond the five the app swaps (and ETH and USDC, the two
-it sends) signed in the app itself,
+it sends, and the plans' USDC and WETH) signed in the app itself,
 dollars on the review of a send that was sized in dollars.
 
 ```sh
@@ -1002,6 +1068,9 @@ Scripts/shot.sh out.png ... -askRoute "" -askContext market:AAPL            # th
 Scripts/shot.sh out.png ... -askRecents "Show me BTC|Buy \$10 of AAPL" -askRoute ""
 Scripts/shot.sh out.png ... -askRoute "what is staking" -askSubmit YES -talkFixture reply   # a question, answered from a fixture
 Scripts/shot.sh out.png ... -askRoute "buy \$5 of ETH" -askOutside YES     # marked as from a link: typed, never run
+Scripts/shot.sh out.png ... -ask "lend 50 usdc on morpho"                  # a wish read back
+Scripts/shot.sh out.png ... -ask "lend 50 usdc on morpho" -askGo YES       # the plan takes the sheet
+Scripts/shot.sh out.png ... -askRoute "wrap 0.01 eth" -askSubmit YES        # Return in the bar: straight to the plan
 ```
 
 ## Talk
@@ -1022,9 +1091,23 @@ the app by the site's chat. Code: `Pantessa/Talk/` (`TalkClient`, `TalkAnswer`, 
   an answer is a button that sends its words only when `AppAskRule.carried` keeps it. A chart
   in the answer is one "Open the chart" row (the sheet closes, then the router opens it). Apps
   the site added show as marks.
-- **Anything to sign** (a transaction, an order, a vote, a plan, a card payment, a wallet
-  connection, a sign-in): one card that says so and "Continue on pantessa.com", which opens
-  `pantessa.com/chat?prompt=<the last words the person typed>`. The phone signs nothing here.
+- **An answer the phone can do itself** (today: wrap and unwrap ETH, lend on Morpho and
+  take it back, on Base) shows the plan card in the conversation. The site's transaction is
+  read once into a wish through the phone's recipes (`Plan/Wire/PlanWire.swift`) and thrown
+  away; the phone builds its own and signs behind the card's one confirmation. It is read only
+  when every transaction in the answer reads strictly on Base, exactly one of them is a recipe's
+  and the rest are plain exact approvals, nothing else waits to be signed, the turn carried
+  this wallet's address, and the person typed something. The card carries the person's typed
+  words only when the phone's own reader reads them as that same plan; words that do not read
+  get the phone's own sentence; words that read as a DIFFERENT plan (50 typed, 5,000 built)
+  get no card. A choice the person pressed never puts the site's sentence on the card. While
+  the plan signs, the conversation does not close; done, the card stays as the receipt.
+- **Anything else to finish** (a swap on another chain, Aave, Lido, an order, a vote, a
+  job, a card payment, a wallet connection, a sign-in): one card with the app's mark,
+  "Aave is finished on pantessa.com", and "Continue on pantessa.com", which opens
+  `pantessa.com/chat?prompt=<the last words the person typed>`. The app is named from the
+  answer's `buildPath` through the phone's own table (`TalkPath.table`); anything not in it
+  names no app.
 - **Waiting, slow, offline, a limit, a failure** each have their own calm state; a failed turn
   offers "Try again" and "Continue on pantessa.com". The conversation lives while the screen
   is open; it is not kept across launches.
@@ -1038,6 +1121,129 @@ A stand-in launch (any simulator launch without `-wallet YES`) answers from a fi
 Scripts/shot.sh out.png -talk "what is staking" -talkFixture reply
 Scripts/shot.sh out.png -talk "swap 5 USDC to ETH on Arbitrum" -talkFixture sign   # the card, nothing signs
 Scripts/shot.sh out.png -talk "what is staking" -talkFixture down                  # a failed turn
+Scripts/shot.sh out.png -walletPreview ready -talk "lend 50 usdc on morpho" -talkFixture lend -planTalkWallet YES   # the plan card in the conversation
+Scripts/shot.sh out.png -walletPreview ready -talk "lend 50 usdc on aave" -talkFixture aave -planTalkWallet YES     # Aave is finished on pantessa.com
+```
+
+## Plans
+
+Added 2026-12-15 (squad ios-plan). Making a transaction on a blockchain is usually a chore:
+pick an app, pick a network, approve, wait, confirm again, wonder what was signed. A plan
+joins the steps into one thing: **say it, see it, sign it once.** Code: `Pantessa/Plan/`.
+
+**What a plan is.** A wish (`PlanWish`: a verb, an app, a token, an amount or "all", and the
+words that started it) built into the transactions that do it (`Plan`: the steps, the one
+line, what leaves and what arrives). Whatever door a wish comes through (the bar, the prompt,
+an answer in the conversation, a row on a holding's page, an app's page), it ends in the same
+card. A plan is one step, or an exact approval and the step it is for, never more
+(`SendGuard.planMostSteps`).
+
+**The phone builds what it signs.** A recipe compiled into the app (`PlanRecipe`) builds each
+transaction from the wish and its own pinned addresses, then reads its own bytes back
+(`reading(of:wallet:)`, strict: one byte it does not understand and the answer is nil). The
+maker (`PlanMaker.make`) keeps a plan only when every step reads back, through every recipe,
+as what the plan says. The site's chat understands loose words; a transaction it built is
+never signed, stored or shown here. At most one is read into a wish and thrown away, and the
+phone builds its own from that wish (see "Talk").
+
+**The recipes and their pins** (`PlanRecipes.all`). Adding an app is adding a recipe.
+
+| Recipe | Does | Pinned | Proved in |
+|---|---|---|---|
+| `WrapRecipe` (`Plan/Guard/`) | wrap ETH (`deposit()`, the exact ETH) and unwrap WETH (`withdraw(uint256)`, no ETH) | the WETH contract on Base, `0x4200…0006` (`PinnedBase.weth`). "All" on a wrap keeps 0.0002 ETH back for fees; an unwrap needs 0.00001 ETH | `PlanWrapTests` (both selectors from Keccak, 41 one-byte changes refused) |
+| `MorphoRecipe` (`Plan/Recipes/`) | lend USDC or WETH on Morpho (`supply`, after an exact approval when the chain does not already allow it) and take it back (`withdraw` by amount; "all" by shares, so no dust is left) | Morpho's singleton `0xbbbb…ffcb`; two markets, each its whole tuple: USDC backed by cbBTC (id `0x9103…1836`) and WETH backed by cbETH (id `0x8466…fe8c`) (`MorphoPins`) | `PlanMorphoTests`: each tuple is what Base answers for its id (recorded from two nodes), keccak of the tuple is the id, and the bytes match a second encoder's |
+
+A recipe's numbers are exact: the line says every decimal place that moves, never less than
+the bytes carry. A rate is a fact read from the chain at that moment ("a year now"), only on
+a lend.
+
+**Where the facts come from** (`Plan/Guard/PlanChain.swift`). Balances, an allowance and a
+recipe's view calls are asked of two public Base nodes at once (`mainnet.base.org` and
+`base-rpc.publicnode.com`), and both must give the same answer; when they are a block apart,
+both are asked again at the lower block. An empty answer is unreadable, never zero. A test
+process never reaches a node. A stand-in wallet is answered from `PlanChainDemo`, from no
+network.
+
+**The door** (the "A plan" section of `Wallet/Guard/SendGuard.swift`). Before Face ID is
+asked, `SendGuard.confirm` reads every step again through the registry and refuses (`plan-unread`)
+a plan with no steps or more than two, a step on another chain or written any way but the
+one canonical way, a step no recipe (or the wrong recipe) reads, ETH on anything but a wrap,
+an approval that is unlimited, last, for another spender, token or amount than the step after
+it, a last step that is not what the wish asked, or a line that is not the phone's own sentence
+for the plan. Then the wallet: nobody logged in is `no-wallet`, a plan made for another
+wallet is `plan-wallet`. Face ID says the door's own sentence ("Lend 50 USDC on Morpho"), and
+everything is checked again after it.
+
+**One confirmation, 180 seconds.** One hold and one Face ID cover every step
+(`PlanConfirmation.lifetime`, 180 s, counted on two clocks, one of which keeps counting
+while the phone sleeps). Each step still gets its own permit (`SendGuard.issue(forStep:of:confirmation:)`),
+in order and once: another plan, even one byte different, is `plan-changed`; out of order or
+twice is `plan-order`; too late is `plan-expired`. The permit carries the bytes the door
+read, and the signer's floor (`SendFloor`) refuses anything else. A run that ends, however it
+ends, closes its confirmation (`SendGuard.end`).
+
+**The runner** (`Plan/Run/PlanRunner.swift`), modelled on the swap's executor, with the same
+pieces: the hold marker (`SendHold`), the transaction number from two nodes, the receipt two
+nodes agree on, `WalletTraffic`, `SendFloor`. Its states: ready, confirming, working (checking
+the wallet, approving or sending, waiting for Base, one step at a time), done (with a receipt),
+failed. Rules: the marker is written before the wallet is asked and cleared only on an
+outcome that was seen; nothing is sent twice and nothing retries by itself; if the app has
+left the screen since the hold, no new step is asked for. Its failure sentences are plain and
+say where the money is, for example:
+
+- "The network rejected the deposit." / "The approval went through; the deposit did not. Your
+  50 USDC is still in your wallet; only the network fee was spent."
+- "Your confirmation ran out before the deposit could be sent." (the card makes the plan
+  again; the chain now allows the amount, so it is one step)
+- "The app left the screen before the deposit could be sent, so it stopped."
+- "We could not confirm whether your deposit was sent." Terminal: no retry, the marker stays,
+  and it never says "nothing was sent". Look at Activity first.
+
+A finished plan is kept on this phone only (`PlanLedger`, `UserDefaults` key
+`plan.ledger.v1`: the words, the line, the app, the wallet, the hashes and the time; never a
+balance or a secret), 50 a wallet.
+
+**The card** (`Plan/Card/`: `PlanCard`, `PlanSheet`). Top to bottom, and nothing else at rest:
+the person's words (small, and left out when they are exactly the line), the one Fraunces
+line, Leaves and Arrives in Geist Mono (and Rate on a lend), the mosaic (one tile per step,
+with one small word under each: ALLOW, LEND, WITHDRAW, WRAP, UNWRAP), one line "N checks
+passed on this iPhone" that opens the checks, and **Hold to sign**. Hold 0.7 s; let go early
+and nothing happens. A tile not sent is an outline, the step in hand is lifted violet, a step
+that landed drops into its seat green, a step that stopped is outlined in magenta. VoiceOver
+and Switch Control get an ordinary "Sign" button. While a plan runs the sheet cannot be
+swiped away. Done, the card is its own receipt: every tile set, the time, one hash per step
+with a link to Basescan. In a sheet it sits under "Plan"; in a conversation it is a card of
+its own. Identifiers: `plan.sheet`, `plan.card`, `plan.close`, `plan.words`, `plan.line`,
+`plan.leaves`, `plan.arrives`, `plan.rate`, `plan.mosaic`, `plan.checks`, `plan.sign`,
+`plan.status`, `plan.making`, `plan.done`, `plan.done.close`, `plan.hash.<n>`, `plan.failed`,
+`plan.failed.money`, `plan.failed.close`, `plan.retry`, `plan.refused`, `plan.refused.close`,
+`plan.login`, `plan.demoBand`.
+
+**Where a wish can come from.**
+
+- Words typed in the app: the prompt's Go, or Return in the bar (`PlanReader`, see "Ask").
+- A row the phone composed from what the wallet holds (`Pantessa/Moves/`): on a holding's
+  page and an app's page. A row is typed into the prompt, not run; Go makes the plan.
+- An answer in the conversation that the phone's recipes read (`PlanWire`, see "Talk").
+- A recipe's own reading (`wish(in:)`).
+
+**Where it never can.** Words from outside the app (a link, the Home Screen action, Siri and
+the Shortcuts app) are typed under "These words came from a link" and never run, so never
+become a plan by themselves. The site's text never becomes the words on a card or a receipt:
+a choice the person pressed carries the phone's own sentence. `PlanJourneyTests` pins every
+sentence the phone writes through the reader, the maker, the door and the runner, and the
+same through the wire, with only the chain, the signer and Face ID faked.
+
+**Not built.** Any chain but Base, typed-data signing (CoW orders, Hyperliquid, votes), a
+plan of three steps, Aave and Lido (the site's are on Ethereum). Those are finished on
+pantessa.com, and the card says so.
+
+```sh
+Scripts/shot.sh out.png -walletPreview ready -walletBalances sample -planWish "supply morpho USDC 50"
+Scripts/shot.sh out.png ... -planWish "wrap weth ETH 0.01" -planRun slow
+Scripts/shot.sh out.png ... -planWish "withdraw morpho USDC all" -planPosition sample
+Scripts/shot.sh out.png ... -planDemo done                          # a state, made by hand
+Scripts/shot.sh out.png ... -planWish "wrap weth ETH all" -planFacts empty   # a refusal
 ```
 
 ## The asset page's trade
@@ -1215,6 +1421,47 @@ Do the first real trade's steps 1 to 3 first (same wallet as the site, funded sm
    swipe the app away. Open it and press Review at once. It must say "Your last transaction
    from this wallet may still be on its way…" or "…did go out", never open a clean review.
 
+## Before the first real plan
+
+Nothing in "Plans" has run on a real iPhone or been signed yet: every run so far is a
+simulator with a stand-in wallet. Do the first real send first (above), on the same wallet,
+funded small on Base: a little ETH for fees and a few USDC. Watch each step on basescan
+against what the card said.
+
+1. **A wrap of a few cents of ETH.** Type "wrap 0.00001 eth" in the bar and press Return. The
+   card says "Wrap 0.00001 ETH", one tile (WRAP), Leaves 0.00001 ETH, Arrives 0.00001 WETH.
+   Open the checks: "Goes to the WETH contract on Base", the contract `0x4200…0006`.
+2. Hold to sign. Face ID says "Wrap 0.00001 ETH" and nothing else. The tile lifts, drops green,
+   "Done", one hash. Basescan: `to` is `0x4200000000000000000000000000000000000006`, input
+   `0xd0e30db0` (deposit), `value` exactly 0.00001 ETH, status Success. The WETH shows on
+   the Wallet tab after a pull, and the activity list has "Wrap 0.00001 ETH" as one row.
+3. **Unwrap it.** WETH's holding page offers "Unwrap all my WETH". Tap it: it is typed into
+   the prompt, not run. Go, hold, Face ID. Basescan: same contract, input starts `0x2e1a7d4d`
+   (withdraw), `value` 0.
+4. **A 1 USDC lend on Morpho.** Type "lend 1 usdc on morpho". The card: two tiles (ALLOW,
+   LEND), "2 steps, signed once", a rate with "a year now". Open the checks: "Only Morpho on
+   Base may take it", "The approval is for exactly 1 USDC", "Into the USDC market backed by
+   cbBTC", "Only your wallet can take it back".
+5. Hold, Face ID ONCE. Both tiles land in order. Basescan, first transaction: `to` is USDC
+   `0x8335…2913`, input `approve(0xbbbbbbbbbb9cc5e90e3b3af64bdaf62c37eeffcb, 1000000)`, never
+   an unlimited amount. Second: `to` is Morpho `0xbbbb…ffcb`, input `supply(…)` with the
+   USDC/cbBTC market's tuple, assets 1000000, shares 0, `onBehalf` your address, data empty.
+   Both Success.
+6. **Withdraw it.** Wallet tab, Apps, Morpho (it is listed even if switched off, because it
+   holds your money now). "Withdraw all my USDC from Morpho", tagged "In the app". Go, hold,
+   Face ID: it says "Withdraw all your USDC from Morpho". One tile. Basescan: `withdraw(…)`
+   with assets 0 and your whole share count, `receiver` and `onBehalf` your address. Your
+   USDC comes back with what it earned, to the last unit; Morpho shows nothing left.
+7. **Locked between two steps.** Lend 1 USDC again. As soon as the first tile (ALLOW) lands,
+   lock the phone. Wait a minute, unlock. The card must say "The app left the screen before the
+   deposit could be sent, so it stopped." and only the approval is on basescan. "Try again"
+   makes a one-step plan (the chain already allows it).
+8. "We could not confirm whether your … was sent": read the wallet on basescan before anything
+   else, and do not sign again until you have.
+
+The full list for a phone in the hand, with what each step should feel like, is kept with
+the squad's notes; the steps above are the ones that move money.
+
 ## Before the first real trade
 
 The checklist from lane fix-ios (2026-11-30). Do it in this order; stop at any surprise.
@@ -1362,7 +1609,7 @@ Only the account owner can do these:
 
 - [ ] **Apple Developer Program membership, as the company.** Apple's guideline 5.1.1(ix)
       asks that apps in regulated fields such as financial services come from a legal
-      entity, not an individual. Enrol Yeetful, Inc. (needs a D-U-N-S number), then
+      entity, not an individual. Enrol Pantessa, Inc. (needs its D-U-N-S number), then
       confirm the reading of that guideline against the current text.
 - [ ] In Xcode: Pantessa target, Signing & Capabilities, pick the team. The bundle ID is
       `com.pantessa.app`; change it there if another is wanted. No signing identity is
@@ -1375,6 +1622,10 @@ Only the account owner can do these:
       iPhone ties those requests to a wallet. The camera is used only to scan a
       pairing code, on the device. Answer for what the server keeps.
 - [ ] The privacy page should say the iPhone app exists and what it sends.
+- [ ] The privacy page and the App Store privacy answers should say that the app asks two
+      public Base nodes (`mainnet.base.org` and `base-rpc.publicnode.com`) about the wallet's
+      public address when a plan is made and when the Apps list or an app's page opens (since
+      2026-12-15). An address is public; an address beside the phone's IP is not.
 - [ ] The privacy page and the App Store privacy answers should say that an open crypto or perp
       chart reads prices straight from Coinbase or Hyperliquid (since 2026-12-08). They see the
       phone's address and which market is open, as they do for a visitor on the website.
@@ -1388,7 +1639,8 @@ Things a reviewer may question, so decide them first:
 
 - A chart's "Trade X" sheet ends in "Continue on pantessa.com" and the board rows open
   `/i/<slug>` in Safari. Both lead to pages where a wallet can trade. A Release build now
-  HAS the wallet: it signs a swap of ETH and USDC on Base and a send of either, in the app.
+  HAS the wallet: it signs a swap of ETH and USDC on Base and a send of either, in the app,
+  and since 2026-12-15 a wrap of ETH and a lend on Morpho.
   That is a different review from a read-only app (guideline 3.1.5 and the crypto rules):
   decide it before the first submission.
 - `PrivySDK` is the wallet and is used by Release. Its size in a Release build has not been
@@ -1412,7 +1664,7 @@ Owed before a build with Chat goes to App Review (it shows what other people wro
   added.
 - No push notifications, no widgets, no iPad layout, no landscape.
 - In the app: no trade beyond an ETH and USDC swap on Base, no send beyond ETH or USDC on
-  Base, no link creation and no payout request. Those stay on the site on purpose.
+  Base, no plan beyond wrap, unwrap and Morpho on Base, no link creation and no payout request. Those stay on the site on purpose.
 
 ## Layout
 
@@ -1430,9 +1682,14 @@ Pantessa/
   Ask/        the prompt: the sentence reader, the line that reads it back, examples, recents, the sheet, the icon
   Reach/      the prompt from outside the app: the ask link, the Home Screen action, the intents
   Talk/       a question answered in the app: the chat client, the answer's shapes, the screen
+  Plan/       the plan: the wish and the plan (Plan, PlanMaker, PlanABI, PlanWords), Guard/ (the reads of
+              Base, the wrap recipe), Recipes/ (Morpho), Run/ (the runner, the door seam, the ledger),
+              Card/ (the card, the sheet, the hold), Say/ (typed words into a wish), Wire/ (the site's
+              answer into a wish)
+  Moves/      the apps come to you: the rows composed from what the wallet holds, the activity's plan row
   Intent/     the asset page's trade: the wish, what the wallet holds for it, the site's route table, the sheet
   Shell/      the left menu, its button, the pages behind it (Links, About)
-  Wallet/     the in-app wallet (AppWallet, the Privy adapter, SIWE, Base RPC), Guard/ (trade and send checks,
+  Wallet/     the in-app wallet (AppWallet, the Privy adapter, SIWE, Base RPC), Guard/ (trade, send and plan checks,
               and the hold after an unseen outcome), Tab/ (the Wallet tab), Send/ (the send sheet), screens
   Trade/      the trade sheet, its model, the executor, the wire, the Debug demo
   Links/      account and Keychain, connecting (sign in, pair, key), links store and screens
@@ -1456,7 +1713,8 @@ What you can check by reading it:
 
 - The app never stores, logs or sends a private key or a seed phrase. The key is held by Privy's embedded wallet kit (`PrivySDK`), which ships as a closed
   binary; this code asks it to sign and checks every request first (`Pantessa/Wallet/Guard/`).
-- The app talks to `https://www.pantessa.com` and to Privy (the wallet). While a crypto or perp chart
+- The app talks to `https://www.pantessa.com`, to Privy (the wallet) and to two public Base
+  nodes (balances, a transaction's number and receipt, a plan's reads). While a crypto or perp chart
   is open it also reads public market data straight from the venue
   (`ws-feed.exchange.coinbase.com` and `api.exchange.coinbase.com`, or `api.hyperliquid.xyz`):
   it sends the market's name and nothing about the person. The website that builds each trade
