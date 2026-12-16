@@ -496,6 +496,7 @@ struct PlanMorphoTests {
 
         // The sentences a person acts on carry the number.
         #expect(refusal(lend("500"), rich)?.sentence == "You have 120 USDC in your wallet on Base. Lend that much or less.")
+        #expect(refusal(lend("1"), facts())?.sentence == "You have no USDC in your wallet on Base to lend.")
         #expect(refusal(takeBack("60"), rich)?.sentence == "You have 50.25 USDC in Morpho. Withdraw that much or less.")
         #expect(refusal(takeBack("50"), facts(supplied: 50_250_000, shares: 1, liquidity: 12_500_000))?.sentence
             == "This Morpho market can pay out 12.5 USDC right now. The rest is lent out. Withdraw that much or less, or try again later.")

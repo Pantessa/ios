@@ -194,7 +194,12 @@ struct MorphoRecipe: PlanRecipe {
             case .exact(let text):
                 moved = try Self.atoms(text, market)
                 guard moved <= balance else {
-                    throw PlanRefusal(code: "morpho-balance", sentence: "You have \(Self.show(balance, market)) \(token) in your wallet on Base. Lend that much or less.")
+                    // An empty wallet is told so plainly: "You have 0 USDC ... Lend that
+                    // much or less." asked a person to lend nothing.
+                    let sentence = balance > 0
+                        ? "You have \(Self.show(balance, market)) \(token) in your wallet on Base. Lend that much or less."
+                        : "You have no \(token) in your wallet on Base to lend."
+                    throw PlanRefusal(code: "morpho-balance", sentence: sentence)
                 }
             case .all:
                 guard balance > 0 else {
