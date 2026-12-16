@@ -112,6 +112,11 @@ enum Format {
         // beside "$1,234.56".
         case .d1:
             return date.formatted(dateStyle.month(.abbreviated).day().year())
+        // A week reads as its Monday, a month as itself, both in UTC (`Timeframe.axisCalendar`).
+        case .w1:
+            return date.formatted(utcStyle.month(.abbreviated).day().year())
+        case .mo1:
+            return date.formatted(utcStyle.month(.abbreviated).year())
         default:
             return date.formatted(dateStyle.month(.abbreviated).day().hour().minute())
         }
@@ -124,7 +129,16 @@ enum Format {
             return date.formatted(dateStyle.hour().minute())
         case .h1, .h4, .d1:
             return date.formatted(dateStyle.month(.abbreviated).day())
+        case .w1:
+            return date.formatted(utcStyle.month(.abbreviated).day())
+        case .mo1:
+            return date.formatted(utcStyle.month(.abbreviated).year(.twoDigits))
         }
+    }
+
+    /// The en_US calendar style in UTC, for week and month candles.
+    private static var utcStyle: Date.FormatStyle {
+        Date.FormatStyle(locale: locale, calendar: CandleFold.utc, timeZone: CandleFold.utc.timeZone)
     }
 
     /// The en_US calendar style in the device's time zone (read each call: the zone can change).

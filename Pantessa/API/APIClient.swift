@@ -116,8 +116,10 @@ struct APIClient: Sendable {
     }
 
     /// Up to 180 candles, oldest first.
+    /// A week or a month is read as days and folded here (`CandleFold`).
     func candles(symbol: String, timeframe: Timeframe) async throws -> CandlesResponse {
-        try await get("api/charts/candles", query: ["symbol": symbol, "tf": timeframe.rawValue])
+        let r: CandlesResponse = try await get("api/charts/candles", query: ["symbol": symbol, "tf": timeframe.served.rawValue])
+        return CandleFold.window(r, as: timeframe)
     }
 
     // BEGIN lane history (squad ios-chart)
@@ -125,14 +127,16 @@ struct APIClient: Sendable {
     /// 200-period average draws from the first visible candle. Ask once per symbol and frame;
     /// polls go without it.
     func candles(symbol: String, timeframe: Timeframe, warmup: Bool) async throws -> CandlesResponse {
-        var query = ["symbol": symbol, "tf": timeframe.rawValue]
+        var query = ["symbol": symbol, "tf": timeframe.served.rawValue]
         if warmup { query["warmup"] = "1" }
-        return try await get("api/charts/candles", query: query)
+        let r: CandlesResponse = try await get("api/charts/candles", query: query)
+        return CandleFold.window(r, as: timeframe)
     }
 
     /// One OLDER page: up to 600 candles that opened strictly before `before` (unix seconds).
     func olderCandles(symbol: String, timeframe: Timeframe, before: Int) async throws -> OlderCandlesResponse {
-        try await get("api/charts/candles", query: ["symbol": symbol, "tf": timeframe.rawValue, "before": String(before)])
+        let r: OlderCandlesResponse = try await get("api/charts/candles", query: ["symbol": symbol, "tf": timeframe.served.rawValue, "before": String(before)])
+        return CandleFold.older(r, as: timeframe)
     }
     // END lane history
 

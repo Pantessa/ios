@@ -193,8 +193,8 @@ final class ChartEngine {
         candles = new
         timeframe = tf
         if shapeChanged {
-            ranks = ChartAxis.ranks(new)
-            labels = ChartAxis.labels(new, ranks: ranks, timeframe: tf)
+            ranks = ChartAxis.ranks(new, calendar: tf.axisCalendar)
+            labels = ChartAxis.labels(new, ranks: ranks, timeframe: tf, calendar: tf.axisCalendar)
             tickCache = nil
             seriesVersion &+= 1
         }

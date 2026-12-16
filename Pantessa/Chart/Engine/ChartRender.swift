@@ -157,7 +157,8 @@ enum ChartRender {
             let w = CGFloat(t.text.count) * charWidth(fs)
             guard x - w / 2 >= 0, x + w / 2 <= plot.maxX else { continue }
             if let crossTag, crossTag.overlaps((x - w / 2)...(x + w / 2)) { continue }
-            let strong: ChartAxis.Rank = f.timeframe == .d1 || f.timeframe == .h4 ? .month : .day
+            let strong: ChartAxis.Rank = f.timeframe.isCalendarFold ? .year
+                : f.timeframe == .d1 || f.timeframe == .h4 ? .month : .day
             let weight: Color = t.rank >= strong ? Palette.text.opacity(0.85) : Palette.label
             ctx.draw(Text(t.text).font(font).foregroundColor(weight), at: CGPoint(x: x, y: timeY), anchor: .center)
         }

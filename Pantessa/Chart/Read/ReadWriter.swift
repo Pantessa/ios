@@ -271,6 +271,8 @@ enum ReadWriter {
         case .h1: return "one hour"
         case .h4: return "four hours"
         case .d1: return "one day"
+        case .w1: return "one week"
+        case .mo1: return "one month"
         }
     }
 
@@ -281,6 +283,8 @@ enum ReadWriter {
         case .h1: return "hourly"
         case .h4: return "four-hour"
         case .d1: return "daily"
+        case .w1: return "weekly"
+        case .mo1: return "monthly"
         }
     }
 
@@ -291,6 +295,8 @@ enum ReadWriter {
         case .m15, .h4: return one ? "candle" : "candles"
         case .h1: return one ? "hour" : "hours"
         case .d1: return one ? "day" : "days"
+        case .w1: return one ? "week" : "weeks"
+        case .mo1: return one ? "month" : "months"
         }
     }
 

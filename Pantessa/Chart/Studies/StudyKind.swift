@@ -54,7 +54,7 @@ enum StudyKind: String, CaseIterable, Identifiable, Codable {
 
     /// VWAP anchors to a day, so it means nothing on daily candles: not offered there.
     func isOffered(on timeframe: Timeframe) -> Bool {
-        self == .vwap ? timeframe != .d1 : true
+        self == .vwap ? timeframe != .d1 && !timeframe.isCalendarFold : true
     }
 
     /// The line's colour. Averages take the kit's tile sweep (sky, blue, magenta: never the
