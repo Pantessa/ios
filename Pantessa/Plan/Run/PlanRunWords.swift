@@ -22,11 +22,13 @@ enum PlanRunWords {
     static let otherWallet = "This plan was made for a different wallet from the one that is logged in."
     static let notChecked = "The app could not check this plan."
 
-    /// What a step is called in a sentence: "the approval", "the deposit".
+    /// What a step is called in a sentence: "the approval", "the lend". The card's own
+    /// words (`PlanWords`: Lend, Withdraw, Wrap, Unwrap), so a failure reads in one voice
+    /// with the line above it and the word under its tile.
     static func noun(_ kind: PlanReading.Kind) -> String {
         switch kind {
         case .approve: return "approval"
-        case .supply: return "deposit"
+        case .supply: return "lend"
         case .withdraw: return "withdrawal"
         case .wrap: return "wrap"
         case .unwrap: return "unwrap"
