@@ -29,6 +29,9 @@ struct PlanWish: Equatable, Hashable, Sendable {
         case wrap
         /// WETH to ETH.
         case unwrap
+        /// A Base name (name.base.eth), paid for in ETH. `market` is the label, `amount`
+        /// the whole years (added 2026-12-16, `NameRecipe`).
+        case register
     }
 
     enum Amount: Equatable, Hashable, Sendable {
@@ -78,7 +81,7 @@ struct PlanMoney: Equatable, Hashable, Sendable {
 struct PlanReading: Equatable, Hashable, Sendable {
     /// `swap`: ETH for a token the plan is short of, on Uniswap, in front of the steps
     /// the wish asked for (`FundRecipe`). Never the thing a wish asks for by itself.
-    enum Kind: String, Sendable { case approve, supply, withdraw, wrap, unwrap, swap }
+    enum Kind: String, Sendable { case approve, supply, withdraw, wrap, unwrap, register, swap }
     let kind: Kind
     /// What leaves the wallet in this step. Nil for an approval (nothing moves yet).
     let leaves: PlanMoney?

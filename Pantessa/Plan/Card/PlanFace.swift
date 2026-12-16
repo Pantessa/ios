@@ -83,6 +83,7 @@ enum PlanFace {
         case .wrap: return "Wrap"
         case .unwrap: return "Unwrap"
         case .swap: return "Swap"
+        case .register: return "Register"
         }
     }
 
@@ -149,6 +150,7 @@ enum PlanFace {
         case .wrap: return "Wrap"
         case .unwrap: return "Unwrap"
         case .swap: return "Swap"
+        case .register: return "Register"
         }
     }
 

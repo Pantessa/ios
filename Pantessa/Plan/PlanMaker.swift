@@ -81,6 +81,7 @@ enum PlanRecipes {
     static let all: [any PlanRecipe] = [
         WrapRecipe(),   // Plan/Guard/WrapRecipe.swift
         MorphoRecipe(), // Plan/Recipes/MorphoRecipe.swift
+        NameRecipe(),   // Plan/Recipes/NameRecipe.swift (2026-12-16)
         FundRecipe(),   // Plan/Fund/FundRecipe.swift: takes no wish; the swap that pays for one
     ]
 

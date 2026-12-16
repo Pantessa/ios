@@ -51,12 +51,15 @@ enum ReadRules {
         case .h1: return 24     // a day
         case .h4: return 18     // three days
         case .d1: return 10     // two trading weeks, or ten crypto days
+        case .w1: return 8      // two months
+        case .mo1: return 6     // half a year
         }
     }
 }
 
 extension Timeframe {
-    /// One candle's width in seconds.
+    /// One candle's width in seconds. A month is counted as 30 days here; where a month's own
+    /// length matters (the live candle, a call's place), use `end(ofCandleAt:)`.
     var seconds: TimeInterval {
         switch self {
         case .m1: return 60
@@ -64,8 +67,21 @@ extension Timeframe {
         case .h1: return 3600
         case .h4: return 14_400
         case .d1: return 86_400
+        case .w1: return 604_800
+        case .mo1: return 2_592_000
         }
     }
+
+    /// When the candle that opened at `t` closes: `t + seconds`, or the next month's first day.
+    func end(ofCandleAt t: Double) -> Double {
+        guard self == .mo1 else { return t + seconds }
+        return CandleFold.nextMonth(after: t)
+    }
+
+    /// The calendar the time axis reads candles in. A week or a month opens at midnight UTC
+    /// (the daily candles it is made of do), so it is labelled in UTC: December's candle reads
+    /// "Dec" in New York too, not "Nov 30".
+    var axisCalendar: Calendar { isCalendarFold ? CandleFold.utc : .current }
 }
 
 /// What the read needs from the live quote. A plain struct so tests can make one.

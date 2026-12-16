@@ -423,6 +423,7 @@ private func refusal(_ work: () async throws -> PlanStep) async -> String? {
             ("the swap last", plan.with(steps: [renumbered(approve, 0), renumbered(supply, 1), renumbered(swap, 2)])),
             ("two swaps", plan.with(steps: [swap, renumbered(swap, 1), supply])),
             ("four steps", plan.with(steps: [swap, approve, supply, renumbered(supply, 3)])),
+            ("three steps with no swap", plan.with(steps: [renumbered(approve, 0), approve, supply])),
             ("a swap in front of a wrap", wrap.with(steps: [swap, renumbered(wrap.steps[0], 1)])),
             ("a swap under another app's name", plan.with(steps: [PlanStep(id: 0, app: "morpho", title: swap.title, tx: swap.tx, reading: swap.reading), approve, supply])),
             ("a swap in front of a withdraw", try withdrawal().with(steps: [swap, renumbered(try withdrawal().steps[0], 1)])),
