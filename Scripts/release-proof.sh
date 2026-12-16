@@ -65,6 +65,19 @@ askRecents
 reachProbe
 demoLinks
 accountFlowNative
+# Plans (squad ios-plan)
+planWish
+planDemo
+planFacts
+planRun
+planPosition
+planHoldAt
+planPlainSign
+planChecksOpen
+planSayOffers
+planTalkWallet
+movesDemo
+talkFixture
 # The stand-in wallet and the sample data
 preview: nothing is signed
 preview: nothing is sent
@@ -84,7 +97,8 @@ EOF
 # Types. A leading "Pantessa." keeps "AskLink" from matching "AskLinkTests" in another module.
 for type in \
   DebugLaunch PreviewWalletBackend PreviewNativeSignIn SampleBalances SampleWalletView SampleApps \
-  WalletSpikeView TradeDemo SendDemo AskDebug AppsDebug KitGallery ChartDemo ReadDemo StudiesDemo LevelsDemo CallsDemo HistoryDemo
+  WalletSpikeView TradeDemo SendDemo AskDebug AppsDebug KitGallery ChartDemo ReadDemo StudiesDemo LevelsDemo CallsDemo HistoryDemo \
+  PlanDemo PlanRunDemo PlanChainDemo MorphoDemo MovesDemo TalkDemo
 do
   row type "$type" "$(grep -c "Pantessa\.$type\b" "$TMP/dbg.nm")" "$(grep -c "Pantessa\.$type\b" "$TMP/rel.nm")"
 done
@@ -99,7 +113,8 @@ for type in \
   WalletTabView WalletStore WalletHoldingScreen SendSheet SendModel SendExecutor TransferGuard \
   TradeSheet TradeModel ChartHolding AskSheet AskButton AskRunner AskLink \
   AppsScreen AppsStore ReachInbox QuickAction ReachAppDelegate AskPantessaIntent OpenChartIntent \
-  AppWallet CDPWallet WalletSignIn SwapExecutor
+  AppWallet PrivyWallet WalletSignIn SwapExecutor \
+  PlanSheet PlanCard PlanRunner PlanMaker PlanChain WrapRecipe MorphoRecipe PlanLedger
 do
   have "type    $type" "$(grep -c "Pantessa\.$type\b" "$TMP/rel.nm")"
 done
@@ -113,8 +128,8 @@ while IFS= read -r phrase; do
 done <<'KNOWN'
 Demo, nothing is sent
 KNOWN
-echo "  (the band is drawn by TradeSheet and SendSheet when a model says isDemo; only"
-echo "   TradeDemo and SendDemo make such a model, and Part 1 shows neither is in Release)"
+echo "  (the band is drawn by TradeSheet, SendSheet and the plan card when a model says isDemo;"
+echo "   only the stand-ins in Part 1 make such a model, and Part 1 shows none is in Release)"
 echo
 echo "ok $OK   leaks $LEAKS   missing $MISSING   no proof $NOPROOF"
 [ "$LEAKS" -eq 0 ] && [ "$MISSING" -eq 0 ]
