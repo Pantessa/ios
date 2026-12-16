@@ -1,6 +1,6 @@
 import Foundation
 
-// Squad ios-plan (2026-12-15), foundation. FROZEN: only the coordinator edits this file.
+// Squad ios-plan (2026-12-15), foundation.
 //
 // The phone's own sentence for a wish. A row the phone composes (lane moves) is written
 // with this; the phone's reader (lane say, `PlanReader`) must read back every sentence
@@ -31,6 +31,13 @@ enum PlanWords {
         case .wrap: return "Wrap \(much)"
         case .unwrap: return "Unwrap \(much)"
         }
+    }
+
+    /// A plan paid for with ETH, in the order it happens: "Swap 0.000401 ETH, then lend
+    /// 1 USDC on Morpho". `sentence` is the plan's own ("Lend 1 USDC on Morpho"), which
+    /// names the token the swap buys.
+    static func funded(_ sentence: String, paying eth: PlanMoney) -> String {
+        "Swap \(eth.human) \(eth.symbol), then \(sentence.prefix(1).lowercased())\(sentence.dropFirst())"
     }
 
     /// A wish the phone composed itself, with its sentence as the words.

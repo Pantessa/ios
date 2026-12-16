@@ -82,6 +82,7 @@ enum PlanFace {
         case .withdraw: return "Withdraw"
         case .wrap: return "Wrap"
         case .unwrap: return "Unwrap"
+        case .swap: return "Swap"
         }
     }
 
@@ -120,10 +121,10 @@ enum PlanFace {
         case .confirming:
             return "Confirm with Face ID"
         case .working(let step, let work):
-            let approval = plan.steps.indices.contains(step) && plan.steps[step].reading.kind == .approve
+            let kind = plan.steps.indices.contains(step) ? plan.steps[step].reading.kind : nil
             switch work {
             case .checking: return "Checking your wallet on Base"
-            case .sending: return approval ? "Approving" : "Sending"
+            case .sending: return kind == .approve ? "Approving" : (kind == .swap ? "Swapping" : "Sending")
             case .waiting: return "Waiting for Base"
             }
         }
@@ -147,6 +148,7 @@ enum PlanFace {
         case .withdraw: return "Withdraw"
         case .wrap: return "Wrap"
         case .unwrap: return "Unwrap"
+        case .swap: return "Swap"
         }
     }
 
@@ -208,6 +210,32 @@ enum PlanFace {
         return plan.leaves
     }
 
+    // MARK: A plan paid for with ETH
+
+    /// The swap in front of a plan, when it has one: the first step's own reading.
+    static func swap(_ plan: Plan) -> PlanReading? {
+        guard plan.steps.count > 1, let first = plan.steps.first?.reading, first.kind == .swap else { return nil }
+        return first
+    }
+
+    /// The Leaves row. What leaves the WALLET: for a plan paid for with ETH that is the
+    /// ETH the swap takes ("0.000401 ETH"), and beside it whatever part of the token the
+    /// wallet already held ("0.000241 ETH and 0.4 USDC"). Both read from the steps.
+    static func leavesLine(_ plan: Plan) -> String {
+        let moved = leaves(plan)
+        guard let swap = swap(plan), let eth = swap.leaves, let bought = swap.arrives,
+              let movedAtoms = Atoms.parse(moved.atoms), let boughtAtoms = Atoms.parse(bought.atoms),
+              bought.symbol == moved.symbol, let token = PinnedBase.swapToken(moved.symbol)
+        else { return moved.line }
+        let held = movedAtoms - boughtAtoms
+        guard held > 0 else { return eth.line }
+        return "\(eth.line) and \(Atoms.human(held, decimals: token.decimals, places: token.decimals)) \(moved.symbol)"
+    }
+
+    /// The Fee row of a plan paid for with ETH. Nil: no swap, no row.
+    static func fee(_ plan: Plan) -> String? { swap(plan) == nil ? nil : feeWords }
+    static let feeWords = "0.20% of the swap"
+
     static func arrives(_ plan: Plan) -> PlanMoney {
         if let last = plan.steps.last?.reading, last.kind != .approve, let money = last.arrives,
            let leaves = last.leaves, !leaves.atoms.isEmpty, !money.atoms.isEmpty { return money }
@@ -260,6 +288,8 @@ enum PlanFace {
         switch refusal.code {
         case PlanRefusal.noWallet.code: return .logIn
         case PlanRefusal.offline.code: return .tryAgain
+        // A price that could not be checked, or was off, a moment ago may be fine now.
+        case "fund-price", "fund-price-off": return .tryAgain
         default: return .close
         }
     }

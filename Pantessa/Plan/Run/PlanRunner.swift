@@ -240,7 +240,8 @@ final class PlanRunner {
             if problem == .cancelled { phase = .ready; return }
             return fail(0, problem.sentence, PlanRunWords.nothingSent, canRetry: problem == .failed)
         } catch PlanGuardError.refused(let refusal) {
-            return fail(0, refusal.sentence, PlanRunWords.nothingSent)
+            // A swap priced too long ago: Try again makes the plan anew, at a fresh price.
+            return fail(0, refusal.sentence, PlanRunWords.nothingSent, canRetry: refusal.code == SendGuard.planStale.code)
         } catch {
             return fail(0, PlanRunWords.notChecked, PlanRunWords.nothingSent)
         }
@@ -311,6 +312,8 @@ final class PlanRunner {
             if case PlanGuardError.refused(let refusal) = error {
                 if refusal.code == SendGuard.planExpired.code {
                     fail(index, PlanRunWords.expired(kind), landed, canRetry: true)
+                } else if refusal.code == SendGuard.planStale.code {
+                    fail(index, refusal.sentence, landed, canRetry: true)
                 } else {
                     fail(index, refusal.sentence, landed)
                 }

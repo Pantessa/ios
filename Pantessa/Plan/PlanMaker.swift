@@ -1,6 +1,6 @@
 import Foundation
 
-// Squad ios-plan (2026-12-15), foundation. FROZEN: only the coordinator edits this file.
+// Squad ios-plan (2026-12-15), foundation.
 //
 // The seats: what a recipe is, what reads the chain for it, the list of recipes, and the
 // one function that turns a wish into a plan.
@@ -62,19 +62,26 @@ protocol PlanRecipe: Sendable {
     /// What the wish earns a year, as a fraction (0.041), when the recipe can read it from
     /// the chain itself. Nil: not known, and nothing is shown.
     func rate(for wish: PlanWish, chain: PlanChainReading) async -> Double?
+
+    /// How much of the wish's token the wallet is short of, when that is the ONLY thing
+    /// between this wish and a plan. Pure. Nil: not short, or nothing a swap could fix
+    /// ("all" of an empty wallet, a withdraw). `PlanMaker` then asks `FundRecipe` whether
+    /// the wallet's ETH can buy it, and puts that swap in front of this recipe's steps.
+    func shortfall(for wish: PlanWish, facts: PlanFacts) -> PlanMoney?
 }
 
 extension PlanRecipe {
     func takes(_ wish: PlanWish) -> Bool { offers.contains { $0.takes(wish) } }
     func rate(for wish: PlanWish, chain: PlanChainReading) async -> Double? { nil }
+    func shortfall(for wish: PlanWish, facts: PlanFacts) -> PlanMoney? { nil }
 }
 
-/// Every recipe in this version of the app. FROZEN list: a lane fills in its own recipe's
-/// file and never edits this one.
+/// Every recipe in this version of the app.
 enum PlanRecipes {
     static let all: [any PlanRecipe] = [
-        WrapRecipe(),   // lane guard:  Plan/Guard/WrapRecipe.swift
-        MorphoRecipe(), // lane lend:   Plan/Recipes/MorphoRecipe.swift
+        WrapRecipe(),   // Plan/Guard/WrapRecipe.swift
+        MorphoRecipe(), // Plan/Recipes/MorphoRecipe.swift
+        FundRecipe(),   // Plan/Fund/FundRecipe.swift: takes no wish; the swap that pays for one
     ]
 
     static func recipe(for wish: PlanWish) -> (any PlanRecipe)? { all.first { $0.takes(wish) } }
@@ -113,9 +120,23 @@ enum PlanMaker {
     static func make(_ wish: PlanWish, wallet: String?, chain: PlanChainReading) async -> Result<Plan, PlanRefusal> {
         guard let wallet = StrictASCII.address(wallet) else { return .failure(.noWallet) }
         guard let recipe = PlanRecipes.recipe(for: wish) else { return .failure(.noRecipe) }
+        return await make(wish, wallet: wallet, chain: chain, recipe: recipe)
+    }
+
+    /// The same, with the recipe that takes the wish already found. The floor below reads
+    /// every step through the registry, whoever the recipe is.
+    static func make(_ wish: PlanWish, wallet: String, chain: PlanChainReading, recipe: any PlanRecipe) async -> Result<Plan, PlanRefusal> {
+        guard let wallet = StrictASCII.address(wallet) else { return .failure(.noWallet) }
         do {
             let facts = try await recipe.facts(for: wish, wallet: wallet, chain: chain)
-            let plan = try recipe.plan(for: wish, wallet: wallet, facts: facts)
+            let plan: Plan
+            // Short of a token the phone can buy with ETH: one swap in front. Short of
+            // anything else: the recipe says so in its own words.
+            if let gap = recipe.shortfall(for: wish, facts: facts), FundRecipe.buyable(gap.symbol) != nil {
+                plan = try await funded(wish, by: recipe, short: gap, wallet: wallet, facts: facts, chain: chain)
+            } else {
+                plan = try recipe.plan(for: wish, wallet: wallet, facts: facts)
+            }
             // The maker's own floor, whatever a recipe did: a plan has steps, every step is
             // on Base, and every step reads back through the registry as what the plan says.
             guard !plan.steps.isEmpty, plan.wallet == wallet else { return .failure(.noRecipe) }
@@ -130,5 +151,24 @@ enum PlanMaker {
         } catch {
             return .failure(.offline)
         }
+    }
+
+    /// A plan that is short of its token, paid for with ETH: one swap in front (the phone's
+    /// own, `FundRecipe`), then the recipe's steps, built as if the swap's guaranteed
+    /// minimum were already in the wallet. One plan, one confirmation. The wish is not
+    /// changed and neither are the plan's own lines: the swap is a step, and the card
+    /// shows what it takes. When ETH cannot pay for it, the refusal says both things.
+    private static func funded(_ wish: PlanWish, by recipe: any PlanRecipe, short gap: PlanMoney, wallet: String,
+                               facts: PlanFacts, chain: PlanChainReading) async throws -> Plan {
+        let swap = try await FundRecipe.step(buying: gap, wallet: wallet, eth: facts.eth, chain: chain)
+        guard let bought = swap.reading.arrives, let atoms = Atoms.parse(bought.atoms),
+              let spent = swap.reading.leaves.flatMap({ Atoms.parse($0.atoms) })
+        else { throw FundRecipe.readBack }
+        var after = facts
+        after.balances[gap.symbol, default: 0] += atoms
+        after.eth = facts.eth - spent
+        let rest = try recipe.plan(for: wish, wallet: wallet, facts: after)
+        let steps = [swap] + rest.steps.map { PlanStep(id: $0.id + 1, app: $0.app, title: $0.title, tx: $0.tx, reading: $0.reading) }
+        return Plan(wish: rest.wish, wallet: rest.wallet, steps: steps, line: rest.line, leaves: rest.leaves, arrives: rest.arrives)
     }
 }

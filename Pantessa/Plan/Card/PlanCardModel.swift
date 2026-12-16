@@ -87,6 +87,21 @@ final class PlanCardModel: Identifiable {
     private var doorLine: String?
 
     /// A step is in flight: nothing closes the sheet.
+    /// A plan paid for with ETH carries a price that runs out (`FundRecipe.deadlineAhead`).
+    /// While the card waits for its hold, the plan is made again this long before that,
+    /// so the price under the button is never an old one. Nil: no swap, nothing to refresh.
+    var refreshAt: Date? {
+        guard let plan, let first = plan.steps.first, first.reading.kind == .swap,
+              let deadline = FundRecipe.deadline(of: first.tx, wallet: plan.wallet) else { return nil }
+        return Date(timeIntervalSince1970: TimeInterval(deadline) - FundRecipe.refreshBefore)
+    }
+
+    /// Make the plan again for a fresh price, if it is still only waiting.
+    func refresh(wallet: AppWallet?) async {
+        guard runner?.phase == .ready, !isBusy else { return }
+        await make(wallet: wallet)
+    }
+
     var isBusy: Bool { signing || (runner.map { $0.isBusy || PlanFace.inFlight($0.phase) } ?? false) }
 
     var receipt: PlanReceipt? {
