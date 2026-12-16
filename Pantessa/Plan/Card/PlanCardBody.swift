@@ -39,7 +39,9 @@ struct PlanCardBody: View {
             guard let at = model.refreshAt else { return }
             let wait = at.timeIntervalSinceNow
             if wait > 0 { guard (try? await Task.sleep(for: .seconds(wait))) != nil else { return } }
-            await model.refresh(wallet: wallet)
+            // Not awaited here: making the plan again changes this task's id, which would
+            // cancel the very reads it is waiting on.
+            Task { await model.refresh(wallet: wallet) }
         }
         .onAppear {
             model.appeared()

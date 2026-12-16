@@ -296,6 +296,40 @@ final class PlanCardUITests: XCTestCase {
         XCTAssertTrue(app.buttons["plan.close"].isEnabled)
     }
 
+    /// A lend from a wallet that holds only ETH (`-planFacts ethonly`): the phone puts a
+    /// swap in front. Three tiles, the ETH in the Leaves row, the swap's fee, one hold.
+    func testALendFromAWalletWithOnlyEthIsOnePlanWithASwapInFront() {
+        app.launchForTest(["-walletPreview", "ready", "-planFacts", "ethonly", "-planWish", "supply morpho USDC 1", "-planRun", "ok"])
+        let sign = el("plan.sign")
+        XCTAssertTrue(sign.waitForExistence(timeout: 30))
+        XCTAssertEqual(el("plan.line").label, "Swap 0.000403 ETH, then lend 1 USDC on Morpho")
+        XCTAssertEqual(el("plan.leaves").label, "Leaves, 0.000403 ETH")
+        XCTAssertEqual(el("plan.arrives").label, "Arrives, 1 USDC in Morpho")
+        XCTAssertEqual(el("plan.fee").label, "Fee, 0.20% of the swap")
+        XCTAssertTrue((el("plan.mosaic").value as? String ?? "").hasPrefix("Step 1 of 3: Swap 0.000403 ETH for at least 1 USDC"))
+        XCTAssertFalse(el("plan.refused").exists)
+        sign.press(forDuration: 1.3)
+        XCTAssertTrue(el("plan.done").waitForExistence(timeout: 40))
+        XCTAssertTrue(el("plan.hash.2").exists)
+        XCTAssertFalse(el("plan.hash.3").exists)
+    }
+
+    /// A plan with no swap has no Fee row: the card at rest is as it was.
+    func testALendWithEnoughOfTheTokenHasNoFeeRow() {
+        app.launchForTest(["-walletPreview", "ready", "-planWish", "supply morpho USDC 1"])
+        XCTAssertTrue(el("plan.sign").waitForExistence(timeout: 30))
+        XCTAssertEqual(el("plan.leaves").label, "Leaves, 1 USDC")
+        XCTAssertFalse(el("plan.fee").exists)
+    }
+
+    /// Short of the token with no ETH to swap for it: both are said, and there is a way out.
+    func testShortOfTheTokenWithNoEthSaysBoth() {
+        app.launchForTest(["-walletPreview", "ready", "-planFacts", "empty", "-planWish", "supply morpho USDC 1"])
+        XCTAssertTrue(el("plan.refused").waitForExistence(timeout: 30))
+        XCTAssertEqual(el("plan.refused").label, "You are short 1 USDC in your wallet on Base, and there is not enough ETH there to swap for it.")
+        XCTAssertFalse(el("plan.sign").exists)
+    }
+
     /// A step Base rejects: the runner's own two sentences, and the tile it stopped on.
     func testARealRunThatIsRejectedShowsTheRunnersSentences() {
         app.launchForTest(["-walletPreview", "ready", "-planWish", "wrap weth ETH 0.01", "-planRun", "revert"])

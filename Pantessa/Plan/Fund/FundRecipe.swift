@@ -24,12 +24,15 @@ import Foundation
 //   quoter  0x3d4e…b76a  QuoterV2; the SAME factory() and WETH9() as the router
 //   feed    0x7104…bb70  Chainlink; description() "ETH / USD", decimals() 8
 // and the call this file builds was simulated with `eth_call` on both (0.000737 ETH for a
-// minimum of 1.002005 USDC gave 1.007015; the same call with the minimum doubled reverted
-// "Too little received"). Nothing was signed or sent.
+// minimum of 1.002005 USDC: the pool gave 1.007015, of which about 1.005 reached the wallet
+// and the rest was the fee; the same call with the minimum doubled reverted "Too little
+// received"). Nothing was signed or sent.
 //
 // The price is the pool's own, asked of Uniswap's quoter, and the phone does not take the
 // pool's word alone: the price the quote implies must be within 2% of Chainlink's ETH / USD
-// feed, read from the chain by the phone, or no plan is made.
+// feed, read from the chain by the phone, or no plan is made. The signing door then holds
+// the swap to Chainlink's price again, by itself, before Face ID (`SendGuard.checkSwapPrice`):
+// a plan maker that got the price wrong is not what stands between a person and a bad swap.
 
 /// The swap that pays for a plan. It takes no wish of its own: `PlanMaker` asks it for a
 /// step when another recipe's plan is short of a token.
@@ -47,7 +50,8 @@ struct FundRecipe: PlanRecipe {
     /// latestRoundData() → (roundId, answer, startedAt, updatedAt, answeredInRound)
     static let feedSelector = "feaf968c"
 
-    /// The one pool: WETH and the token at 0.05%, the deepest on Base.
+    /// The one pool: WETH and the token at 0.05%, the cheap one for the small amounts this
+    /// is for. A large amount moves its price, and the price check then refuses it.
     static let poolFee = 500
     /// Pantessa's fee on a swap, as on the trade sheet with no link (website lib/fees.ts).
     static let feeBps = 20
@@ -55,8 +59,9 @@ struct FundRecipe: PlanRecipe {
     static let slippageBps = TradeGuard.maxSlippageBps
     /// The pool's price must be within this of Chainlink's.
     static let priceTolerance: Decimal = 0.02
-    /// Chainlink's answer must be at most this old. The feed's own heartbeat is 20 minutes.
-    static let feedMaxAge: TimeInterval = 60 * 60
+    /// Chainlink's answer must be at most this old. The feed's own heartbeat is 20 minutes
+    /// (the longest gap in 39 rounds read on 2026-12-16 was under 16).
+    static let feedMaxAge: TimeInterval = 30 * 60
     /// The swap stops being valid this long after the plan is made.
     static let deadlineAhead: TimeInterval = 10 * 60
     /// A card still waiting for its hold makes the plan again this long before that.
@@ -205,7 +210,7 @@ struct FundRecipe: PlanRecipe {
                 "Goes to Uniswap's router on Base",
                 "At least \(got.line) arrives in this wallet, or nothing is swapped",
                 "Pantessa's fee is 0.20% of what the swap buys, as on every swap",
-                "Nobody else is paid",
+                "Uniswap's pool keeps 0.05%, inside the price. Nobody else is paid",
             ]
         )
     }
@@ -226,7 +231,7 @@ struct FundRecipe: PlanRecipe {
         PlanRefusal(code: "fund-price", sentence: "\(short(gap)). The app would swap ETH for it, but it could not check Uniswap's price against a second source just now. Try again in a minute.")
     }
     static func priceOff(_ gap: PlanMoney) -> PlanRefusal {
-        PlanRefusal(code: "fund-price-off", sentence: "\(short(gap)). The app would swap ETH for it, but Uniswap's price is more than 2% away from Chainlink's right now, so it will not.")
+        PlanRefusal(code: "fund-price-off", sentence: "\(short(gap)). The app would swap ETH for it, but Uniswap's price for that much is more than 2% away from Chainlink's right now, so it will not. A smaller amount may work.")
     }
     static let readBack = PlanRefusal(code: "read-back", sentence: "The app built a step that did not read back as what you asked, so it will not sign it.")
 
@@ -266,13 +271,11 @@ struct FundRecipe: PlanRecipe {
             PlanABI.word(uint: minimum), PlanABI.word(int: poolFee), PlanABI.word(int: 0),
         ]) else { throw readBack }
         async let quoted = chain.call(to: quoter, data: quoteCall)
-        async let round = chain.call(to: ethUsdFeed, data: "0x" + feedSelector)
-        guard let wei = word(try await quoted, 0), wei > 0 else { throw noPrice(gap) }
-        // Chainlink: a positive answer, not older than an hour, not from the future.
-        let feed = try await round
-        guard let answer = word(feed, 1), answer > 0, let updated = word(feed, 3) else { throw noPrice(gap) }
-        let age = Decimal(now.timeIntervalSince1970) - updated
-        guard age <= Decimal(feedMaxAge), age >= -300 else { throw noPrice(gap) }
+        async let feed = ethUsd(chain: chain, now: now)
+        guard let answer = try await feed else { throw noPrice(gap) }
+        // The pool cannot quote it (too much for it, or the node could not be reached):
+        // Chainlink answered, so this is said as a price that could not be had.
+        guard let reply = try? await quoted, let wei = word(reply, 0), wei > 0 else { throw noPrice(gap) }
         // Dollars paid at Chainlink's price against dollars bought (a dollar token is a
         // dollar): the larger over the smaller, as the trade guard measures it.
         let paid = wei / pow(Decimal(10), 18) * answer / pow(Decimal(10), feedDecimals)
@@ -281,6 +284,27 @@ struct FundRecipe: PlanRecipe {
         let off = (paid > bought ? paid / bought : bought / paid) - 1
         guard off <= priceTolerance else { throw priceOff(gap) }
         return wei
+    }
+
+    /// Chainlink's price of one ETH in dollars, with `feedDecimals` decimals, read from the
+    /// chain. Nil: the feed's answer is not a price, is older than `feedMaxAge`, or is from
+    /// the future. Throws when the chain cannot be read. The maker and the signing door
+    /// both ask here, each for itself.
+    static func ethUsd(chain: PlanChainReading, now: Date) async throws -> Decimal? {
+        #if DEBUG
+        // A stand-in wallet talks to nothing: 2,500 dollars, the price its quote is made at.
+        if chain is PlanChain, Features.walletStandIn != nil { return 2_500 * pow(Decimal(10), feedDecimals) }
+        #endif
+        let round = try await chain.call(to: ethUsdFeed, data: "0x" + feedSelector)
+        guard let answer = word(round, 1), answer > 0, let updated = word(round, 3) else { return nil }
+        let age = Decimal(now.timeIntervalSince1970) - updated
+        guard age <= Decimal(feedMaxAge), age >= -300 else { return nil }
+        return answer
+    }
+
+    /// Wei that `minimum` atoms of a dollar token are worth at Chainlink's price.
+    static func fairWei(for minimum: Decimal, token: PinnedBase.Token, ethUsd: Decimal) -> Decimal {
+        minimum / ethUsd * pow(Decimal(10), 18 - token.decimals + feedDecimals)
     }
 
     /// Word `index` of an `eth_call` answer as a whole number. Nil when it is missing, not

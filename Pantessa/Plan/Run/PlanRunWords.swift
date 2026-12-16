@@ -86,6 +86,8 @@ enum PlanRunWords {
         let reading = plan.steps[step].reading
         var out: [String] = []
         if !done.isEmpty { out.append(went(done) + ".") }
+        // A swap that landed moved money: say how much, whatever became of the next step.
+        out += arrivals(done.filter { $0.reading.kind == .swap })
         let name = "The \(noun(reading.kind))"
         let may = sent ? "may have gone through" : "may still go through"
         if let leaves = reading.leaves {

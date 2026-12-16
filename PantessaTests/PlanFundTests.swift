@@ -102,11 +102,36 @@ private final class Asked: DeviceAuthenticator, @unchecked Sendable {
     func authenticate(reason: String) async throws { note(reason) }
 }
 
-private func confirmRefusal(_ plan: Plan) async -> String? {
+/// The door's refusal code for a confirm, nil when it let the plan through. `prices`: the
+/// chain the door reads Chainlink from, for itself (the day's price unless a test says).
+private func confirmRefusal(_ plan: Plan, prices: PlanChainDemo = chain()) async -> String? {
     let auth = Asked()
-    do { _ = try await SendGuard.confirm(plan, authenticator: auth, holder: { .standIn }); return nil }
+    do { _ = try await SendGuard.confirm(plan, authenticator: auth, holder: { .standIn }, prices: prices); return nil }
     catch PlanGuardError.refused(let refusal) { return auth.reasons.isEmpty ? refusal.code : "asked-then-" + refusal.code }
     catch { return "other" }
+}
+
+/// Real Morpho plans a swap has no business in front of.
+private func withdrawal() throws -> Plan {
+    var held = facts()
+    let market = MorphoPins.market(token: "USDC")!
+    held.positions[PlanFacts.positionKey(app: "morpho", market: nil, token: market.token)] = 5_000_000
+    held.positions[PlanFacts.positionKey(app: "morpho", market: market.id, token: market.token)] = 5_000_000
+    held.positions[MorphoRecipe.sharesKey(market)] = Atoms.parse("4800000000000")!
+    return try MorphoRecipe().plan(for: PlanWords.wish(.withdraw, app: "morpho", token: "USDC", amount: .exact("1")), wallet: me, facts: held)
+}
+
+private func wethLend() throws -> Plan {
+    let market = MorphoPins.market(token: "WETH")!
+    var held = PlanFacts()
+    held.eth = 50_000_000_000_000_000
+    held.balances[market.token] = 2_000_000_000_000_000_000
+    held.allowances[PlanFacts.allowanceKey(token: market.token, spender: MorphoPins.singleton)] = 0
+    held.positions[PlanFacts.positionKey(app: "morpho", market: nil, token: market.token)] = 0
+    held.positions[PlanFacts.positionKey(app: "morpho", market: market.id, token: market.token)] = 0
+    held.positions[MorphoRecipe.sharesKey(market)] = 0
+    held.positions[MorphoRecipe.liquidityKey(market)] = Atoms.parse("100000000000000000000")!
+    return try MorphoRecipe().plan(for: PlanWords.wish(.supply, app: "morpho", token: "WETH", amount: .exact("1")), wallet: me, facts: held)
 }
 
 private func renumbered(_ step: PlanStep, _ id: Int) -> PlanStep {
@@ -161,6 +186,7 @@ private func refusal(_ work: () async throws -> PlanStep) async -> String? {
         #expect(reading.arrives == PlanMoney(symbol: "USDC", human: "1", atoms: "1000000"))
         #expect(reading.contract == PinnedBase.router)
         #expect(reading.checks.count == 4)
+        #expect(reading.checks[1] == "At least 1 USDC arrives in this wallet, or nothing is swapped")
         #expect(FundRecipe.title(swap) == "Swap 0.000738 ETH for at least 1 USDC")
         // No other recipe reads it, and it takes no wish.
         #expect(MorphoRecipe().reading(of: tx, wallet: me) == nil)
@@ -222,7 +248,15 @@ private func refusal(_ work: () async throws -> PlanStep) async -> String? {
             ("bytes after the end", EvmTx(to: tx.to, data: tx.data! + String(repeating: "0", count: 64), value: tx.value, chainId: 8453)),
             ("capital hex", EvmTx(to: tx.to, data: tx.data!.replacingOccurrences(of: "e0e189a0", with: "E0E189A0"), value: tx.value, chainId: 8453)),
             ("no calldata", EvmTx(to: tx.to, data: nil, value: tx.value, chainId: 8453)),
+            // The wallet's word with a byte set above its 20: another spelling of the same address.
+            ("dirty bits above an address", EvmTx(to: tx.to, data: tx.data!.replacingOccurrences(of: String(repeating: "0", count: 24) + me.dropFirst(2), with: "01" + String(repeating: "0", count: 22) + me.dropFirst(2)), value: tx.value, chainId: 8453)),
+            // The last call is 164 bytes, padded to 192: a byte set in the padding.
+            ("a byte in the padding", EvmTx(to: tx.to, data: String(tx.data!.dropLast(2)) + "01", value: tx.value, chainId: 8453)),
+            ("a value in hex", EvmTx(to: tx.to, data: tx.data, value: "0x29f2d1ec0c000", chainId: 8453)),
+            ("a value with a leading zero", EvmTx(to: tx.to, data: tx.data, value: "0738000000000000", chainId: 8453)),
         ]
+        #expect(bad.allSatisfy { $0.1 != tx })
+        _ = bad
         for (name, tx) in bad {
             #expect(FundRecipe.read(tx, wallet: me) == nil, "\(name)")
             #expect(FundRecipe().reading(of: tx, wallet: me) == nil, "\(name)")
@@ -273,8 +307,8 @@ private func refusal(_ work: () async throws -> PlanStep) async -> String? {
         #expect(await code(chain(quote: .some(nil))) == "fund-price")
         #expect(await code(chain(quote: 0)) == "fund-price")
         // Chainlink: old, from the future, zero.
-        #expect(await code(chain(feedAge: 3_500)) == nil)
-        #expect(await code(chain(feedAge: 3_700)) == "fund-price")
+        #expect(await code(chain(feedAge: 1_700)) == nil)
+        #expect(await code(chain(feedAge: 1_900)) == "fund-price")
         #expect(await code(chain(feedAge: -400)) == "fund-price")
         #expect(await code(chain(feed: 0)) == "fund-price")
         // The pool's price against Chainlink's: 2% either way and no further.
@@ -327,7 +361,7 @@ private func refusal(_ work: () async throws -> PlanStep) async -> String? {
         #expect(plan.arrives.line == "1 USDC in Morpho")
 
         let auth = Asked()
-        let confirmation = try await SendGuard.confirm(plan, authenticator: auth, holder: { .standIn })
+        let confirmation = try await SendGuard.confirm(plan, authenticator: auth, holder: { .standIn }, prices: chain())
         #expect(auth.reasons == ["Swap 0.000738 ETH, then lend 1 USDC on Morpho"])
         #expect(SendGuard.sentence(for: plan) == "Swap 0.000738 ETH, then lend 1 USDC on Morpho")
 
@@ -391,6 +425,8 @@ private func refusal(_ work: () async throws -> PlanStep) async -> String? {
             ("four steps", plan.with(steps: [swap, approve, supply, renumbered(supply, 3)])),
             ("a swap in front of a wrap", wrap.with(steps: [swap, renumbered(wrap.steps[0], 1)])),
             ("a swap under another app's name", plan.with(steps: [PlanStep(id: 0, app: "morpho", title: swap.title, tx: swap.tx, reading: swap.reading), approve, supply])),
+            ("a swap in front of a withdraw", try withdrawal().with(steps: [swap, renumbered(try withdrawal().steps[0], 1)])),
+            ("a swap for USDC in front of a lend of WETH", try wethLend().with(steps: [swap] + (try wethLend().steps.map { renumbered($0, $0.id + 1) }))),
         ]
         for (name, plan) in bad { #expect(await confirmRefusal(plan) == "plan-unread", "\(name)") }
         #expect(await confirmRefusal(plan) == nil)
@@ -413,7 +449,15 @@ private func refusal(_ work: () async throws -> PlanStep) async -> String? {
             let tx = FundRecipe.build(swap, wallet: me)!
             return PlanStep(id: 0, app: "uniswap", title: FundRecipe.title(swap), tx: tx, reading: FundRecipe.reading(of: swap)!)
         }
+        // The bytes and the reading agree, so the sentence is the true one. The door's own
+        // price then refuses it before Face ID is asked: 0.04 ETH for one dollar.
         #expect(SendGuard.sentence(for: bigger) == "Swap 0.04 ETH, then lend 1 USDC on Morpho")
+        #expect(await confirmRefusal(bigger) == "plan-price-off")
+        // The phone's own words for those bytes, or it is not read: a title that says less.
+        let titled = try await fundedPlan { step in
+            PlanStep(id: 0, app: step.app, title: "Swap 0.0001 ETH for at least 1 USDC", tx: step.tx, reading: step.reading)
+        }
+        #expect(await confirmRefusal(titled) == "plan-unread")
         // A swap that buys more of the token than the lend takes.
         let more = try await fundedPlan { _ in
             let swap = FundRecipe.Swap(ethIn: 2_000_000_000_000_000, minimum: 2_004_009, token: usdc, deadline: Int(Date().timeIntervalSince1970) + 600)
@@ -432,6 +476,32 @@ private func refusal(_ work: () async throws -> PlanStep) async -> String? {
         #expect(await confirmRefusal(honest) == nil)
     }
 
+    @Test func theDoorHoldsTheSwapToChainlinksPriceByItself() async throws {
+        let plan = try await fundedPlan()     // 0.000738 ETH for at least 1.002005 USDC: 1,358 dollars an ETH
+        #expect(await confirmRefusal(plan, prices: chain()) == nil)
+        // ETH is worth less at Chainlink: more ETH for a dollar is fair. Passes.
+        #expect(await confirmRefusal(plan, prices: chain(feed: 130_000_000_000)) == nil)
+        // 3% and no further: at 1,400 dollars it still passes, at 1,420 it does not.
+        #expect(await confirmRefusal(plan, prices: chain(feed: 140_000_000_000)) == nil)
+        #expect(await confirmRefusal(plan, prices: chain(feed: 142_000_000_000)) == "plan-price-off")
+        #expect(await confirmRefusal(plan, prices: chain(feed: 250_000_000_000)) == "plan-price-off")
+        // No second price, no signature: an old answer, no answer, no network.
+        #expect(await confirmRefusal(plan, prices: chain(feedAge: 1_900)) == "plan-price")
+        #expect(await confirmRefusal(plan, prices: chain(feed: 0)) == "plan-price")
+        #expect(await confirmRefusal(plan, prices: PlanChainDemo()) == "plan-price")
+        #expect(await confirmRefusal(plan, prices: .unreachable) == "plan-price")
+        // A plan with no swap asks for no price.
+        let plain = try MorphoRecipe().plan(for: lend("1"), wallet: me, facts: facts(usdcHeld: 5_000_000))
+        #expect(await confirmRefusal(plain, prices: .unreachable) == nil)
+        // The dust of rounding the ETH up to a millionth is allowed for and nothing more.
+        let dust = try await fundedPlan("0.001")
+        #expect(dust.steps[0].reading.leaves?.atoms == "1000000000000")
+        #expect(await confirmRefusal(dust) == nil)
+        // Each of these can be tried again: the plan is made anew at a fresh price.
+        for refusal in [SendGuard.planPrice, SendGuard.planPriceOff, SendGuard.planStale] { #expect(PlanRunner.freshPriceHelps(refusal)) }
+        #expect(!PlanRunner.freshPriceHelps(SendGuard.planUnread))
+    }
+
     @Test func aSwapPricedTooLongAgoIsNotConfirmedOrSent() async throws {
         // Made nine and a half minutes ago: thirty seconds left on the swap.
         let old = try await fundedPlan(now: Date().addingTimeInterval(-570))
@@ -448,7 +518,7 @@ private func refusal(_ work: () async throws -> PlanStep) async -> String? {
         // steps after a swap that did land are not held to its clock.
         let plan = try await fundedPlan()
         let late = Date().addingTimeInterval(590)
-        let first = try await SendGuard.confirm(plan, authenticator: Asked(), holder: { .standIn })
+        let first = try await SendGuard.confirm(plan, authenticator: Asked(), holder: { .standIn }, prices: chain())
         #expect {
             try SendGuard.issue(forStep: 0, of: plan, confirmation: first, now: late)
         } throws: { error in
@@ -473,6 +543,12 @@ private func refusal(_ work: () async throws -> PlanStep) async -> String? {
         #expect(PlanRunWords.unseen(plan, landed: 0, step: 0, sent: true)
                 == "The swap may have gone through, and your 0.000738 ETH may have moved. Look at Activity on the Wallet tab before you try again.")
         #expect(PlanRunWords.rejected(.swap) == "The network rejected the swap.")
+        // The swap landed and the next step was not seen: the money the swap moved is still said.
+        #expect(PlanRunWords.unseen(plan, landed: 1, step: 1, sent: true)
+                == "The swap went through. It took 0.000738 ETH and left at least 1 USDC in your wallet. The approval may have gone through. It moves no money by itself. Look at Activity on the Wallet tab before you try again.")
+        // What it is kept under says the ETH that left.
+        #expect(PlanWords.receiptLine(plan) == "Swap 0.000738 ETH, then lend 1 USDC on Morpho")
+        #expect(PlanWords.receiptLine(try withdrawal()) == "Withdraw 1 USDC from Morpho")
     }
 
     @Test func theCardShowsWhatLeavesTheWalletAndTheFee() async throws {

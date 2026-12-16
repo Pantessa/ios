@@ -40,6 +40,14 @@ enum PlanWords {
         "Swap \(eth.human) \(eth.symbol), then \(sentence.prefix(1).lowercased())\(sentence.dropFirst())"
     }
 
+    /// The line a finished plan is kept under (the receipt, the wallet's activity). A plan
+    /// paid for with ETH says so, from its swap's own reading: the ETH left the wallet.
+    static func receiptLine(_ plan: Plan) -> String {
+        guard plan.steps.count > 1, let first = plan.steps.first?.reading, first.kind == .swap, let eth = first.leaves
+        else { return plan.line }
+        return funded(plan.line, paying: eth)
+    }
+
     /// A wish the phone composed itself, with its sentence as the words.
     static func wish(_ verb: PlanWish.Verb, app: String, token: String, amount: PlanWish.Amount, market: String? = nil) -> PlanWish {
         PlanWish(verb: verb, app: app, token: token.uppercased(), amount: amount, market: market,

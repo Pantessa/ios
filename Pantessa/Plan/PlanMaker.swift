@@ -120,13 +120,19 @@ enum PlanMaker {
     static func make(_ wish: PlanWish, wallet: String?, chain: PlanChainReading) async -> Result<Plan, PlanRefusal> {
         guard let wallet = StrictASCII.address(wallet) else { return .failure(.noWallet) }
         guard let recipe = PlanRecipes.recipe(for: wish) else { return .failure(.noRecipe) }
-        return await make(wish, wallet: wallet, chain: chain, recipe: recipe)
+        return await made(wish, wallet: wallet, chain: chain, recipe: recipe)
     }
 
-    /// The same, with the recipe that takes the wish already found. The floor below reads
-    /// every step through the registry, whoever the recipe is.
+    #if DEBUG
+    /// For tests: the same maker with the recipe handed in (one whose facts are given). The
+    /// floor below still reads every step through the registry, and so does the door.
     static func make(_ wish: PlanWish, wallet: String, chain: PlanChainReading, recipe: any PlanRecipe) async -> Result<Plan, PlanRefusal> {
         guard let wallet = StrictASCII.address(wallet) else { return .failure(.noWallet) }
+        return await made(wish, wallet: wallet, chain: chain, recipe: recipe)
+    }
+    #endif
+
+    private static func made(_ wish: PlanWish, wallet: String, chain: PlanChainReading, recipe: any PlanRecipe) async -> Result<Plan, PlanRefusal> {
         do {
             let facts = try await recipe.facts(for: wish, wallet: wallet, chain: chain)
             let plan: Plan
